@@ -1,3 +1,5 @@
+import type { ApplyResult, RowCommand } from './rowCommands'
+
 export type LineOp = 'add' | 'reduce' | 'set' | 'cancel' | 'delete'
 
 /** One immutable customer message (spec v2 §3). `quantity` is the signed delta it applied. */
@@ -8,7 +10,7 @@ export interface OrderLine {
   requested_quantity: number | null
   message: string
   placed_at: string // when the customer sent it (e.g. Zalo message time)
-  source?: string   // 'voice' for the chef's commands; absent in older caches
+  source?: string   // 'voice' / 'staff' for the chef's commands; absent in older caches
 }
 
 /** One customer's order for a day; `quantity` and `placed_at` are derived from its lines. */
@@ -88,6 +90,8 @@ export interface OrderRepo {
   mode: 'supabase' | 'demo'
   list(date: string): Promise<Order[]>
   setDelivered(id: string, delivered: boolean): Promise<void>
+  /** spec v4: a row command on one order, by id (apply_order_command). */
+  apply(command: RowCommand): Promise<ApplyResult>
   subscribe(date: string, onChange: () => void): () => void
 }
 

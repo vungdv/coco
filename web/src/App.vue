@@ -6,6 +6,11 @@ import LangSwitch from './components/LangSwitch.vue'
 import TalkBar from './components/TalkBar.vue'
 import TypedCommand from './components/TypedCommand.vue'
 import CommandResults from './components/CommandResults.vue'
+import RowResults from './components/RowResults.vue'
+import EditSheet from './components/EditSheet.vue'
+import { useRowCommands } from './composables/useRowCommands'
+import type { Order } from './lib/orders'
+import type { RowOp } from './lib/rowCommands'
 import { useVoiceCommands } from './composables/useVoiceCommands'
 import { speechCtor, type SpeechError } from './lib/speech'
 import { demoVoiceRepo } from './lib/demoVoice'
@@ -38,11 +43,23 @@ const micDenied = ref(false)
 const onSpeechError = (e: SpeechError) => { if (e === 'denied') micDenied.value = true; else showToast('voice.speechFailed') }
 const highlight = ref<string | null>(null)
 let highlightTimer: ReturnType<typeof setTimeout>
-function showOrder(r: Tracked) {
-  if (r.date !== date.value) setDate(r.date)
-  highlight.value = r.result?.order_id ?? null
+function flash(orderId: string | null) {
+  highlight.value = orderId
   clearTimeout(highlightTimer)
   highlightTimer = setTimeout(() => (highlight.value = null), 2500)
+}
+function showOrder(r: Tracked) {
+  if (r.date !== date.value) setDate(r.date)
+  flash(r.result?.order_id ?? null)
+}
+
+// Row commands (spec v4): slide a row, Sửa / Huỷ / Xoá, applied to that order by id.
+const { results: rowResults, busy, apply: applyRow, dismiss: dismissRow } = useRowCommands(repo)
+const editing = ref<Order | null>(null)
+async function runRow(o: Order, op: RowOp, quantity: number | null = null) {
+  editing.value = null
+  const r = await applyRow(o, op, quantity)
+  if (r?.state === 'done' && op !== 'delete') flash(o.id)
 }
 const tag = computed(() => intlTag[locale.value])
 const parts = computed(() => formatParts(date.value, tag.value))
@@ -82,6 +99,7 @@ onMounted(async () => {
       </header>
       <button v-if="!isToday" class="link back-today" @click="setDate(todayVN())">{{ t('app.backToday') }}</button>
 
+      <RowResults :results="rowResults" @dismiss="dismissRow" @show="flash" />
       <CommandResults v-if="voiceOn" :results="results" @dismiss="dismiss" @show="showOrder" />
 
       <dl class="stats">
@@ -98,7 +116,10 @@ onMounted(async () => {
         <span class="empty-icon" aria-hidden="true">🍲</span>
         <p>{{ t('app.empty') }}</p>
       </div>
-      <OrderTable v-else :orders="orders" :disabled="!online" :highlight="highlight" @toggle="toggle" />
+      <OrderTable v-else :key="date" :orders="orders" :disabled="!online" :highlight="highlight" :busy="busy"
+        @toggle="toggle" @edit="editing = $event" @command="runRow" />
+      <EditSheet v-if="editing" :order="editing" :disabled="!online || busy.has(editing.id)"
+        @save="runRow(editing!, 'set', $event)" @close="editing = null" />
 
       <template v-if="voiceOn">
         <TypedCommand v-if="micDenied" :date="date" :disabled="!online" @send="send" />

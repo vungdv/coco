@@ -1,5 +1,6 @@
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js'
 import { ORDER_COLUMNS, normalize, type OrderRepo, withTimeout } from './orders'
+import type { ApplyResult } from './rowCommands'
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
@@ -41,6 +42,12 @@ export const supabaseRepo: OrderRepo = {
   async setDelivered(id, delivered) {
     const { error } = await withTimeout(supabase!.rpc('set_delivered', { p_id: id, p_delivered: delivered }))
     if (error) throw error
+  },
+  async apply({ orderId, op, quantity, commandId }) {
+    const { data, error } = await withTimeout(supabase!.rpc('apply_order_command',
+      { p_order_id: orderId, p_op: op, p_quantity: quantity, p_command_id: commandId }))
+    if (error) throw error
+    return data as ApplyResult
   },
   subscribe(date, onChange) {
     return liveChannel(`orders:${date}`, ch => ch.on('postgres_changes',

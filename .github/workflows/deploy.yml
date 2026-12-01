@@ -3,7 +3,7 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read, pages: write, id-token: write }
-concurrency: { group: pages, cancel-in-progress: true }
+concurrency: { group: pages, cancel-in-progress: false } # never cancel a running migration
 
 jobs:
   build:
@@ -26,8 +26,19 @@ jobs:
       - run: cp dist/index.html dist/404.html
       - uses: actions/upload-pages-artifact@v3
         with: { path: web/dist }
-  deploy:
+  migrate:
     needs: build
+    if: github.ref == 'refs/heads/main' # a manual run on a branch must not touch production
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with: { version: 3.2.0 }
+      - run: supabase db push --remote="$SUPABASE_DB_URL" --yes
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+  deploy:
+    needs: migrate # the new web must not go live before its schema
     runs-on: ubuntu-latest
     environment:
       name: github-pages

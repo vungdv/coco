@@ -6,7 +6,8 @@ See [spec.md](spec.md). Live: https://vungdv.github.io/coco/
 - `supabase/` migrations, seed, pgTAP tests, `orders` and `voice-commands` Edge Functions ([Voice Command API](supabase/functions/voice-commands/openapi.yaml), [spec.v3.md](spec.v3.md)). Tests: `supabase test db` and `npx deno test supabase/functions`.
 
 ## Go live with Supabase
-1. `supabase link && supabase db push && supabase functions deploy orders voice-commands`
+1. Repo → Settings → Secrets → Actions: set `SUPABASE_DB_URL` to the **Session pooler** connection string (Supabase dashboard → Connect; port 5432, password percent-encoded). Every deploy from `main` then runs `supabase db push` before publishing the web.
+   Edge Functions are still deployed by hand: `supabase link && supabase functions deploy orders voice-commands`.
 2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`; re-run the deploy workflow.
 3. Create staff users with `app_metadata: {"role":"staff"}` (Auth dashboard / admin API).
 4. Create an API key: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, then

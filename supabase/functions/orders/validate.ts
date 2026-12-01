@@ -1,9 +1,9 @@
-// Request validation for the Order API (v1 S21, spec v2 §4, spec v3 §6). Pure: no I/O, so it can be unit tested.
+// Request validation for the Order API (v1 S21, spec v2 §4, spec v3 §6, spec v3.3 M8). Pure: no I/O, so it can be unit tested.
 
 // RFC 3339 date-time with an explicit offset; a zone-less time would be read in the server's zone.
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/i
 
-export const OPS = ['add', 'reduce', 'set', 'cancel', 'delete'] as const
+export const OPS = ['add', 'reduce', 'set', 'cancel', 'delete', 'note'] as const
 export type Op = typeof OPS[number]
 
 export function validate(b: Record<string, unknown>) {
@@ -16,7 +16,7 @@ export function validate(b: Record<string, unknown>) {
   if (op === 'add' && !hasName) f.customer_name = 'required'
   else if (!hasName && b.customer_id === undefined) f.customer_name = 'customer_name or customer_id is required'
   const q = b.quantity as number
-  if (op === 'cancel' || op === 'delete') {
+  if (op === 'cancel' || op === 'delete' || op === 'note') {
     if (b.quantity !== undefined && b.quantity !== null) f.quantity = `must be omitted for ${op}`
   }
   else if (op === 'set') { if (!Number.isInteger(q) || q < 0) f.quantity = 'must be a non-negative integer' }
@@ -24,6 +24,7 @@ export function validate(b: Record<string, unknown>) {
   if (typeof b.delivery_date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.delivery_date) ||
       Number.isNaN(Date.parse(b.delivery_date))) f.delivery_date = 'must be YYYY-MM-DD'
   if (b.message !== undefined && (typeof b.message !== 'string' || b.message.length > 2000)) f.message = 'max 2000 characters'
+  else if (op === 'note' && !(b.message as string | undefined)?.trim()) f.message = 'required for note' // E15
   if (b.external_id !== undefined && b.external_id !== null && typeof b.external_id !== 'string') f.external_id = 'must be a string'
   if (b.source !== undefined && (typeof b.source !== 'string' || !b.source)) f.source = 'must be a non-empty string'
   if (b.placed_at !== undefined && (typeof b.placed_at !== 'string' || !DATE_TIME.test(b.placed_at) ||

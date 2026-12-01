@@ -42,6 +42,12 @@ export const MAX_TRANSCRIPT = 500
 
 export const slidToCancel = (startX: number, x: number) => startX - x > SLIDE_CANCEL_PX
 
+/** spec v3.2 G2: swiping right this far opens the walk-in form. */
+export const SWIPE_NAME_PX = 80
+/** True only on the move that crosses the line, so a finger resting there doesn't fire later (G5). */
+export const swipedToName = (startX: number, fromX: number, x: number) =>
+  fromX - startX <= SWIPE_NAME_PX && x - startX > SWIPE_NAME_PX
+
 export type Release = 'send' | 'cancelled' | 'hint'
 
 /** What letting go of the bar does (W16): only a long enough hold with words, not slid away, sends. */

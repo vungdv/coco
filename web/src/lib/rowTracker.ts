@@ -36,5 +36,8 @@ export function createRowTracker(
 
   function dismiss(id: string) { list = list.filter(r => r.id !== id); emit() }
 
-  return { apply, dismiss, get list() { return list }, isBusy: (orderId: string) => busy.has(orderId) }
+  /** Shows a command saved elsewhere (the walk-in form) in the same result bar. */
+  function report(result: RowResult) { list = [result, ...list]; emit() }
+
+  return { apply, report, dismiss, get list() { return list }, isBusy: (orderId: string) => busy.has(orderId) }
 }

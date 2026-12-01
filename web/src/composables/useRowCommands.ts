@@ -15,5 +15,5 @@ export function useRowCommands(repo: OrderRepo) {
   onMounted(() => { timer = setInterval(() => { if (list.value.length) now.value = Date.now() }, 500) })
   onBeforeUnmount(() => clearInterval(timer))
 
-  return { results, busy, apply: tracker.apply, dismiss: tracker.dismiss }
+  return { results, busy, apply: tracker.apply, report: tracker.report, dismiss: tracker.dismiss }
 }

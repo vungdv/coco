@@ -1,15 +1,16 @@
 <script setup lang="ts">
 // Hold to talk (spec v3 E9, §7): holding listens, releasing sends, sliding left cancels.
+// Swiping right opens the walk-in form with the words heard as the name (spec v3.2).
 import { onBeforeUnmount, ref } from 'vue'
 import ListeningBubble from './ListeningBubble.vue'
 import MicIcon from './MicIcon.vue'
 import { listen, type RecognitionCtor, type SpeechError } from '../lib/speech'
-import { MAX_HOLD_MS, MIN_HOLD_MS, releaseOutcome, slidToCancel } from '../lib/voice'
+import { MAX_HOLD_MS, MIN_HOLD_MS, releaseOutcome, slidToCancel, swipedToName } from '../lib/voice'
 import { formatShortDay } from '../lib/date'
 import { intlTag, locale, t } from '../i18n'
 
 const props = defineProps<{ speech: RecognitionCtor; date: string; disabled: boolean }>()
-const emit = defineEmits<{ send: [transcript: string, date: string]; hint: []; error: [error: SpeechError] }>()
+const emit = defineEmits<{ send: [transcript: string, date: string]; name: [heard: string, date: string]; hint: []; error: [error: SpeechError] }>()
 
 const holding = ref(false)
 const cancelling = ref(false)
@@ -19,6 +20,7 @@ const seconds = ref(0)
 let session: ReturnType<typeof listen> | null = null
 let startedAt = 0
 let startX = 0
+let lastX = 0
 let date = ''
 let cap: ReturnType<typeof setTimeout>
 let clock: ReturnType<typeof setInterval>
@@ -30,7 +32,7 @@ function start(x: number) {
   finalText.value = interim.value = ''
   seconds.value = 0
   startedAt = Date.now()
-  startX = x
+  startX = lastX = x
   date = props.date // the date on screen when the chef started talking (E4)
   session = listen(props.speech, {
     onText: (f, i) => { finalText.value = f; interim.value = i },
@@ -75,7 +77,16 @@ function down(e: PointerEvent) {
   ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
   start(e.clientX)
 }
-function move(e: PointerEvent) { if (holding.value) cancelling.value = slidToCancel(startX, e.clientX) }
+function move(e: PointerEvent) {
+  if (!holding.value) return
+  cancelling.value = slidToCancel(startX, e.clientX)
+  const swiped = swipedToName(startX, lastX, e.clientX)
+  lastX = e.clientX
+  const heard = `${finalText.value} ${interim.value}`.trim() // what the bubble shows right now (G2)
+  if (!swiped || !heard) return // G5: no words yet, keep listening
+  end()?.abort()
+  emit('name', heard, date)
+}
 function keydown(e: KeyboardEvent) {
   if (e.key === 'Escape') cancel()
   else if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); start(0) }

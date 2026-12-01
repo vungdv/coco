@@ -5,7 +5,10 @@ import { canSave, clampQuantity, MAX_QUANTITY } from '../lib/rowCommands'
 import { t } from '../i18n'
 
 // spec v4 §7.2: set the new number of portions; Lưu sends `set N`.
-const props = defineProps<{ order: Order; disabled: boolean }>()
+const props = defineProps<{
+  order: Pick<Order, 'customer_name' | 'quantity'>; disabled: boolean
+  dateLabel?: string; closeLabel?: string; error?: string // the walk-in form (spec v3.2 F1, U4)
+}>()
 const emit = defineEmits<{ save: [quantity: number]; close: [] }>()
 const n = ref(props.order.quantity)
 const total = computed(() => props.order.quantity)
@@ -25,6 +28,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
     <section ref="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="edit-title" tabindex="-1">
       <h2 id="edit-title" class="sheet-title">{{ order.customer_name }}
         <small>· {{ t('row.current', { quantity: total }) }}</small></h2>
+      <p v-if="dateLabel" class="sheet-date">{{ dateLabel }}</p>
       <div class="stepper">
         <button type="button" class="step" :aria-label="t('row.less')" :disabled="n <= 0" @click="step(-1)">−</button>
         <input ref="input" class="qty-input" type="number" inputmode="numeric" min="0" :max="MAX_QUANTITY"
@@ -36,8 +40,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
         <template v-else-if="n === 0">{{ t('row.previewZero') }}</template>
         <template v-else>{{ t('row.preview', { quantity: n, before: total }) }}</template>
       </p>
+      <p v-if="error" class="sheet-error" role="alert">{{ error }}</p>
       <div class="sheet-actions">
-        <button type="button" class="btn ghost" @click="emit('close')">{{ t('row.close') }}</button>
+        <button type="button" class="btn ghost" @click="emit('close')">{{ closeLabel ?? t('row.close') }}</button>
         <button type="button" class="btn primary" :disabled="!ok" @click="save">{{ t('row.save') }}</button>
       </div>
     </section>

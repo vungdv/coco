@@ -1,6 +1,7 @@
 import { todayVN } from './date'
 import { normalize, type Order, type OrderLine, type OrderRepo } from './orders'
 import { applyLocal } from './rowCommands'
+import { addLocal } from './walkIn'
 
 const KEY = 'bpb:demo-orders-v2' // v2: orders with lines (adjusted + cancelled examples)
 
@@ -52,6 +53,11 @@ export const demoRepo: OrderRepo = {
   },
   async apply(command) {
     const out = applyLocal(read(), command, new Date().toISOString())
+    if (out.result.status === 'created') demoStore.write(out.orders)
+    return out.result
+  },
+  async add(command) {
+    const out = addLocal(read(), command, new Date().toISOString())
     if (out.result.status === 'created') demoStore.write(out.orders)
     return out.result
   },

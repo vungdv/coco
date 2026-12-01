@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import OrderTable from './components/OrderTable.vue'
 import SkeletonRows from './components/SkeletonRows.vue'
 import LangSwitch from './components/LangSwitch.vue'
@@ -8,6 +8,8 @@ import TypedCommand from './components/TypedCommand.vue'
 import CommandResults from './components/CommandResults.vue'
 import RowResults from './components/RowResults.vue'
 import EditSheet from './components/EditSheet.vue'
+import WalkInDialog from './components/WalkInDialog.vue'
+import { useWalkIn } from './composables/useWalkIn'
 import { useRowCommands } from './composables/useRowCommands'
 import type { Order } from './lib/orders'
 import type { RowOp } from './lib/rowCommands'
@@ -54,7 +56,7 @@ function showOrder(r: Tracked) {
 }
 
 // Row commands (spec v4): slide a row, Sửa / Huỷ / Xoá, applied to that order by id.
-const { results: rowResults, busy, apply: applyRow, dismiss: dismissRow } = useRowCommands(repo)
+const { results: rowResults, busy, apply: applyRow, report, dismiss: dismissRow } = useRowCommands(repo)
 const editing = ref<Order | null>(null)
 async function runRow(o: Order, op: RowOp, quantity: number | null = null) {
   editing.value = null
@@ -62,6 +64,10 @@ async function runRow(o: Order, op: RowOp, quantity: number | null = null) {
   if (r?.state === 'done' && op !== 'delete') flash(o.id)
 }
 const tag = computed(() => intlTag[locale.value])
+
+// Walk-in form (spec v3.2): swipe right on the talk bar; saved without the Assistant.
+const { state: walkIn, walk } = useWalkIn(repo, () => orders.value, r => { report(r); flash(r.orderId) })
+watch(date, () => walk.close())
 const parts = computed(() => formatParts(date.value, tag.value))
 const isToday = computed(() => date.value === todayVN())
 const signedIn = computed(() => hasBackend && sessionState.value === 'ok')
@@ -121,9 +127,12 @@ onMounted(async () => {
       <EditSheet v-if="editing" :order="editing" :disabled="!online || busy.has(editing.id)"
         @save="runRow(editing!, 'set', $event)" @close="editing = null" />
 
+      <WalkInDialog v-if="walkIn" :state="walkIn" :disabled="!online" @save-new="walk.saveNew" @save-edit="walk.saveEdit"
+        @choose="walk.choose" @close="walk.close" />
+
       <template v-if="voiceOn">
         <TypedCommand v-if="micDenied" :date="date" :disabled="!online" @send="send" />
-        <TalkBar v-else :speech="speech!" :date="date" :disabled="!online" @send="send"
+        <TalkBar v-else :speech="speech!" :date="date" :disabled="!online" @send="send" @name="walk.open"
           @hint="showToast('voice.hintHold')" @error="onSpeechError" />
       </template>
     </template>

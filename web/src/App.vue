@@ -8,7 +8,9 @@ import TypedCommand from './components/TypedCommand.vue'
 import CommandResults from './components/CommandResults.vue'
 import RowResults from './components/RowResults.vue'
 import EditSheet from './components/EditSheet.vue'
+import NoteSheet from './components/NoteSheet.vue'
 import WalkInDialog from './components/WalkInDialog.vue'
+import { useNoteSheet } from './composables/useNoteSheet'
 import { useWalkIn } from './composables/useWalkIn'
 import { useRowCommands } from './composables/useRowCommands'
 import type { Order } from './lib/orders'
@@ -68,6 +70,13 @@ const tag = computed(() => intlTag[locale.value])
 // Walk-in form (spec v3.2): swipe right on the talk bar; saved without the Assistant.
 const { state: walkIn, walk } = useWalkIn(repo, () => orders.value, r => { report(r); flash(r.orderId) })
 watch(date, () => walk.close())
+
+// Order notes (spec v3.3): swipe a row, record a note by voice. It doesn't use the Assistant, so VITE_VOICE
+// doesn't gate it.
+const { state: noting, off: noteOff, sheet: noteSheet } = useNoteSheet(repo, speech,
+  r => { report(r); if (r.state === 'done') flash(r.orderId) })
+watch(date, () => noteSheet.close())
+const notingOrder = computed(() => orders.value.find(o => o.id === noting.value?.order.id) ?? noting.value?.order)
 const parts = computed(() => formatParts(date.value, tag.value))
 const isToday = computed(() => date.value === todayVN())
 const signedIn = computed(() => hasBackend && sessionState.value === 'ok')
@@ -123,9 +132,13 @@ onMounted(async () => {
         <p>{{ t('app.empty') }}</p>
       </div>
       <OrderTable v-else :key="date" :orders="orders" :disabled="!online" :highlight="highlight" :busy="busy"
-        @toggle="toggle" @edit="editing = $event" @command="runRow" />
+        :note-off="noteOff" @toggle="toggle" @edit="editing = $event" @note="noteSheet.open" @command="runRow" />
       <EditSheet v-if="editing" :order="editing" :disabled="!online || busy.has(editing.id)"
         @save="runRow(editing!, 'set', $event)" @close="editing = null" />
+
+      <NoteSheet v-if="noting" :key="noting.order.id" :state="noting" :order="notingOrder!" :disabled="!online"
+        :mic-off="noteOff" @start="noteSheet.start" @finish="noteSheet.finish" @cancel="noteSheet.cancel"
+        @save="noteSheet.save" @close="noteSheet.close" />
 
       <WalkInDialog v-if="walkIn" :state="walkIn" :disabled="!online" @save-new="walk.saveNew" @save-edit="walk.saveEdit"
         @choose="walk.choose" @close="walk.close" />

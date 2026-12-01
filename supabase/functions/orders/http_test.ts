@@ -24,3 +24,7 @@ Deno.test('Given an adjustment with no open order, Then 409 no_open_order so the
 Deno.test('Given a delete was stored, Then 200 with the order and the line (spec v3 §6)', () => {
   assertEquals(respond({ status: 'created', order, line: { op: 'delete' } }).status, 200)
 })
+Deno.test('Given a note was stored, Then 201 with the unchanged total and the line (spec v3.3 M9, S3)', async () => {
+  const r = respond({ status: 'created', order, line: { op: 'note', quantity: 0 } })
+  assertEquals([r.status, (await r.json()).quantity], [201, 5])
+})

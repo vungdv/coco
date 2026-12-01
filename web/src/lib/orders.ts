@@ -1,7 +1,7 @@
 import type { ApplyResult, RowCommand } from './rowCommands'
 import type { AddCommand, AddResult } from './walkIn'
 
-export type LineOp = 'add' | 'reduce' | 'set' | 'cancel' | 'delete'
+export type LineOp = 'add' | 'reduce' | 'set' | 'cancel' | 'delete' | 'note'
 
 /** One immutable customer message (spec v2 §3). `quantity` is the signed delta it applied. */
 export interface OrderLine {
@@ -72,7 +72,7 @@ export function summarize(list: Order[]) {
   }
 }
 
-/** Short delta shown before a line's message: +5, −2, =3, ✕. */
+/** Short mark shown before a line's message: +5, −2, =3, ✕, or 📝 for a note (no number, spec v3.3 D5). */
 export function lineLabel(l: OrderLine): string {
   switch (l.op) {
     case 'add': return `+${l.quantity}`
@@ -80,6 +80,7 @@ export function lineLabel(l: OrderLine): string {
     case 'set': return `=${l.requested_quantity}`
     case 'cancel':
     case 'delete': return '✕'
+    case 'note': return '📝'
   }
 }
 

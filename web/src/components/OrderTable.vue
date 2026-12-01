@@ -5,8 +5,8 @@ import { isCancelled, lineLabel, showLines, type Order } from '../lib/orders'
 import { actionsFor, BUTTON_PX, createConfirm, createSwipe, type RowOp } from '../lib/rowCommands'
 import { formatTime } from '../lib/date'
 import { t } from '../i18n'
-const props = defineProps<{ orders: Order[]; disabled: boolean; highlight?: string | null; busy?: ReadonlySet<string> }>()
-const emit = defineEmits<{ toggle: [id: string]; edit: [order: Order]; command: [order: Order, op: 'cancel' | 'delete'] }>()
+const props = defineProps<{ orders: Order[]; disabled: boolean; highlight?: string | null; busy?: ReadonlySet<string>; noteOff?: boolean }>()
+const emit = defineEmits<{ toggle: [id: string]; edit: [order: Order]; note: [order: Order]; command: [order: Order, op: 'cancel' | 'delete'] }>()
 const open = ref<string | null>(null)
 const table = ref<HTMLElement>()
 // bring the order a command changed into view; also when its row arrives after the request
@@ -61,8 +61,9 @@ function onRowClick(o: Order) {
   open.value = open.value === o.id ? null : o.id
 }
 
-/** F6: Huỷ and Xoá need a second tap. */
+/** F6: Huỷ and Xoá need a second tap. Ghi chú and Sửa open a sheet. */
 function onAction(o: Order, op: RowOp) {
+  if (op === 'note') { closeTray(); emit('note', o); return }
   if (op === 'set') { closeTray(); emit('edit', o); return }
   if (confirm.tap(`${o.id}:${op}`) === 'confirmed') { closeTray(); emit('command', o, op) }
 }
@@ -90,8 +91,8 @@ watch(() => props.orders, (list) => {
   const o = list.find(x => x.id === trayOpen.value)
   if (trayOpen.value && (!o || !actionsFor(o).length)) closeTray()
 })
-const label: Record<RowOp, 'row.edit' | 'row.cancel' | 'row.delete'> = { set: 'row.edit', cancel: 'row.cancel', delete: 'row.delete' }
-const armedLabel: Record<RowOp, 'row.edit' | 'row.confirmCancel' | 'row.confirmDelete'> = { set: 'row.edit', cancel: 'row.confirmCancel', delete: 'row.confirmDelete' }
+const label: Record<RowOp, 'row.note' | 'row.edit' | 'row.cancel' | 'row.delete'> = { note: 'row.note', set: 'row.edit', cancel: 'row.cancel', delete: 'row.delete' }
+const armedLabel: Record<RowOp, 'row.note' | 'row.edit' | 'row.confirmCancel' | 'row.confirmDelete'> = { note: 'row.note', set: 'row.edit', cancel: 'row.confirmCancel', delete: 'row.confirmDelete' }
 </script>
 <template>
   <div ref="table" class="card" role="table" :aria-label="t('orders.label')">
@@ -102,7 +103,7 @@ const armedLabel: Record<RowOp, 'row.edit' | 'row.confirmCancel' | 'row.confirmD
       <div v-if="actionsFor(o).length" class="tray" :class="{ shown: offsetOf(o) < 0 }" :style="{ width: `${trayWidth(o)}px` }"
         :aria-hidden="trayOpen !== o.id">
         <button v-for="op in actionsFor(o)" :key="op" type="button" class="tray-btn" :class="[op, { armed: isArmed(o, op) }]"
-          :disabled="disabled || busy?.has(o.id)" :tabindex="trayOpen === o.id ? 0 : -1" @click="onAction(o, op)">
+          :disabled="disabled || busy?.has(o.id) || (op === 'note' && noteOff)" :tabindex="trayOpen === o.id ? 0 : -1" @click="onAction(o, op)">
           {{ t(isArmed(o, op) ? armedLabel[op] : label[op]) }}
         </button>
       </div>

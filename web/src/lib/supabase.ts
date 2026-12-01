@@ -44,9 +44,9 @@ export const supabaseRepo: OrderRepo = {
     const { error } = await withTimeout(supabase!.rpc('set_delivered', { p_id: id, p_delivered: delivered }))
     if (error) throw error
   },
-  async apply({ orderId, op, quantity, commandId }) {
+  async apply({ orderId, op, quantity, note, commandId }) {
     const { data, error } = await withTimeout(supabase!.rpc('apply_order_command',
-      { p_order_id: orderId, p_op: op, p_quantity: quantity, p_command_id: commandId }))
+      { p_order_id: orderId, p_op: op, p_quantity: quantity, p_command_id: commandId, ...(note && { p_note: note }) }))
     if (error) throw error
     return data as ApplyResult
   },

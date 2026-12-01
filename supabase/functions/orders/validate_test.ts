@@ -55,3 +55,21 @@ Deno.test('Given delete without a quantity, Then valid; with one, a field error,
   assertEquals(validate(del), {})
   assertEquals(Object.keys(validate({ ...del, quantity: 1 })), ['quantity'])
 })
+
+// spec v3.3 M8, E15: note
+const note = { op: 'note', customer_id: 'zalo:1', delivery_date: '2026-12-02', message: 'Nhớ để ít cơm nhé' }
+Deno.test('Given a note with a message and a customer by id or name, Then valid (M8)', () => {
+  assertEquals(validate(note), {})
+  assertEquals(validate({ ...note, customer_id: undefined, customer_name: 'Lan' }), {})
+})
+Deno.test('Given a note with a quantity, Then a field error, so a note can never change portions (E15, S10)', () => {
+  assertEquals(Object.keys(validate({ ...note, quantity: 0 })), ['quantity'])
+  assertEquals(Object.keys(validate({ ...note, quantity: 2 })), ['quantity'])
+})
+Deno.test('Given a note with a missing, empty or blank message, Then a message error: there is nothing to save (E15, S10)', () => {
+  for (const message of [undefined, '', '  \n ']) assertEquals(Object.keys(validate({ ...note, message })), ['message'])
+})
+Deno.test('Given a note over 2000 characters, Then a message error (E15)', () => {
+  assertEquals(validate({ ...note, message: 'a'.repeat(2000) }), {})
+  assertEquals(Object.keys(validate({ ...note, message: 'a'.repeat(2001) })), ['message'])
+})

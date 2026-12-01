@@ -149,6 +149,7 @@ body {
 .tray { position: absolute; inset: 0 0 0 auto; display: flex; visibility: hidden; }
 .tray.shown { visibility: visible; }
 .tray-btn { flex: 1; min-width: 72px; border: 0; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.tray-btn.note { background: var(--fg); color: var(--bg); padding: 0 2px; }
 .tray-btn.set { background: var(--accent); color: var(--bg); }
 .tray-btn.cancel { background: #b26a00; }
 .tray-btn.delete { background: var(--err); color: #fff; }
@@ -176,6 +177,13 @@ body {
 .sheet-actions .btn { min-height: 52px; }
 .btn.ghost { background: none; color: var(--fg); border: 1.5px solid var(--line); }
 .slide > .row.hl { background: linear-gradient(rgb(31 111 74 / .14), rgb(31 111 74 / .14)), var(--card); }
+/* order notes (spec v3.3). The talk-bar look, inside the sheet */
+.note-text { margin: 0; min-height: 3.2em; max-height: 30dvh; overflow-y: auto; font-size: 1.3rem; font-weight: 700;
+  line-height: 1.3; overflow-wrap: anywhere; }
+.note-text .interim { color: var(--muted); }
+.talkbar.note-hold { height: 72px; font-size: 1rem; }
+.talkbar.note-hold .mic { width: auto; height: auto; background: none; color: inherit; }
+.sheet-actions.note-actions { grid-auto-flow: column; grid-auto-columns: 1fr; grid-template-columns: none; }
 /* walk-in form (spec v3.2) */
 .sheet-date { margin: 0; font-weight: 600; color: var(--muted); }
 .sheet-error { margin: 0; font-weight: 700; text-align: center; }

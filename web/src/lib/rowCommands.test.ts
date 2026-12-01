@@ -16,11 +16,11 @@ const order = (p: Partial<Order> & { total?: number } = {}): Order => normalize(
 const vi_ = (k: Parameters<typeof translate>[1], p?: Record<string, string | number>) => translate('vi', k, p)
 
 describe('tray actions (F7)', () => {
-  it('Given an open order, Then the tray offers Sửa, Huỷ and Xoá', () => {
-    expect(actionsFor(order())).toEqual(['set', 'cancel', 'delete'])
+  it('Given an open order, Then the tray offers Ghi chú before Sửa, then Huỷ and Xoá (v3.3 M1)', () => {
+    expect(actionsFor(order())).toEqual(['note', 'set', 'cancel', 'delete'])
   })
   it('Given a cancelled order, Then Huỷ is hidden, so it cannot be cancelled twice (R7)', () => {
-    expect(actionsFor(order({ total: 0 }))).toEqual(['set', 'delete'])
+    expect(actionsFor(order({ total: 0 }))).toEqual(['note', 'set', 'delete'])
   })
   it('Given a delivered order, Then the row offers nothing and does not slide (R8)', () => {
     expect(actionsFor(order({ delivered: true }))).toEqual([])

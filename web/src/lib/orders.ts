@@ -1,4 +1,5 @@
 import type { ApplyResult, RowCommand } from './rowCommands'
+import type { AddCommand, AddResult } from './walkIn'
 
 export type LineOp = 'add' | 'reduce' | 'set' | 'cancel' | 'delete'
 
@@ -92,6 +93,8 @@ export interface OrderRepo {
   setDelivered(id: string, delivered: boolean): Promise<void>
   /** spec v4: a row command on one order, by id (apply_order_command). */
   apply(command: RowCommand): Promise<ApplyResult>
+  /** spec v3.2: create a walk-in order (add_order). */
+  add(command: AddCommand): Promise<AddResult>
   subscribe(date: string, onChange: () => void): () => void
 }
 

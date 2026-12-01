@@ -176,3 +176,10 @@ body {
 .sheet-actions .btn { min-height: 52px; }
 .btn.ghost { background: none; color: var(--fg); border: 1.5px solid var(--line); }
 .slide > .row.hl { background: linear-gradient(rgb(31 111 74 / .14), rgb(31 111 74 / .14)), var(--card); }
+/* walk-in form (spec v3.2) */
+.sheet-date { margin: 0; font-weight: 600; color: var(--muted); }
+.sheet-error { margin: 0; font-weight: 700; text-align: center; }
+.sheet-error::before { content: '⚠ '; }
+.name-input { width: 100%; min-width: 0; height: 52px; padding: 0 14px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--head); color: var(--fg); font: inherit; font-size: 1.2rem; font-weight: 700; }
+.choices { display: grid; gap: 8px; }
+.choices .btn { min-height: 52px; }

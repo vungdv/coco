@@ -5,7 +5,7 @@ import { translate } from '../i18n'
 import { resultText } from './resultText'
 import { listen, speechCtor, type Recognition } from './speech'
 import { lineLabel, normalize, showLines } from './orders'
-import { releaseOutcome, slidToCancel, viewOf, type Tracked, type VoiceCommand, type VoiceRepo } from './voice'
+import { releaseOutcome, slidToCancel, viewOf, type Tracked, type VoiceCommand, type VoiceRepo, swipedToName } from './voice'
 
 const row = (p: Partial<VoiceCommand> = {}): VoiceCommand =>
   ({ id: 'c1', transcript: 'Lê Hương, 4 suất', delivery_date: '2026-11-28', status: 'queued', result: null, ...p })
@@ -189,3 +189,13 @@ describe('demo Assistant and voice lines', () => {
     expect([o.quantity, showLines(o)]).toEqual([2, true])
   })
 })
+
+describe('swipe right to the walk-in form (spec v3.2 G2, G5)', () => {
+  it('fires on the move that crosses 80 px to the right', () => expect(swipedToName(100, 150, 181)).toBe(true))
+  it('does not fire at 80 px or to the left', () => {
+    expect(swipedToName(100, 150, 180)).toBe(false)
+    expect(swipedToName(100, 50, 0)).toBe(false)
+  })
+  it('does not fire again while the finger stays past the line', () => expect(swipedToName(100, 190, 200)).toBe(false))
+})
+

@@ -14,3 +14,5 @@ See [spec.md](spec.md). Live: https://vungdv.github.io/coco/
    Adjust with `"op": "reduce" | "set" | "cancel"` (and optional `"customer_id"`); see [spec.v2.md](spec.v2.md) §4.
 
 Staff change an order from the list by sliding its row left (Sửa / Huỷ / Xoá, [spec.v4.md](spec.v4.md)); the web calls the `apply_order_command` RPC with the staff session.
+
+Walk-in orders without the Assistant: hold the talk bar, say the name and swipe right ([spec.v3.2.md](spec.v3.2.md)); the web calls the `add_order` RPC with the staff session.

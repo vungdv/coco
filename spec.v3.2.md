@@ -16,7 +16,7 @@ Use the same "Hold to talk" button, the chef holds the button to say a customer 
 ## 4. Requirements (EARS)
 **The day's orders** are the **open** orders for the date on screen: not delivered and not deleted. Cancelled orders (0 portions) count, because they can be brought back (v4 F7).
 
-A name **matches** an order when it is the same name, ignoring upper/lower case, word order and a title at the start (like "Chị" or "Anh"). These are the v3 E7 rules. Today only the Assistant has them, so the web app needs its own copy, checked with the same test cases, and it runs them on the orders it already has.
+A name **matches** an order when it is the same name, ignoring upper/lower case, word order and a title at the start (like "Chị" or "Anh"). These are the v3 E7 rules for a whole name, and accents count ("Le Huong" is not "Lê Hương"). The web app checks them itself, on the orders it already has. It does **not** use the Assistant's looser matching (part of a name, or ignoring accents): the question only offers **Đúng** and **Nói lại**, so a loose match would stop a new customer from getting an order.
 
 ### Hold and swipe
 - **G1.** While the chef holds the talk button, the app shall show the hint *Thả tay để gửi · Vuốt trái để huỷ · Vuốt phải để nhập số* (Let go to send · Swipe left to cancel · Swipe right to type the number).
@@ -60,5 +60,3 @@ A name **matches** an order when it is the same name, ignoring upper/lower case,
 - Opening the form when the microphone is blocked. The app then shows the typed command box (v3), which has no swipe.
 - Changing the date from the form, prices, and cancel or delete from the form (use v4 row commands).
 
-### Open question
-- **Q1.** Should a name match ignore Vietnamese accents ("Le Huong" = "Lê Hương")? v3 E7 doesn't say. Ignoring them finds more existing orders, but it may ask about the wrong person more often.

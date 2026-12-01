@@ -181,12 +181,12 @@ describe('the note on the order (D5, demo math)', () => {
   const note: RowCommand = { orderId: 'o1', op: 'note', quantity: null, note: 'ít cơm', commandId: 'c1' }
   const at = '2026-12-01T02:00:00Z'
 
-  it('Given an order of 5, When a note is added, Then the counts are the same and the row lists 📝 (S11)', () => {
+  it('Given an order of 5, When a note is added, Then the counts are the same and the row lists ✎ (S11)', () => {
     const { orders, result } = applyLocal([five], note, at)
     expect(result.status).toBe('created')
     expect(summarize(orders)).toEqual(summarize([five]))
     expect(showLines(orders[0])).toBe(true)
-    expect(orders[0].lines.map(l => `${lineLabel(l)} ${l.message}`)).toEqual(['+5 5 suất', '📝 ít cơm'])
+    expect(orders[0].lines.map(l => `${lineLabel(l)} ${l.message}`)).toEqual(['+5 5 suất', '✎ ít cơm'])
   })
   it('Given the same command again, Then it is a replay; with other text, a conflict (S9)', () => {
     const { orders } = applyLocal([five], note, at)

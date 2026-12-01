@@ -91,12 +91,12 @@ In both flows, every open tab shows the new note within about 2 seconds.
 - **D2.** `place_order_line` accepts op `note`. It needs a message and no quantity. With no open order it returns `no_open_order`. Both flows use this one function.
 - **D3.** `apply_order_command` gets a new last parameter, `p_note` (default null), so existing callers keep working. Op `note` needs a 1–500 character note and no quantity. Other ops must not have a note. A note saved by the chef has `source = 'staff'` and `created_by` = the chef. It doesn't go through the Assistant.
 - **D4.** The Order API (`validate.ts`) accepts op `note`, following M8 and E15.
-- **D5.** The row shows a note line as `📝 ít cơm` with its time, and no number.
+- **D5.** The row shows a note line as `✎ ít cơm` with its time, and no number.
 - **D6.** One forward-only migration: `20261202000000_order_notes.sql`.
 
 ## 6. Scenarios (Given/When/Then)
 **Main flows**
-- **S1. The chef records a note.** Given Lê Hương's order is 7, when the chef swipes the row, taps 🎤 Ghi chú, says *ít cơm không hành* and taps Lưu, then a note line is saved, the total is still 7, and the row shows *📝 ít cơm không hành*.
+- **S1. The chef records a note.** Given Lê Hương's order is 7, when the chef swipes the row, taps 🎤 Ghi chú, says *ít cơm không hành* and taps Lưu, then a note line is saved, the total is still 7, and the row shows *✎ ít cơm không hành*.
 - **S2. The chef records again.** Given the sheet shows *ít cơm mạnh* (misheard), when the chef taps Nói lại and says *ít cơm không hành*, then only *ít cơm không hành* is shown and saved.
 - **S3. A Zalo follow-up.** Given Lan pre-ordered 5 for tomorrow, when the reader sends `op: note` with *Nhớ để ít cơm nhé*, then `201`, a note line is saved, and the total is still 5.
 
@@ -115,7 +115,7 @@ In both flows, every open tab shows the new note within about 2 seconds.
 | Step | What | Done when |
 |---|---|---|
 | 1. Server | §5 D1–D4 and D6. pgTAP tests in `supabase/tests/order_notes.sql`, Deno tests for the API. | S3, S5 and S7–S12 pass. The older tests still pass. |
-| 2. Web | The 🎤 Ghi chú button and `NoteSheet.vue` (reusing `web/src/lib/speech.ts`), the 📝 line, and the result bar. Demo mode too. Vitest for the sheet states (M3–M5, E3–E6). | S1, S2, S4–S7 and S11 pass in the browser against a local stack. |
+| 2. Web | The 🎤 Ghi chú button and `NoteSheet.vue` (reusing `web/src/lib/speech.ts`), the ✎ line, and the result bar. Demo mode too. Vitest for the sheet states (M3–M5, E3–E6). | S1, S2, S4–S7 and S11 pass in the browser against a local stack. |
 | 3. Zalo reader (separate system) | Send `op: note` (M10). | S3 works with a real Zalo message. |
 
 Release step 1 first (`supabase db push`, then deploy the `orders` function). It only adds things, so nothing that runs today breaks. Then merge step 2. Step 3 can come any time after step 1.

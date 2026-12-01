@@ -127,3 +127,14 @@ CI can't speak, so real speech is checked by hand on a phone (S1, S2, S4).
 - Changing or deleting a saved note. To correct one, add a new note.
 - Saying a note to the Assistant in the main talk bar, or adding one from the walk-in form (v3.2).
 - Changing the number of portions and adding a note in one step. Use Sửa, then 🎤 Ghi chú.
+
+## 9. Results
+**Steps 1 and 2 (2026-12-01), local stack.** Step 3 (Zalo reader) is not done: it is built in that system.
+- Tests: pgTAP 157/157 (`supabase/tests/order_notes.sql`, 31 new), Deno 33/33, web Vitest 124/124 (`web/src/lib/noteSheet.test.ts`), type check and build (46.4 KB gzipped).
+- Browser (Playwright, Chromium 390×844, vi-VN) against the local stack, 41 checks: the Order API cases of Flow 2, then S1, S2, S4–S7 and S11 with a **fake speech recogniser**. Demo mode saves a note too.
+- Choices this spec didn't settle:
+  - **Nói lại** starts recording at once, hands-free; the big button then reads *Chạm khi nói xong* (Tap when done).
+  - A recording stops by itself after 60 s (the talk bar's 15 s would be too short for a note, and would make E5 unreachable).
+  - The **🎤 Ghi chú** button doesn't depend on `VITE_VOICE`, because notes don't use the Assistant.
+- The sheet's states are in `web/src/lib/noteSheet.ts`.
+- Not verified: real speech and touch on a phone (S1, S2, S4), Chrome Android and iOS Safari.

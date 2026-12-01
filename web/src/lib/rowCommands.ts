@@ -1,8 +1,8 @@
-// Row commands (spec v4): slide a row, pick Sửa / Huỷ / Xoá, confirm, apply to that order by id. Pure, unit tested.
+// Row commands (spec v4, v3.3): slide a row, pick Ghi chú / Sửa / Huỷ / Xoá, apply to that order by id. Pure, unit tested.
 import type { MessageKey } from '../i18n'
 import { isCancelled, normalize, type Order } from './orders'
 
-export type RowOp = 'set' | 'cancel' | 'delete'
+export type RowOp = 'note' | 'set' | 'cancel' | 'delete'
 /** What apply_order_command answers (spec v4 §6). */
 export type ApplyStatus = 'created' | 'replayed' | 'conflict' | 'no_open_order' | 'not_open'
 export interface ApplyResult {
@@ -10,7 +10,13 @@ export interface ApplyResult {
   order: { id: string; quantity: number } | null
   line: { quantity: number } | null
 }
-export interface RowCommand { orderId: string; op: RowOp; quantity: number | null; commandId: string }
+export interface RowCommand {
+  orderId: string
+  op: RowOp
+  quantity: number | null
+  note?: string // op 'note' only
+  commandId: string
+}
 
 // §7.1 gesture thresholds
 export const LOCK_PX = 10     // the drag direction is decided after this many px
@@ -24,7 +30,7 @@ export const MAX_QUANTITY = 999
 /** F7: what the tray offers for an order. Delivered rows don't slide; a cancelled order can't be cancelled again. */
 export function actionsFor(o: Pick<Order, 'delivered' | 'quantity'>): RowOp[] {
   if (o.delivered) return []
-  return isCancelled(o as Order) ? ['set', 'delete'] : ['set', 'cancel', 'delete']
+  return isCancelled(o as Order) ? ['note', 'set', 'delete'] : ['note', 'set', 'cancel', 'delete']
 }
 
 export type Axis = 'none' | 'x' | 'y'
@@ -117,6 +123,7 @@ export function rowResultText(r: RowResult, say: Say): { title: string; detail: 
   const name = r.name
   if (r.state === 'sending') return { title: name, detail: say('row.sending') }
   if (r.state === 'failed') return { title: say(ERRORS[r.error ?? 'network']), detail: name }
+  if (r.op === 'note') return { title: say('row.noted', { name }), detail: '' }
   if (r.op === 'delete') return { title: say('voice.deleted', { name }), detail: '' }
   if (r.op === 'cancel') return { title: say('voice.cancelled', { name }), detail: '' }
   const quantity = r.total ?? 0
@@ -134,13 +141,14 @@ export function applyLocal(orders: Order[], c: RowCommand, at: string): { orders
   const prior = orders.find(o => o.lines.some(l => l.id === c.commandId))
   if (prior) {
     const l = prior.lines.find(x => x.id === c.commandId)!
-    const same = l.op === c.op && l.requested_quantity === c.quantity && prior.id === c.orderId
+    const same = l.op === c.op && l.requested_quantity === c.quantity && l.message === (c.note ?? '')
+      && prior.id === c.orderId
     return { orders, result: { status: same ? 'replayed' : 'conflict', order: { id: prior.id, quantity: prior.quantity }, line: l } }
   }
   const o = orders.find(x => x.id === c.orderId)
   if (!o || o.delivered) return none('not_open')
-  const delta = c.op === 'set' ? c.quantity! - o.quantity : -o.quantity
-  const line = { id: c.commandId, op: c.op, quantity: delta, requested_quantity: c.quantity, message: '', placed_at: at, source: 'staff' }
+  const delta = c.op === 'set' ? c.quantity! - o.quantity : c.op === 'note' ? 0 : -o.quantity
+  const line = { id: c.commandId, op: c.op, quantity: delta, requested_quantity: c.quantity, message: c.note ?? '', placed_at: at, source: 'staff' }
   const next = normalize({ ...o, lines: [...o.lines, line] })
   const rest = orders.filter(x => x.id !== o.id)
   return {

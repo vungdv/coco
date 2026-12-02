@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Hold to talk (spec v3 E9, §7): holding listens, releasing sends, sliding left cancels.
 // Swiping right opens the walk-in form with the words heard as the name (spec v3.2).
+// At rest it is a small round mic at the bottom center; it grows into the full bar only while held.
 import { onBeforeUnmount, ref } from 'vue'
 import ListeningBubble from './ListeningBubble.vue'
 import MicIcon from './MicIcon.vue'
@@ -98,7 +99,7 @@ onBeforeUnmount(cancel)
 
 <template>
   <div v-if="holding" class="dim" aria-hidden="true" />
-  <div class="talk">
+  <div class="talk fab">
     <ListeningBubble v-if="holding" :date-label="formatShortDay(date, intlTag[locale])" :final-text="finalText"
       :interim="interim" :cancelling="cancelling" />
     <button type="button" class="talkbar" :class="{ holding, cancelling }" :disabled="disabled" :aria-label="t('voice.hold')"
@@ -109,7 +110,6 @@ onBeforeUnmount(cancel)
         <span class="wave" aria-hidden="true"><i v-for="n in 16" :key="n" :style="{ animationDelay: `${(n % 5) * -0.17}s` }" /></span>
         <span class="clock">0:{{ String(seconds).padStart(2, '0') }}</span>
       </template>
-      <span v-else>{{ t('voice.hold') }}</span>
     </button>
   </div>
 </template>

@@ -13,6 +13,7 @@ arc42 §11. A risk may happen; technical debt is a known gap against the [qualit
 | R-5 | Zalo backfill and spoken commands share one local model, so a command waits behind a backfill. | Medium, low | Not measured (voice-commands task 7). If too slow: `OLLAMA_NUM_PARALLEL=2`, or a smaller model for voice (`VOICE_OLLAMA_MODEL`). | Developer |
 | R-6 | A lasting failure (revoked key, Ollama stopped) holds the Zalo queue until the owner looks at the status line. | Medium, medium | Pipeline state on the console, an ERROR log every 60 s, nothing acked. A push alert is the fix (TD-5). | Owner |
 | R-7 | Speech recognition and touch gestures were tested only with a fake recogniser and in a desktop browser; real phones in a noisy kitchen may do worse. | Medium, medium | Strict matching turns a mishearing into a failure, not a wrong order. Check on Chrome Android and iOS Safari (voice-commands task 6, row-commands task 5, walk-in task 3). | Developer |
+| R-8 | With several restaurants ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)), the operator holds other businesses' customer data, with duties under the data protection rules that were not assessed. | High if built, high | Assess the duties and agree them with each restaurant before the second one joins. | Owner |
 
 ## Technical debt
 

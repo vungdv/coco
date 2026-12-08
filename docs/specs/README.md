@@ -132,6 +132,7 @@ The order book serves every activity but stays one capability: it has one vocabu
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (web, database). Live. |
 | [order-board](order-board/1.requirements.md) | Serve the day | Built here (web). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |
 | [order-ledger](order-ledger/1.requirements.md) | All | Built here (database, Order API). Live. A change with no day that goes to the customer's next open order: planned. |
+| [restaurants](restaurants/1.requirements.md) | All | Planned: several restaurants, each seeing only its own orders. |
 | Zalo group chat | Order by chat | Owned by Zalo. |
 | Speech recognition | Order at the counter, notes | Owned by the phone's browser (Google, Apple). |
 | Staff accounts | Serve the day | Created by the owner in the Supabase dashboard. |

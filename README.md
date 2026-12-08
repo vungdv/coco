@@ -1,22 +1,60 @@
-# Bếp Phương Bắc — Preorder Management
+# Bếp Phương Bắc: pre-order management
 
-See [spec.md](spec.md). Live: https://vungdv.github.io/coco/
+A small kitchen's order book. Customers pre-order in a Zalo group; the Zalo Order Assistant reads the chat and records each order; staff see the day's orders on their phones, tick them delivered, fix them by sliding a row, and add counter orders by voice. Live: https://vungdv.github.io/coco/
 
-- `web/` Vue 3 + Vite app (`npm ci && npm run dev`). Without `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` it runs in **demo mode** (localStorage data).
-- `supabase/` migrations, seed, pgTAP tests, `orders` and `voice-commands` Edge Functions ([Voice Command API](supabase/functions/voice-commands/openapi.yaml), [spec.v3.md](spec.v3.md)). Tests: `supabase test db` and `npx deno test supabase/functions`.
+- **What and why**: [docs/specs/README.md](docs/specs/README.md), the big picture and story map, with one folder per capability.
+- **How it is built**: [docs/architecture/README.md](docs/architecture/README.md) (arc42), with [decisions](docs/architecture/decisions/README.md), [quality requirements](docs/architecture/quality/README.md) and [risks](docs/architecture/risks.md).
+- **How we work**: [AGENTS.md](AGENTS.md) (engineering principles) and [docs/WRITING-RULES.md](docs/WRITING-RULES.md) (how specs are written and changed).
+
+## Layout
+
+| Folder | What | Runs on |
+|---|---|---|
+| [`apps/web`](apps/web) | Staff web app: Vue 3, Vite, TypeScript | GitHub Pages |
+| [`apps/zalo-order-assistant`](apps/zalo-order-assistant) | The Assistant: reads the Zalo group and carries out spoken commands. Python 3.12, uv, local Ollama model. [Operator manual](apps/zalo-order-assistant/README.md). | The shop's computer |
+| [`supabase`](supabase) | Database migrations, seed, pgTAP tests; Edge Functions `orders` ([Order API](supabase/functions/orders/openapi.yaml)) and `voice-commands` ([Voice Command API](supabase/functions/voice-commands/openapi.yaml)) | Hosted Supabase |
+| [`docs`](docs) | Specs and architecture | |
+
+## Develop
+
+```bash
+# Web (without VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY it runs in demo mode, with data on the device)
+cd apps/web && npm ci && npm run dev
+npm run lint && npm test && npm run build && npm run size
+
+# Database and Edge Functions (from the repo root; needs Docker)
+supabase db start && supabase test db
+deno test supabase/functions          # or: npx deno test supabase/functions
+
+# Assistant
+cd apps/zalo-order-assistant && uv sync
+uv run ruff check . && uv run mypy && uv run pytest
+```
+
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of every app a pull request touches. A change follows [WRITING-RULES §6](docs/WRITING-RULES.md#6-changing-the-system): update the capability's spec in the same PR as the code.
 
 ## Go live with Supabase
+
 1. Repo → Settings → Secrets → Actions: set `SUPABASE_DB_URL` to the **Session pooler** connection string (Supabase dashboard → Connect; port 5432, password percent-encoded). Every deploy from `main` then runs `supabase db push` before publishing the web.
    Edge Functions are still deployed by hand: `supabase link && supabase functions deploy orders voice-commands`.
-2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`; re-run the deploy workflow.
-3. Create staff users with `app_metadata: {"role":"staff"}` (Auth dashboard / admin API).
-4. Create an API key: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, then
+2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once the Assistant's voice worker is live; re-run the deploy workflow.
+3. Create staff users with `app_metadata: {"role":"staff"}` (Auth dashboard or admin API). They get an invitation link and choose a password.
+4. Create an API key for the Assistant: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, then check it:
    `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
-   Adjust with `"op": "reduce" | "set" | "cancel"` (and optional `"customer_id"`); see [spec.v2.md](spec.v2.md) §4.
-   Add a note to an open order with `"op": "note", "message": "…"` and no quantity ([spec.v3.3.md](spec.v3.3.md)).
+   Ops and responses: [Order API contract](supabase/functions/orders/openapi.yaml).
+5. Run the Assistant on the shop's computer: [apps/zalo-order-assistant/README.md](apps/zalo-order-assistant/README.md).
 
-Staff change an order from the list by sliding its row left (Sửa / Huỷ / Xoá, [spec.v4.md](spec.v4.md)); the web calls the `apply_order_command` RPC with the staff session.
+## Moving a running Assistant into this repo (once)
 
-Walk-in orders without the Assistant: hold the talk bar, say the name and swipe right ([spec.v3.2.md](spec.v3.2.md)); the web calls the `add_order` RPC with the staff session.
+The Assistant used to live in its own repository. Its runtime state is not in git: `.env` (the API key) and `data/` (the Zalo login, the list of handled messages and the audit log). **Do not start the new copy without `data/`**: it would read the last days again, and orders that staff deleted could come back.
 
-Order notes: slide a row left, tap 🎤 Ghi chú and say the note ([spec.v3.3.md](spec.v3.3.md)); the web calls `apply_order_command` with op `note`.
+```bash
+# 1. Stop the old copy (Ctrl+C in its terminal), and close its Chrome window.
+# 2. Copy its state into this repo (both are git-ignored here):
+cp    ~/projects/zalo/zalo-order-assistant/.env  apps/zalo-order-assistant/.env
+cp -R ~/projects/zalo/zalo-order-assistant/data  apps/zalo-order-assistant/data
+# 3. Start it from here:
+cd apps/zalo-order-assistant && uv sync && ./start.sh
+```
+
+Keep the old folder until the new copy has run for a day.

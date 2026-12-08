@@ -1,0 +1,77 @@
+# Every pull request and every push to main runs each app's automated checks (AGENTS.md P3.2, Q-MNT-3).
+# Each job is one deployable of the monorepo; a job only runs when its files, or this workflow, changed.
+name: CI
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions: { contents: read }
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.f.outputs.web }}
+      supabase: ${{ steps.f.outputs.supabase }}
+      assistant: ${{ steps.f.outputs.assistant }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: f
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            web: ['apps/web/**', '.github/workflows/ci.yml']
+            supabase: ['supabase/**', '.github/workflows/ci.yml']
+            assistant: ['apps/zalo-order-assistant/**', '.github/workflows/ci.yml']
+
+  web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - run: npm run size # Q-PERF-2: initial JS budget
+
+  functions:
+    needs: changes
+    if: needs.changes.outputs.supabase == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with: { deno-version: v2.x }
+      - run: deno test supabase/functions
+
+  database:
+    needs: changes
+    if: needs.changes.outputs.supabase == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v3
+        with: { version: 3.2.0 }
+      - run: supabase db start # applies supabase/migrations to a local Postgres
+      - run: supabase test db # pgTAP: supabase/tests/*.sql
+
+  assistant:
+    needs: changes
+    if: needs.changes.outputs.assistant == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/zalo-order-assistant } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: '3.12' }
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run mypy
+      - run: uv run pytest # unit and contract tests; -m llm/e2e/browser need a local model or browser

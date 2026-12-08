@@ -1,0 +1,21 @@
+# Architecture decisions
+
+arc42 §9. One ADR per decision, in [MADR](https://adr.github.io/madr/) format. ADRs are immutable: supersede one with a new ADR and change only the old one's Status line.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-record-architecture-decisions.md) | Record architecture decisions | Accepted |
+| [0002](0002-supabase-backend-and-static-web.md) | Supabase as the backend, a static web app on GitHub Pages | Accepted |
+| [0003](0003-orders-as-an-append-only-ledger.md) | Orders as an append-only ledger of immutable lines | Accepted |
+| [0004](0004-customer-key.md) | A customer is the caller's customer id, or the normalised name | Accepted |
+| [0005](0005-integrations-write-through-the-order-api.md) | Integrations write through the Order API with an API key and a body idempotency key | Accepted |
+| [0006](0006-staff-app-uses-postgrest-and-rpcs.md) | The staff app reads through PostgREST and writes through staff RPCs | Accepted |
+| [0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md) | Spoken commands go through a queue and the Assistant | Accepted |
+| [0008](0008-speech-to-text-in-the-browser.md) | Speech to text runs in the browser | Accepted |
+| [0009](0009-local-language-model-checked-by-code.md) | A local language model understands messages; code checks every answer | Accepted |
+| [0010](0010-assistant-as-mediator-with-a-separate-voice-worker.md) | The Assistant is a mediator; voice runs its own worker | Accepted |
+| [0011](0011-read-zalo-through-zalo-web.md) | Read the Zalo group through Zalo Web, read only | Accepted |
+| [0012](0012-monorepo.md) | One repository for the whole product | Accepted |
+| [0013](0013-living-specs-per-capability.md) | Living specs per capability replace versioned spec files | Accepted |
+| [0014](0014-structured-staff-commands-skip-the-assistant.md) | Structured staff commands go straight to the ledger | Accepted |
+| [0015](0015-delete-is-separate-from-cancel.md) | Delete is a soft delete, separate from cancel | Accepted |

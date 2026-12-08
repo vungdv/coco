@@ -8,7 +8,7 @@
 - **Strict Protocol Conformance (RFC 9110):** Use HTTP verbs (`GET`, `POST`, `PUT`, `PATCH`, `DELETE`) strictly according to standard semantics.
 - **Accurate Status Codes:** Return standard HTTP status codes; never return `200 OK` with an error message payload.
 - **Standard Headers:** Leverage standard headers for cache control, authorization, content negotiation, and idempotency (`Idempotency-Key`).
-- **Standard Error Payloads (RFC 7807):** Format all API error responses as Problem Details.
+- **Standard Error Payloads (RFC 9457):** Format all API error responses as Problem Details.
 
 ### 2. Architecture & Security Standards
 - **Industry-Standard Security:** Adhere strictly to OAuth 2.0, OIDC, PKCE, and JWT/JWKS; never implement custom auth or crypto schemes.
@@ -23,7 +23,7 @@
 - **Testing Alignment:** Contract and integration tests must exercise the same standard interfaces (REST, OIDC, OTLP) used in production.
 
 ### 4. Data & Schema Standards
-- **Schema Migrations:** Manage database changes via version-controlled, forward-only migrations (Flyway/Liquibase) without ad-hoc DDL.
+- **Schema Migrations:** Manage database changes via version-controlled, forward-only migrations without ad-hoc DDL.
 - **Dev-Prod Parity:** Ensure local development database behavior does not diverge from production semantics in ways that mask defects.
 - **Explicit Versioning:** Use additive-first API versioning with documented deprecation windows for breaking changes.
 
@@ -34,12 +34,12 @@
 > **Core Tenet:** Every change should be as small as possible, but never smaller than one complete vertical slice through a single bounded context.
 
 ### 1. Lower Bound — Vertical Completeness
-- **End-to-End Slices:** Every change must touch all layers necessary to function end-to-end within its bounded context (controller → service → repository → DB); never leave layers stubbed or unwired.
-- **Seam Splitting:** If a full slice is too large, split strictly along internal seams (e.g. controller↔service) defined by explicit, contract-tested interfaces.
+- **End-to-End Slices:** Every change must touch all layers necessary to function end-to-end within its bounded context (entrypoint → business logic → data access → DB); never leave layers stubbed or unwired.
+- **Seam Splitting:** If a full slice is too large, split strictly along internal seams (e.g. entrypoint↔business logic) defined by explicit, contract-tested interfaces.
 - **Test Alignment:** Exercise seam contracts in automated tests identically to production behavior.
 
 ### 2. Upper Bound — Context Containment
-- **Strict Boundary Isolation:** Never directly access domain logic, repositories, or database tables belonging to another bounded context.
+- **Strict Boundary Isolation:** Never directly access domain logic, data access code, or database tables belonging to another bounded context.
 - **Contract-Based Integration:** Cross-context interactions must occur exclusively through published contracts (OpenAPI REST endpoints or CloudEvents).
 - **Per-Context Changes:** Multi-context features must be split into independent changes per context, each satisfying vertical completeness.
 
@@ -65,7 +65,7 @@
 - **Seam & Contract Testing:** Test against explicit interface seams; mock only at external boundary interfaces and verify business logic deterministically.
 - **Comprehensive Scenarios:** Organize tests by main scenario first (the happy path of each behavior), then by edge cases, error conditions, resilience (timeouts, retries) and telemetry propagation.
 
-### 3. Anti-God Class & Anti-God File Architecture
-- **Single Responsibility:** Deconstruct monolithic classes and files into dedicated single-purpose modules (`config`, `auth`, `client`, `domain`, `server`, `telemetry`, `cli`).
+### 3. Anti-God Module & Anti-God File Architecture
+- **Single Responsibility:** Deconstruct monolithic modules and files into dedicated single-purpose modules (`config`, `auth`, `client`, `domain`, `server`, `telemetry`, `cli`).
 - **Unidirectional Dependencies:** Ensure dependencies flow strictly in one direction (orchestration depends on abstractions; infrastructure implements interfaces) with no circular references.
-- **Preserve Contracts via Facades:** Use Facade patterns when refactoring legacy classes to maintain backwards compatibility while delegating to modular subsystems.
+- **Preserve Contracts via Facades:** Use Facade patterns when refactoring legacy code to maintain backwards compatibility while delegating to modular subsystems.

@@ -1,0 +1,12 @@
+# Maintainability (ISO/IEC 25010: maintainability, including observability)
+
+Baseline: [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/) and [W3C Trace Context](https://www.w3.org/TR/trace-context/); [AGENTS.md](../../../AGENTS.md) P2 and P3.
+
+## Scenarios
+
+| ID | Source | Stimulus | Environment | Response | Response measure | Capabilities | Verified by |
+|---|---|---|---|---|---|---|---|
+| Q-MNT-1 | A developer | Follows one request across systems | Production logs | Every external entrypoint accepts `traceparent` (or starts a trace) and writes one structured log line per request with `trace_id` and `span_id` | Order API and Voice Command API: done; the Assistant's voice worker: done; the Assistant's Zalo pipeline: not yet; metrics export: not yet (risks TD-5) | order-ledger, voice-commands, zalo-intake | `functions/_shared/trace_test.ts`; `test_worker.py` (VC-12) |
+| Q-MNT-2 | A developer | Changes one capability | Any | The change stays inside its bounded context; other capabilities are reached only through published contracts (Order API, Voice Command API, `place_order_line`, the read model) | 0 imports or table writes across contexts, except those listed in risks TD-2 | all | Review; the Assistant's colleagues import only `events.py` and `ports.py` |
+| Q-MNT-3 | A pull request | Changes code | CI | Each changed app's checks run: web lint, tests, build, size; Edge Function tests; pgTAP on a fresh database; Assistant ruff, mypy, pytest | 100 % of PRs | all | `.github/workflows/ci.yml` |
+| Q-MNT-4 | A developer | Looks for the test of a criterion | Any | Tests name the criterion they verify | Today through the "was" IDs in each `1.requirements.md` (risks TD-1) | all | Review |

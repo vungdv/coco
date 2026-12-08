@@ -1,0 +1,190 @@
+# Architecture
+
+The architecture view of Bếp Phương Bắc, in [arc42](https://arc42.org/) order. For what the product does and for whom, start with the [big picture](../specs/README.md). How these docs are written: [WRITING-RULES.md](../WRITING-RULES.md). Engineering principles: [AGENTS.md](../../AGENTS.md).
+
+## 1. Introduction and goals
+
+The product turns pre-orders from a Zalo group, and the chef's spoken and typed commands, into one order book that staff read and tick on their phones. Goals: [big picture §2](../specs/README.md#2-goals).
+
+Top quality goals, in order:
+
+1. **Reliability**: no order lost or doubled, whatever is down ([Q-REL-1](quality/reliability.md), [Q-REL-2](quality/reliability.md)).
+2. **Privacy and security**: chat text stays at the shop; only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
+3. **Interaction**: usable one-handed, on a phone, on a weak connection ([Q-INT-1](quality/interaction.md) to [Q-INT-7](quality/interaction.md), [Q-PERF-1](quality/performance.md)).
+
+Stakeholders: the shop owner (operates the Assistant, owns the data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.
+
+## 2. Constraints
+
+- A very small budget: hosted Supabase and GitHub Pages, no server to run ([ADR-0002](decisions/0002-supabase-backend-and-static-web.md)).
+- Zalo has no API for a personal group: read it through Zalo Web ([ADR-0011](decisions/0011-read-zalo-through-zalo-web.md)).
+- Chat content is personal data: understood by a local model ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)).
+- The day of an order is a date in `Asia/Ho_Chi_Minh`.
+- The web app is static, under a sub-path, holding only the public anon key.
+- [AGENTS.md](../../AGENTS.md): standard protocols (HTTP semantics, RFC 9457, OpenAPI, W3C Trace Context, OAuth/JWT), bounded contexts with published contracts, vertical slices, tests for every change.
+
+## 3. Context and scope
+
+Who and what the product talks to (C4 level 1). People are yellow, the product is dark blue, and grey dashed boxes are systems outside this repo.
+
+```mermaid
+flowchart LR
+  customer(["Customer"])
+  staff(["Chef and staff"])
+  owner(["Shop owner"])
+
+  subgraph hereBox ["Built in this repo"]
+    product["Bếp Phương Bắc<br/>order book<br/><small>apps/, supabase/</small>"]
+  end
+
+  subgraph outsideBox ["Outside this repo"]
+    zalo["Zalo<br/><small>group chat</small>"]
+    speech["Speech service<br/><small>Google, Apple via the browser</small>"]
+    supa["Supabase platform<br/><small>Postgres, Auth, Realtime,<br/>Edge runtime</small>"]
+    pages["GitHub Pages<br/>and Actions"]
+  end
+
+  customer -->|writes pre-orders| zalo
+  product -->|reads the group| zalo
+  staff -->|uses on a phone| product
+  owner -->|runs the Assistant,<br/>creates staff and keys| product
+  product -->|audio of the chef| speech
+  product -->|hosted on| supa
+  product -->|web app served by| pages
+
+  classDef person fill:#fff4d6,stroke:#c98a00,color:#3d2a00
+  classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
+  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+  classDef hereGroup fill:none,stroke:#2f6fcf
+  classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
+  class customer,staff,owner person
+  class product key
+  class zalo,speech,supa,pages outside
+  class hereBox hereGroup
+  class outsideBox outsideGroup
+```
+
+## 4. Solution strategy
+
+- **One order book, many writers.** An append-only ledger with one write function, `place_order_line()`, and an idempotency key on every line ([ADR-0003](decisions/0003-orders-as-an-append-only-ledger.md)). Every path in (Zalo, voice, row commands, walk-in) is a different capability that writes through a published contract.
+- **Free text goes to the Assistant; structured commands go straight to the ledger** ([ADR-0007](decisions/0007-voice-commands-go-through-a-queue-and-the-assistant.md), [ADR-0014](decisions/0014-structured-staff-commands-skip-the-assistant.md)).
+- **A model proposes, code decides** ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)).
+- **Fail visibly, never silently**: hold and retry what cannot work yet, record what will never work, and show the state ([Q-REL-3](quality/reliability.md)).
+- **Platform features over custom code**: Supabase Auth and RLS for access, Realtime for live updates, PostgREST for staff reads and RPCs ([ADR-0006](decisions/0006-staff-app-uses-postgrest-and-rpcs.md)).
+
+## 5. Building block view
+
+The deployables and how they talk (C4 level 2). Blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event.
+
+```mermaid
+flowchart LR
+  staff(["Chef and staff"])
+
+  subgraph webBox ["apps/web (GitHub Pages)"]
+    web["Staff web app<br/><small>Vue 3</small>"]
+  end
+
+  subgraph supaBox ["supabase/ (hosted Supabase)"]
+    orderapi["Order API<br/><small>functions/orders</small>"]
+    voiceapi["Voice Command API<br/><small>functions/voice-commands</small>"]
+    db[("Postgres: ledger, queue,<br/>staff RPCs, RLS<br/><small>migrations/</small>")]
+  end
+
+  subgraph asstBox ["apps/zalo-order-assistant (shop's computer)"]
+    asst["Zalo Order Assistant<br/><small>Python: Coordinator,<br/>voice worker</small>"]
+  end
+
+  subgraph outsideBox ["Outside this repo"]
+    platform["PostgREST, Realtime,<br/>Auth"]
+    zaloweb["Zalo Web in Chrome"]
+    ollama["Ollama<br/><small>Qwen 2.5 7B</small>"]
+  end
+
+  staff --> web
+  web -->|reads, RPCs, commands<br/>staff JWT| platform
+  platform --> db
+  db -.->|Realtime| web
+  asst -->|reads| zaloweb
+  asst --> ollama
+  asst -->|POST /orders, x-api-key| orderapi
+  asst -->|claim, PATCH, x-api-key| voiceapi
+  orderapi --> db
+  voiceapi --> db
+
+  classDef person fill:#fff4d6,stroke:#c98a00,color:#3d2a00
+  classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
+  classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
+  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+  classDef hereGroup fill:none,stroke:#2f6fcf
+  classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
+  class staff person
+  class web,orderapi,voiceapi,asst here
+  class db key
+  class platform,zaloweb,ollama outside
+  class webBox,supaBox,asstBox hereGroup
+  class outsideBox outsideGroup
+```
+
+| Container | Folder | Capabilities | Contracts it publishes |
+|---|---|---|---|
+| Staff web app | [`apps/web`](../../apps/web) | [order-board](../specs/order-board/2.design.md), [row-commands](../specs/row-commands/2.design.md), [walk-in](../specs/walk-in/2.design.md), [voice-commands](../specs/voice-commands/2.design.md) (talk bar) | none |
+| Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md) and the staff RPCs and queue of the capabilities above | `place_order_line()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
+| Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
+| Voice Command API | [`supabase/functions/voice-commands`](../../supabase/functions/voice-commands) | voice-commands | [openapi.yaml](../../supabase/functions/voice-commands/openapi.yaml) |
+| Zalo Order Assistant | [`apps/zalo-order-assistant`](../../apps/zalo-order-assistant) | [zalo-intake](../specs/zalo-intake/2.design.md), voice-commands (worker) | none; a client of both APIs |
+
+Inside each container, modules follow the capability boundaries; each capability's `2.design.md` has its component view.
+
+## 6. Runtime view
+
+Key scenarios, each drawn in its capability's design:
+
+- A Zalo message becomes an order line: [zalo-intake design](../specs/zalo-intake/2.design.md#coordinator-rules).
+- A spoken command, from the talk bar to the result bar: [voice-commands design](../specs/voice-commands/2.design.md#components).
+- A row command or a walk-in, straight to the ledger: [row-commands design](../specs/row-commands/2.design.md#contracts), [walk-in design](../specs/walk-in/2.design.md#contracts).
+- Every write, with its lock and line math: [order-ledger design](../specs/order-ledger/2.design.md#line-math).
+
+## 7. Deployment view
+
+| Node | What runs | How it is deployed |
+|---|---|---|
+| GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web or migration changes): build, `supabase db push`, then publish. The web never goes live before its schema. |
+| Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations by the deploy workflow (`SUPABASE_DB_URL` secret); functions by hand: `supabase functions deploy orders voice-commands` (TD-9). |
+| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct`, Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
+
+Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
+
+## 8. Cross-cutting concepts
+
+- **Identity and access**: staff sign in with Supabase Auth (email and password; JWT); the staff role is `app_metadata.role = "staff"`, set by the owner. Integrations use an API key per integration, stored hashed ([ADR-0005](decisions/0005-integrations-write-through-the-order-api.md)). Row Level Security on every table.
+- **Idempotency**: every line has `(source, external_id)`: the Zalo message key, the voice command id, or a staff command id made by the browser. A replay stores nothing; other content with the same key is a conflict.
+- **Time**: days are `Asia/Ho_Chi_Minh` dates; times are RFC 3339 with an offset; the Assistant resolves day words from the message's created date, never the clock.
+- **Errors**: HTTP APIs answer RFC 9457 Problem Details with an `error` code; staff RPCs answer a `status` in the body.
+- **Observability**: W3C Trace Context at every HTTP entrypoint and in the voice worker; one JSON log line per request; no content in logs ([Q-MNT-1](quality/maintainability.md), [Q-SEC-4](quality/security.md); gaps TD-5, TD-10).
+- **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Assistant.
+- **Language**: the web UI in Vietnamese and English; order data never translated; Vietnamese matched with and without accents where the rules say so.
+- **Feature switches**: `VITE_VOICE` (talk bar and walk-in), `VOICE_COMMANDS` (the voice worker).
+
+## 9. Architecture decisions
+
+[decisions/](decisions/README.md).
+
+## 10. Quality requirements
+
+[quality/](quality/README.md), with the ISO/IEC 25010 walk per capability.
+
+## 11. Risks and technical debt
+
+[risks.md](risks.md).
+
+## 12. Glossary
+
+Each capability's `1.requirements.md` holds its own glossary (one ubiquitous language per bounded context). Terms used across capabilities:
+
+| Term | Meaning | Defined in |
+|---|---|---|
+| Order, line, open order, total | The order book's vocabulary | [order-ledger](../specs/order-ledger/1.requirements.md#glossary) |
+| Board, row, live update | The staff app's main screen | [order-board](../specs/order-board/1.requirements.md#glossary) |
+| Result bar | Where command outcomes show | [row-commands](../specs/row-commands/1.requirements.md#glossary), [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
+| Talk bar | The hold-to-talk button | [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
+| The Assistant | The Zalo Order Assistant, on the shop's computer | [big picture](../specs/README.md#3-actors-and-channels) |

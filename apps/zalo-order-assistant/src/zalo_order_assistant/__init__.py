@@ -1,1 +1,1 @@
-"""Zalo Order Assistant: Zalo group messages to Supabase orders (see spec.md)."""
+"""Zalo Order Assistant: Zalo group messages to Supabase orders (see docs/specs/zalo-intake in the monorepo)."""

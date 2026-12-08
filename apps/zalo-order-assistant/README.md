@@ -6,7 +6,7 @@ Reads the shop's Zalo group chat, picks out the pre-order messages ("mai cho ch�
 - Messages are understood by a **local** Qwen model (Ollama). Chat content only goes to your own Supabase project.
 - The delivery date is worked out in code from day words ("mai", "thứ sáu", "28/11", ...) relative to the day the message was written, not from the model.
 
-Design and requirements: [spec.md](spec.md).
+Requirements and design: [Zalo intake](../../docs/specs/zalo-intake/1.requirements.md) and [voice commands](../../docs/specs/voice-commands/1.requirements.md). This app is part of the Bếp Phương Bắc monorepo ([root README](../../README.md)).
 
 ## 1. Setup (once)
 
@@ -20,13 +20,13 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
    ```
 4. **Project**:
    ```bash
-   cd zalo-order-assistant
+   cd apps/zalo-order-assistant
    uv sync
    cp .env.example .env
    ```
 5. **Edit `.env`** and set at least:
    - `SUPABASE_URL`: the Supabase project URL of the Bếp Phương Bắc app.
-   - `SUPABASE_API_KEY`: an API key for its `orders` function (see the bep-phuong-bac-supabase README). Never commit `.env` or share this key.
+   - `SUPABASE_API_KEY`: an API key for its `orders` function (see the [root README](../../README.md#go-live-with-supabase)). Never commit `.env` or share this key.
    - `ZALO_CHAT`: the exact title of the shop's **group** chat, for example `Bếp Phương Bắc - Đặt cơm`. Case and accents do not matter, but every word must be there.
 
 ## 2. Start and stop
@@ -71,7 +71,7 @@ Each time something changes, the console prints a line like:
 | Your own account's messages (`INCLUDE_OWN_MESSAGES=false`) | Ignored, noted. Type orders for customers in the Supabase app instead. |
 | Images, stickers, files | Skipped. |
 
-A change with no day word ("bớt 1 phần") applies to the day the message was written. A customer who ordered "mai 2 phần" and writes "bớt 1 phần" the same evening should say "mai bớt 1 phần"; otherwise the change is `not_applied` until the backend learns to find the next open order (spec v2, B1).
+A change with no day word ("bớt 1 phần") applies to the day the message was written. A customer who ordered "mai 2 phần" and writes "bớt 1 phần" the same evening should say "mai bớt 1 phần"; otherwise the change is `not_applied` until the backend learns to find the next open order ([order-ledger](../../docs/specs/order-ledger/1.requirements.md) 9.1, planned).
 
 The model can still be wrong on unusual wording. On the test set of 105 messages it was right every time, including every change message ([reports/extractor-accuracy-v2.md](reports/extractor-accuracy-v2.md)). If a customer says an order is missing, check the audit log (section 6).
 
@@ -160,7 +160,7 @@ uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite repo
 
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.
 
-Layout (spec §2.8): `coordinator.py` is the mediator, with all retry and ack rules. `zalo_reader/`, `order_extractor/` and `order_publisher/` are the three colleagues, and `main.py` wires them.
+Layout ([design](../../docs/specs/zalo-intake/2.design.md)): `coordinator.py` is the mediator, with all retry and ack rules. `zalo_reader/`, `order_extractor/` and `order_publisher/` are the three colleagues, and `main.py` wires them.
 
 ### Verifying the chat search (open check of T5b)
 
@@ -178,9 +178,9 @@ If step 1 shows `scope=search candidates=0`, open the search results in Chrome D
 
 ## Chef voice commands
 
-The chef can hold the talk button in the kitchen app and say what to change. This tool reads those commands and applies them. Design: [spec.v3.md](spec.v3.md).
+The chef can hold the talk button in the kitchen app and say what to change. This tool reads those commands and applies them. Design: [voice-commands](../../docs/specs/voice-commands/2.design.md).
 
-**Turn it on:** deploy the app's Voice Command API first (bep-phuong-bac-supabase), then set `VOICE_COMMANDS=1` in `.env` and restart. It uses the same `SUPABASE_URL`, `SUPABASE_API_KEY` and local model as the Zalo reading. Only then turn on the button in the app (`VITE_VOICE=1`).
+**Turn it on:** deploy the app's Voice Command API first (`supabase/functions/voice-commands` in this repo), then set `VOICE_COMMANDS=1` in `.env` and restart. It uses the same `SUPABASE_URL`, `SUPABASE_API_KEY` and local model as the Zalo reading. Only then turn on the button in the app (`VITE_VOICE=1`).
 
 | The chef says | What happens |
 |---|---|

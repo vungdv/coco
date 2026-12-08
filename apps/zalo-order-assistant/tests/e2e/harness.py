@@ -60,7 +60,7 @@ class ReplayReader:
 
 
 class FakeSupabase:
-    """The `orders` Edge Function contract of bep-phuong-bac-supabase spec v2: x-api-key auth, validation (422), and
+    """The `orders` Edge Function contract (supabase/functions/orders/openapi.yaml): x-api-key auth, validation, and
     an append-only ledger. Each request is one line (`op` add/reduce/set/cancel) on the customer's one open order for
     the day; the customer is `customer_id`, else lower(trim(customer_name)). A replay of (source, external_id) with
     the same content is 200, with other content 409 idempotency_conflict; a change with no open order is 409

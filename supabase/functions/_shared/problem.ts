@@ -1,4 +1,4 @@
-// JSON and Problem Details (RFC 7807) responses shared by the Edge Functions.
+// JSON and Problem Details (RFC 9457) responses shared by the Edge Functions.
 
 export const problem = (status: number, title: string, extra: Record<string, unknown> = {}, headers: HeadersInit = {}) =>
   new Response(JSON.stringify({ type: 'about:blank', title, status, ...extra }), {

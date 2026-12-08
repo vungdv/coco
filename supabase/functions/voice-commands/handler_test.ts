@@ -1,7 +1,6 @@
 // Run: npx deno test supabase/functions
 import { assertEquals } from 'jsr:@std/assert@1'
 import { handle, validateOutcome, type CommandStore } from './handler.ts'
-import { traceOf } from './trace.ts'
 
 const ID = '11111111-2222-3333-4444-555555555555'
 const BASE = 'http://x/voice-commands'
@@ -70,9 +69,3 @@ Deno.test('Given incomplete results, Then each missing field is reported, so the
   assertEquals(Object.keys(validateOutcome(null)), ['body'])
 })
 
-// Telemetry
-Deno.test('Given a traceparent, Then its trace id is kept; otherwise a new one is made', () => {
-  const trace = 'a'.repeat(32)
-  assertEquals(traceOf(new Request(BASE, { headers: { traceparent: `00-${trace}-${'b'.repeat(16)}-01` } })).trace_id, trace)
-  assertEquals(traceOf(new Request(BASE)).trace_id.length, 32)
-})

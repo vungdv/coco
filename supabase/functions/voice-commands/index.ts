@@ -1,9 +1,9 @@
-// Voice Command API for the Assistant (spec v3 §6). Auth: x-api-key.
+// Voice Command API for the Assistant (docs/specs/voice-commands, contract: openapi.yaml). Auth: x-api-key.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { apiKeyAuth } from '../_shared/auth.ts'
 import { problem } from '../_shared/problem.ts'
 import { handle, type CommandStore } from './handler.ts'
-import { traceOf } from './trace.ts'
+import { logRequest, traceOf } from '../_shared/trace.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const authenticate = apiKeyAuth(db, 120) // polling every 2 s is 30/min, plus one PATCH per command
@@ -29,9 +29,6 @@ Deno.serve(async (req) => {
     error = e instanceof Error ? e.message : String(e)
     res = problem(500, 'Internal Server Error')
   }
-  if (res.status !== 204) { // idle polls would drown the log
-    console.log(JSON.stringify({ event: 'voice_command_api', method: req.method, status: res.status,
-      latency_ms: Date.now() - started, error, ...trace }))
-  }
+  if (res.status !== 204) logRequest('voice_command_api', req, res.status, started, trace, { error }) // idle polls would drown the log
   return res
 })

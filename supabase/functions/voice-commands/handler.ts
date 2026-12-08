@@ -1,4 +1,4 @@
-// Voice Command API (spec v3 §6): routing, validation and HTTP mapping. No I/O of its own: the store is injected.
+// Voice Command API (docs/specs/voice-commands): routing, validation and HTTP mapping. No I/O of its own: the store is injected.
 import { json, problem } from '../_shared/problem.ts'
 
 export interface CommandStore {

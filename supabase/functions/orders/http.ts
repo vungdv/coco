@@ -1,4 +1,4 @@
-// HTTP mapping for the Order API (RFC 7807 problems, spec v2 §4, spec v3 §6). Pure: unit tested.
+// HTTP mapping for the Order API (RFC 9457 problems; docs/specs/order-ledger, contract: openapi.yaml). Pure: unit tested.
 import { json, problem } from '../_shared/problem.ts'
 export { problem }
 

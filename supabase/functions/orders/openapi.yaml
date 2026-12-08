@@ -13,6 +13,7 @@ security:
 paths:
   /orders:
     post:
+      operationId: addOrderLine
       summary: Add one line (add, reduce, set, cancel, delete or note) to the customer's open order for a day.
       parameters:
         - name: traceparent

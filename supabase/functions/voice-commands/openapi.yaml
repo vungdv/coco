@@ -10,6 +10,7 @@ security:
 paths:
   /voice-commands/claim:
     post:
+      operationId: claimVoiceCommand
       summary: Claim the oldest queued command, or one claimed more than 2 minutes ago.
       responses:
         "200":
@@ -23,6 +24,7 @@ paths:
         "500": { $ref: "#/components/responses/Problem" }
   /voice-commands/{id}:
     patch:
+      operationId: finishVoiceCommand
       summary: Record the outcome of a claimed command.
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }

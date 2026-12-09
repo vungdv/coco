@@ -1,0 +1,18 @@
+// Order API body → place_order_line arguments (docs/specs/order-ledger). Pure: unit tested.
+// The restaurant is always the API key's (restaurants 3.1): a restaurant_id in the body is never read.
+
+export function placeArgs(body: Record<string, unknown>, restaurantId: string) {
+  return {
+    p_delivery_date: body.delivery_date as string,
+    p_op: (body.op as string | undefined) ?? 'add',
+    p_quantity: (body.quantity as number | undefined) ?? null,
+    p_customer_name: (body.customer_name as string | undefined)?.trim() ?? null,
+    p_customer_id: (body.customer_id as string | undefined)?.trim() ?? null,
+    p_source: (body.source as string | undefined) ?? 'api',
+    p_external_id: (body.external_id as string | null | undefined) ?? null,
+    p_message: (body.message as string | undefined) ?? '',
+    // omitted -> now() on create; ignored when comparing a replay
+    p_placed_at: body.placed_at === undefined ? null : new Date(body.placed_at as string).toISOString(),
+    p_restaurant_id: restaurantId,
+  } // `delivered` is never written here (order-ledger 7.2)
+}

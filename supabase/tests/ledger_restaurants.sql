@@ -1,6 +1,6 @@
 -- restaurants 1.1, 2.1, 2.2, 3.1 in the order ledger: orders, lines and keys belong to one restaurant. Run: supabase test db
 begin;
-select plan(24);
+select plan(25);
 
 -- Two restaurants with one member each. R1 is the first restaurant (the running shop).
 insert into public.restaurants (id, name) values ('00000000-0000-0000-0000-000000000002', 'Quán Hai');
@@ -65,6 +65,12 @@ select throws_ok($$ select public.place_order_line('2030-07-01', 'add', 1, 'Dũn
   'without p_restaurant_id, nothing is stored');
 select throws_ok($$ select public.place_order_line('2030-07-01', 'add', 1, 'Dũng', p_restaurant_id => null) $$, '22023', null,
   'a null restaurant is refused');
+
+-- The read model embeds order_lines in orders through PostgREST, which needs exactly one key between the two tables
+-- (a second one makes every embed fail with PGRST201)
+select is((select count(*)::int from pg_constraint
+  where conrelid = 'public.order_lines'::regclass and confrelid = 'public.orders'::regclass and contype = 'f'), 1,
+  'read model: exactly one foreign key joins order_lines to orders, so the board''s embed is unambiguous');
 
 -- A line can only belong to an order of its own restaurant
 select throws_ok(format($$ insert into public.order_lines (order_id, restaurant_id, op, quantity)

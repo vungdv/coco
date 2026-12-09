@@ -60,10 +60,9 @@ select is((pg_temp.place(1, 'add', 2, 'Bình', 'k1'))->>'status', 'replayed', '2
 select ok(not ((select r->'order' from a1) ? 'restaurant_id') and not ((select r->'line' from a1) ? 'restaurant_id'),
   'the Order API''s order and line carry no restaurant_id');
 
--- Rollout: callers that do not pass a restaurant yet write to the first restaurant
-create temp table d as select (public.place_order_line('2030-07-01', 'add', 1, 'Dũng')->'order'->>'id')::uuid as id;
-select is((select restaurant_id from public.orders where id = (select id from d)), '00000000-0000-0000-0000-000000000001'::uuid,
-  'rollout: without p_restaurant_id, a line goes to the first restaurant');
+-- No restaurant is ever assumed (restaurants task 8): a call without one is refused
+select throws_ok($$ select public.place_order_line('2030-07-01', 'add', 1, 'Dũng') $$, '22023', null,
+  'without p_restaurant_id, nothing is stored');
 select throws_ok($$ select public.place_order_line('2030-07-01', 'add', 1, 'Dũng', p_restaurant_id => null) $$, '22023', null,
   'a null restaurant is refused');
 
@@ -72,10 +71,9 @@ select throws_ok(format($$ insert into public.order_lines (order_id, restaurant_
   values (%L, '00000000-0000-0000-0000-000000000002', 'add', 1) $$, (select r->'order'->>'id' from a1)), '23503', null,
   'a line cannot point at another restaurant''s order');
 
--- 3.1: keys belong to a restaurant; existing keys to the first
-insert into public.api_keys (name, key_hash) values ('old key', 'h-old');
-select is((select restaurant_id from public.api_keys where key_hash = 'h-old'), '00000000-0000-0000-0000-000000000001'::uuid,
-  '4.3: a key made without a restaurant belongs to the first restaurant');
+-- 3.1: every key belongs to a restaurant; one made without a restaurant is refused
+select throws_ok($$ insert into public.api_keys (name, key_hash) values ('no restaurant', 'h-none') $$, '23502', null,
+  '3.1: a key must name its restaurant');
 
 -- 1.1: a member sees the orders and lines of their own restaurant only
 set local role authenticated;

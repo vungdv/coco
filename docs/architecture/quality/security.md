@@ -13,7 +13,8 @@ Baseline: [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-ve
 | Repudiation | Who changed an order | `source`, `created_by`, `delivered_by` on every line or order | Q-SEC-5 |
 | Information disclosure | Logs, the web bundle, third parties | No content in logs; only the anon key in the bundle; chat understood locally | Q-SEC-3, Q-SEC-4, Q-SEC-7 |
 | Denial of service | Order API | Per-key rate limit (best effort) | order-ledger 8.3 |
-| Elevation of privilege | Staff to service role | `security definer` functions check `is_staff()`; no client write grants on `order_lines` | Q-SEC-1 |
+| Information disclosure, tampering | One restaurant to another | `restaurant_id` on every row; RLS and every `security definer` function filter by `my_restaurant_id()`, the APIs by the key's restaurant; no default restaurant; a two-restaurant test of every table, function and key | Q-SEC-8 |
+| Elevation of privilege | Staff to service role | `security definer` functions require a membership (`my_restaurant_id()`) and act only within it; RLS refuses direct writes to `order_lines` | Q-SEC-1, Q-SEC-8 |
 
 ## Scenarios
 
@@ -26,4 +27,4 @@ Baseline: [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-ve
 | Q-SEC-5 | Anyone, the service role included | Updates a stored order line | Any | The database refuses | 0 changed lines | order-ledger, row-commands | pgTAP V13, R13 |
 | Q-SEC-6 | A chat message or a transcript | Contains instructions or the model's reply words | Production | The model is not called, or its answer is refused by code checks; nothing is stored | 0 orders from injected text in the fixture sets | zalo-intake, voice-commands | `test_extractor.py` (injection), `test_understanding.py`; fixture sets |
 | Q-SEC-7 | A customer's chat or the chef's voice | Is processed | Production | Chat text is understood by the model on the shop's computer and sent only to the shop's order book; the chef's audio goes only to the browser's speech service (Google or Apple) | No other third party | zalo-intake, voice-commands, row-commands, walk-in | Design review ([ADR-0008](../decisions/0008-speech-to-text-in-the-browser.md), [ADR-0009](../decisions/0009-local-language-model-checked-by-code.md)) |
-| Q-SEC-8 (planned) | A member or integration of one restaurant | Reads or changes another restaurant's data | Production, several restaurants | Nothing is returned or changed | 0 rows and 0 changes across restaurants, for every table, function and key | restaurants, order-ledger, order-board, row-commands, walk-in, voice-commands | pgTAP `supabase/tests/isolation.sql` (to be written) |
+| Q-SEC-8 | A member or integration of one restaurant | Reads or changes another restaurant's data | Production, several restaurants | Nothing is returned or changed | 0 rows and 0 changes across restaurants, for every table, function and key | restaurants, order-ledger, order-board, row-commands, walk-in, voice-commands | pgTAP `supabase/tests/isolation.sql`, and each capability's `*_restaurant*.sql`; Deno `auth_test.ts`, `place_test.ts`, `store_test.ts` |

@@ -3,9 +3,9 @@ begin;
 select plan(34);
 
 create function pg_temp.add(n text, q int, k text default null, msg text default '', cid text default null) returns jsonb language sql as
-  $$ select public.place_order_line('2030-01-01', 'add', q, n, cid, 'zalo', k, msg) $$;
+  $$ select public.place_order_line('2030-01-01', 'add', q, n, cid, 'zalo', k, msg, p_restaurant_id => '00000000-0000-0000-0000-000000000001') $$;
 create function pg_temp.adj(op text, q int, k text default null, n text default 'Lan', cid text default null) returns jsonb language sql as
-  $$ select public.place_order_line('2030-01-01', op, q, n, cid, 'zalo', k) $$;
+  $$ select public.place_order_line('2030-01-01', op, q, n, cid, 'zalo', k, p_restaurant_id => '00000000-0000-0000-0000-000000000001') $$;
 create function pg_temp.total(n text default 'Lan') returns int language sql as
   $$ select coalesce(sum(l.quantity), 0)::int from public.order_lines l join public.orders o on o.id = l.order_id
      where o.delivery_date = '2030-01-01' and o.customer_id = lower(n) and not o.delivered $$;
@@ -55,7 +55,7 @@ select throws_ok($$update public.orders set delivered = false where customer_id 
   'V14: only one open order per customer-day');
 
 -- V9: adjust with no open order
-select is((public.place_order_line('2030-01-01', 'reduce', 1, 'Nobody'))->>'status', 'no_open_order', 'V9: reduce with nothing open → no_open_order');
+select is((public.place_order_line('2030-01-01', 'reduce', 1, 'Nobody', p_restaurant_id => '00000000-0000-0000-0000-000000000001'))->>'status', 'no_open_order', 'V9: reduce with nothing open → no_open_order');
 update public.orders set delivered = true where customer_id = 'lan' and not delivered;
 select is((pg_temp.adj('cancel', null, 'm9'))->>'status', 'no_open_order', 'V9: cancel after delivery → no_open_order');
 select is((select count(*)::int from public.order_lines where external_id = 'm9'), 0, 'V9: nothing stored');
@@ -64,11 +64,11 @@ select is((select count(*)::int from public.order_lines where external_id = 'm9'
 select pg_temp.add('Hoa', 1, null, '', 'zalo:1');
 select pg_temp.add('Hoa', 1, null, '', 'zalo:2');
 select is((select count(*)::int from public.orders where customer_name = 'Hoa'), 2, 'V11: same name, different customer_id → two orders');
-select is((public.place_order_line('2030-01-01', 'reduce', 1, null, 'zalo:1'))->'order'->>'quantity', '0', 'V11: adjust by customer_id alone');
+select is((public.place_order_line('2030-01-01', 'reduce', 1, null, 'zalo:1', p_restaurant_id => '00000000-0000-0000-0000-000000000001'))->'order'->>'quantity', '0', 'V11: adjust by customer_id alone');
 select is((select customer_id from public.orders where customer_name = 'Hoa' order by customer_id limit 1), 'zalo:1', 'D1: caller customer_id is stored as is');
 
 -- Validation, V13, access
-select throws_ok($$select public.place_order_line('2030-01-01', 'reduce', null, 'Lan')$$, '22023', null, 'reduce needs a quantity');
+select throws_ok($$select public.place_order_line('2030-01-01', 'reduce', null, 'Lan', p_restaurant_id => '00000000-0000-0000-0000-000000000001')$$, '22023', null, 'reduce needs a quantity');
 select throws_ok($$update public.order_lines set quantity = 99$$, '55000', 'order_lines are immutable', 'V13: update rejected');
 alter table public.orders disable trigger orders_updated_at; -- let the test plant an old timestamp
 update public.orders set updated_at = '2000-01-01' where customer_name = 'Hoa';
@@ -76,7 +76,7 @@ alter table public.orders enable trigger orders_updated_at;
 select pg_temp.add('Hoa', 1, null, '', 'zalo:2');
 select is((select count(*)::int from public.orders where customer_name = 'Hoa' and updated_at > '2000-01-01'), 1, 'V17: new line touches only its order');
 set local role authenticated;
-select throws_ok($$select public.place_order_line('2030-01-01', 'add', 1, 'x')$$, '42501', null, 'clients cannot call place_order_line');
+select throws_ok($$select public.place_order_line('2030-01-01', 'add', 1, 'x', p_restaurant_id => '00000000-0000-0000-0000-000000000001')$$, '42501', null, 'clients cannot call place_order_line');
 reset role;
 
 select * from finish();

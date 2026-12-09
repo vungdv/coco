@@ -35,7 +35,7 @@ select is(pg_temp.add('Lê Hương', 2, 3, '2030-04-02')->>'status', 'created', 
 
 -- A cancelled order is still open; a delivered one is not
 reset role;
-select public.place_order_line('2030-04-01', 'cancel', null, 'Lê Hương');
+select public.place_order_line('2030-04-01', 'cancel', null, 'Lê Hương', p_restaurant_id => '00000000-0000-0000-0000-000000000001');
 set local role authenticated;
 select is(pg_temp.add('Lê Hương', 2, 4)->>'status', 'exists', 'a cancelled order still exists');
 reset role;

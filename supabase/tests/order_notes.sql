@@ -13,7 +13,7 @@ create function pg_temp.oid(o text) returns uuid language sql as $$ select id fr
 -- the Order API path (service role)
 create function pg_temp.zalo(customer text, op text, q int, msg text, ext text, d date default '2030-05-01')
 returns jsonb language sql as
-  $$ select public.place_order_line(d, op, q, customer, null, 'zalo', ext, msg) $$;
+  $$ select public.place_order_line(d, op, q, customer, null, 'zalo', ext, msg, p_restaurant_id => '00000000-0000-0000-0000-000000000001') $$;
 -- the chef's path
 create function pg_temp.note(o text, note text, k int) returns jsonb language sql as
   $$ select public.apply_order_command(pg_temp.oid(o), 'note', null, pg_temp.k(k), note) $$;
@@ -62,7 +62,8 @@ select is(pg_temp.total('hanh'), 0, 'E13: the order stays cancelled');
 -- D2 / S10: bad input on the shared function
 select throws_ok($$ select pg_temp.zalo('Lan', 'note', 1, 'x', 'b1') $$, '22023', null, 'S10: a note with a quantity');
 select throws_ok($$ select pg_temp.zalo('Lan', 'note', null, '  ', 'b2') $$, '22023', null, 'S10: a blank message');
-select throws_ok($$ insert into public.order_lines (order_id, op, quantity) values (pg_temp.oid('lan'), 'note', 1) $$,
+select throws_ok($$ insert into public.order_lines (order_id, restaurant_id, op, quantity)
+  values (pg_temp.oid('lan'), '00000000-0000-0000-0000-000000000001', 'note', 1) $$,
   '23514', null, 'D1: the table refuses a note line with a quantity');
 
 set local role authenticated;

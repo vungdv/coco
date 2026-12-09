@@ -9,7 +9,7 @@ insert into auth.users (id, email, raw_app_meta_data) values
 insert into public.restaurant_members (user_id, restaurant_id)
   values ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-000000000001');
 create temp table o as
-  select (public.place_order_line('2030-06-01', 'add', 3, 'Lan', null, 'zalo', 'r1') -> 'order' ->> 'id')::uuid as id;
+  select (public.place_order_line('2030-06-01', 'add', 3, 'Lan', null, 'zalo', 'r1', p_restaurant_id => '00000000-0000-0000-0000-000000000001') -> 'order' ->> 'id')::uuid as id;
 grant select on o to authenticated;
 
 create function pg_temp.as_user(sub text) returns void language sql as $$

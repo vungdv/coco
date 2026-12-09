@@ -18,15 +18,15 @@ arc42 §10. One file per [ISO/IEC 25010:2023](https://www.iso.org/standard/78176
 
 Each capability against each characteristic: the requirements that constrain it, or why none applies. Re-walk on a milestone, an incident, a new integration or data type, more users, or a new regulation.
 
-| | order-ledger | order-board | row-commands | walk-in | voice-commands | zalo-intake |
-|---|---|---|---|---|---|---|
-| Performance | Q-PERF-3, Q-PERF-7 | Q-PERF-1–4, Q-PERF-7 | Q-PERF-6 | Q-PERF-6 | Q-PERF-5 | n/a: minutes of delay are acceptable for a pre-order; covered by the intake SLO |
-| Compatibility | Q-CMP-2 | Q-CMP-1 | Q-CMP-1 | Q-CMP-1 | Q-CMP-1, Q-CMP-2 | Q-CMP-2 |
-| Interaction | n/a: no user interface | Q-INT-1–6 | Q-INT-2, Q-INT-5, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-7 |
-| Reliability | Q-REL-2, Q-REL-6 | Q-REL-6 | Q-REL-2 | Q-REL-2 | Q-REL-2, Q-REL-3, Q-REL-4, Q-REL-5 | Q-REL-1–4 |
-| Security | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-5 | Q-SEC-1, Q-SEC-3 | Q-SEC-1, Q-SEC-5, Q-SEC-7 | Q-SEC-1, Q-SEC-7 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7 | Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7 |
-| Maintainability | Q-MNT-1–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-1–4 | Q-MNT-1–4 |
-| Flexibility | n/a: hosted by Supabase | Q-FLX-1, Q-FLX-3 | n/a: part of the board | n/a: part of the board | Q-FLX-2 | Q-FLX-2 |
-| Safety | n/a (above) | n/a | n/a | n/a | n/a | n/a |
+| | order-ledger | order-board | row-commands | walk-in | voice-commands | zalo-intake | restaurants |
+|---|---|---|---|---|---|---|---|
+| Performance | Q-PERF-3, Q-PERF-7 | Q-PERF-1–4, Q-PERF-7 | Q-PERF-6 | Q-PERF-6 | Q-PERF-5 | n/a: minutes of delay are acceptable for a pre-order; covered by the intake SLO | the other capabilities' targets, with the restaurant filter |
+| Compatibility | Q-CMP-2 | Q-CMP-1 | Q-CMP-1 | Q-CMP-1 | Q-CMP-1, Q-CMP-2 | Q-CMP-2 | Q-CMP-2 |
+| Interaction | n/a: no user interface | Q-INT-1–6 | Q-INT-2, Q-INT-5, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-7 | n/a: no screen beyond the board's "no access" |
+| Reliability | Q-REL-2, Q-REL-6 | Q-REL-6 | Q-REL-2 | Q-REL-2 | Q-REL-2, Q-REL-3, Q-REL-4, Q-REL-5 | Q-REL-1–4 | Q-REL-2, per restaurant |
+| Security | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-5, Q-SEC-8 | Q-SEC-1, Q-SEC-3, Q-SEC-8 | Q-SEC-1, Q-SEC-5, Q-SEC-7, Q-SEC-8 | Q-SEC-1, Q-SEC-7, Q-SEC-8 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7, Q-SEC-8 | Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-8 |
+| Maintainability | Q-MNT-1–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-1–4 | Q-MNT-1–4 | Q-MNT-3 |
+| Flexibility | n/a: hosted by Supabase | Q-FLX-1, Q-FLX-3 | n/a: part of the board | n/a: part of the board | Q-FLX-2 | Q-FLX-2 | n/a: hosted by Supabase |
+| Safety | n/a (above) | n/a | n/a | n/a | n/a | n/a | n/a |
 
-Last walked: 2026-12-08, when the two repositories were merged.
+Last walked: 2026-12-09, when several restaurants were built (restaurants, Q-SEC-8).

@@ -42,11 +42,11 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
    - Secret `SUPABASE_ACCESS_TOKEN`: a Supabase access token for this project only, with `edge_functions_write`, `edge_functions_read` and `projects_read`.
    - Variable `SUPABASE_PROJECT_REF`: the project ref, which is the subdomain of `VITE_SUPABASE_URL`.
 2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once the Assistant's voice worker is live. Then re-run the deploy workflow.
-3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#rollout)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. Do not add a second restaurant before restaurants task 8.
+3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#rollout)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. A new restaurant is one row in `restaurants`; then add its people and its key as below.
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
    - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders. Delete the row to take their access away; it ends on their next request.
 4. Create an API key for the Assistant.
-   - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for. Until restaurants task 8, a key without one acts for the first restaurant.
+   - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for (required).
    - Check the key: `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
    - The [Order API contract](supabase/functions/orders/openapi.yaml) lists every op and response.
 5. Run the Assistant on the shop's computer: [apps/zalo-order-assistant/README.md](apps/zalo-order-assistant/README.md).

@@ -3,7 +3,7 @@ begin;
 select plan(7);
 create temp table n as select count(*)::int as orders, (select count(*)::int from public.order_lines) as lines from public.orders;
 grant select on n to anon, authenticated;
-select public.place_order_line(current_date, p_customer_name => 't', p_quantity => 1);
+select public.place_order_line(current_date, p_customer_name => 't', p_quantity => 1, p_restaurant_id => '00000000-0000-0000-0000-000000000001');
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000e1', 'staff-rls@test');
 insert into public.restaurant_members (user_id, restaurant_id) values ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-000000000001');
 set local role anon;

@@ -4,7 +4,7 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 
 ## 1. Vision
 
-**For** a small kitchen that takes pre-orders for lunch in a Zalo group chat, **who** must know each day who ordered how many portions, **the** Bếp Phương Bắc order book **is a** list on the kitchen's phones **that** fills itself from the chat and from the chef's voice, and that staff tick off as the food goes out. **Unlike** reading the chat and keeping a paper list, it never loses or doubles an order, and it shows every change a customer made.
+**For** small kitchens that take pre-orders for lunch in a Zalo group chat, **who** must know each day who ordered how many portions, **the** Bếp Phương Bắc order book **is a** list on each kitchen's phones, kept apart from every other kitchen's, **that** fills itself from the chat and from the chef's voice, and that staff tick off as the food goes out. **Unlike** reading the chat and keeping a paper list, it never loses or doubles an order, and it shows every change a customer made.
 
 ## 2. Goals
 
@@ -21,8 +21,9 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 | Actor | Role |
 |---|---|
 | Customer | Orders by writing in the shop's Zalo group ("mai cho chị 2 phần"), or in person at the counter. |
-| Chef and staff | Use the staff app on their phones: see the day's orders, tick them delivered, change a row, add a walk-in, or speak a command. |
-| Shop owner | Runs the Assistant on the shop's computer, creates staff accounts and the Assistant's API key. |
+| Chef and staff | Members of one restaurant. Use the staff app on their phones: see the day's orders, tick them delivered, change a row, add a walk-in, or speak a command. |
+| Shop owner | Runs their restaurant's Assistant on the shop's computer. |
+| Operator | Runs the product: creates each restaurant, its staff accounts and memberships, and its Assistant's API key ([restaurants](restaurants/1.requirements.md)). |
 | Zalo Order Assistant (automated, built here) | Reads the group chat, understands each message with a language model on the shop's computer, and records the order. Also carries out the chef's spoken commands. |
 | Zalo (outside) | The chat app where customers write. The Assistant only reads it, and never writes. |
 | The phone's speech recognition (outside) | Turns the chef's voice into text in the browser. The browser sends the audio to Google or Apple. |
@@ -132,10 +133,10 @@ The order book serves every activity but stays one capability: it has one vocabu
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (web, database). Live. |
 | [order-board](order-board/1.requirements.md) | Serve the day | Built here (web). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |
 | [order-ledger](order-ledger/1.requirements.md) | All | Built here (database, Order API). Live. A change with no day that goes to the customer's next open order: planned. |
-| [restaurants](restaurants/1.requirements.md) | All | Planned: several restaurants, each seeing only its own orders. |
+| [restaurants](restaurants/1.requirements.md) | All | Built here (database, functions, web). Several restaurants in one system, each seeing and changing only its own orders; the running shop is the first. |
 | Zalo group chat | Order by chat | Owned by Zalo. |
 | Speech recognition | Order at the counter, notes | Owned by the phone's browser (Google, Apple). |
-| Staff accounts | Serve the day | Created by the owner in the Supabase dashboard. |
+| Staff accounts | Serve the day | Created by the operator in the Supabase dashboard, each a member of one restaurant. |
 
 ## 6. Non-goals
 
@@ -145,4 +146,4 @@ The order book serves every activity but stays one capability: it has one vocabu
 - Replying to customers in Zalo, or reading more than one group.
 - Images, stickers and voice messages sent by customers.
 - Delivery addresses, routes and times of day.
-- More than one shop.
+- Signing up a restaurant without the operator, one person in several restaurants, and settings per restaurant ([restaurants](restaurants/1.requirements.md) non-goals).

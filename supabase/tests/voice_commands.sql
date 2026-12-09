@@ -3,7 +3,7 @@ begin;
 select plan(34);
 
 create function pg_temp.line(op text, q int, k text default null, n text default 'Hương') returns jsonb language sql as
-  $$ select public.place_order_line('2030-02-01', op, q, n, null, 'voice', k) $$;
+  $$ select public.place_order_line('2030-02-01', op, q, n, null, 'voice', k, p_restaurant_id => '00000000-0000-0000-0000-000000000001') $$;
 create function pg_temp.rows(n text default 'Hương') returns int language sql as
   $$ select count(*)::int from public.orders where delivery_date = '2030-02-01' and customer_id = lower(n) $$;
 
@@ -70,27 +70,27 @@ select throws_ok($$ select count(*) from public.voice_commands $$, '42501', null
 reset role;
 
 -- Main scenario: claim the oldest, finish it
-select is((public.claim_voice_command())->'command'->>'id', (select id::text from ids where name = 'first'),
+select is((public.claim_voice_command('00000000-0000-0000-0000-000000000001'))->'command'->>'id', (select id::text from ids where name = 'first'),
   'claim returns the oldest queued command');
 select is((select status from public.voice_commands where id = (select id from ids where name = 'first')), 'processing',
   'claim marks it processing');
-select is((select jsonb_array_length(public.claim_voice_command() -> 'orders')), 1,
+select is((select jsonb_array_length(public.claim_voice_command('00000000-0000-0000-0000-000000000001') -> 'orders')), 1,
   'W13: a second claim gets the next command, with that day''s non-deleted orders');
-select is(public.claim_voice_command(), null, 'claim with nothing left returns null (204)');
+select is(public.claim_voice_command('00000000-0000-0000-0000-000000000001'), null, 'claim with nothing left returns null (204)');
 select is((public.finish_voice_command((select id from ids where name = 'first'), 'done',
-  '{"op":"set","quantity":3}'))->>'status', 'done', 'finish stores done');
+  '{"op":"set","quantity":3}', '00000000-0000-0000-0000-000000000001'))->>'status', 'done', 'finish stores done');
 select is((select result->>'op' from public.voice_commands where id = (select id from ids where name = 'first')), 'set',
   'finish stores the result');
-select is(public.finish_voice_command((select id from ids where name = 'first'), 'failed', '{}'), null,
+select is(public.finish_voice_command((select id from ids where name = 'first'), 'failed', '{}', '00000000-0000-0000-0000-000000000001'), null,
   'V9: finishing a command that is no longer processing returns null (409)');
-select throws_ok($$ select public.finish_voice_command(gen_random_uuid(), 'queued', '{}') $$, '22023', null,
+select throws_ok($$ select public.finish_voice_command(gen_random_uuid(), 'queued', '{}', '00000000-0000-0000-0000-000000000001') $$, '22023', null,
   'finish only accepts done or failed');
 
 -- W14: a stale claim is handed out again; a fresh one is not
 update public.voice_commands set claimed_at = now() - interval '3 minutes' where id = (select id from ids where name = 'second');
-select is((public.claim_voice_command())->'command'->>'id', (select id::text from ids where name = 'second'),
+select is((public.claim_voice_command('00000000-0000-0000-0000-000000000001'))->'command'->>'id', (select id::text from ids where name = 'second'),
   'W14: a command processing for more than 2 min is claimed again');
-select is(public.claim_voice_command(), null, 'W14: a fresh claim is not handed out twice');
+select is(public.claim_voice_command('00000000-0000-0000-0000-000000000001'), null, 'W14: a fresh claim is not handed out twice');
 
 -- E10: the chef dismisses a queued command, and it is never claimed
 set local role authenticated;
@@ -103,11 +103,11 @@ update public.voice_commands set status = 'dismissed' where transcript = 'Lan hu
 select is((select status from public.voice_commands where transcript = 'Lan huỷ đơn'), 'processing',
   'E10: a processing command cannot be dismissed (RLS filters it out)');
 reset role;
-select is(public.claim_voice_command(), null, 'E10: a dismissed command is never claimed');
+select is(public.claim_voice_command('00000000-0000-0000-0000-000000000001'), null, 'E10: a dismissed command is never claimed');
 
 -- Grants: the browser cannot call the Assistant's functions
 set local role authenticated;
-select throws_ok($$ select public.claim_voice_command() $$, '42501', null, 'W15: staff cannot claim');
+select throws_ok($$ select public.claim_voice_command('00000000-0000-0000-0000-000000000001') $$, '42501', null, 'W15: staff cannot claim');
 reset role;
 
 -- W11: a re-claimed command still sees the order it deleted itself; other commands do not
@@ -116,13 +116,13 @@ set local role authenticated;
 insert into public.voice_commands (transcript, delivery_date) values ('Zed xoá đơn', '2030-02-01');
 reset role;
 select public.place_order_line('2030-02-01', 'delete', null, 'Zed', null, 'voice',
-  (select id::text from public.voice_commands where transcript = 'Zed xoá đơn'));
-select ok((public.claim_voice_command() -> 'orders') @> '[{"customer_id":"zed"}]',
+  (select id::text from public.voice_commands where transcript = 'Zed xoá đơn'), p_restaurant_id => '00000000-0000-0000-0000-000000000001');
+select ok((public.claim_voice_command('00000000-0000-0000-0000-000000000001') -> 'orders') @> '[{"customer_id":"zed"}]',
   'W11: the claim lists the order this command deleted');
 set local role authenticated;
 insert into public.voice_commands (transcript, delivery_date) values ('Zed 1 suất', '2030-02-01');
 reset role;
-select ok(not (public.claim_voice_command() -> 'orders') @> '[{"customer_id":"zed"}]',
+select ok(not (public.claim_voice_command('00000000-0000-0000-0000-000000000001') -> 'orders') @> '[{"customer_id":"zed"}]',
   'a different command does not see the deleted order');
 
 select * from finish();

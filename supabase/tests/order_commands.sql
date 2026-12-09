@@ -8,7 +8,7 @@ create temp table ids (name text primary key, id uuid);
 grant all on ids to authenticated;
 
 -- An order from Zalo (Order API path: service role, no created_by)
-insert into ids select 'mx', (public.place_order_line('2030-03-01', 'add', 7, 'Mút Xốp Năm Phương', 'zalo:mx', 'zalo', 'z1')
+insert into ids select 'mx', (public.place_order_line('2030-03-01', 'add', 7, 'Mút Xốp Năm Phương', 'zalo:mx', 'zalo', 'z1', p_restaurant_id => '00000000-0000-0000-0000-000000000001')
   -> 'order' ->> 'id')::uuid;
 
 create function pg_temp.cmd(op text, q int, k text, o text default 'mx') returns jsonb language sql as
@@ -65,7 +65,7 @@ select is((pg_temp.cmd('set', 5, pg_temp.k(8)))->>'status', 'not_open', 'F7: a d
 
 -- R8: delivered
 reset role;
-insert into ids select 'lan', (public.place_order_line('2030-03-01', 'add', 5, 'Lan', null, 'zalo', 'z2') -> 'order' ->> 'id')::uuid;
+insert into ids select 'lan', (public.place_order_line('2030-03-01', 'add', 5, 'Lan', null, 'zalo', 'z2', p_restaurant_id => '00000000-0000-0000-0000-000000000001') -> 'order' ->> 'id')::uuid;
 update public.orders set delivered = true where id = (select id from ids where name = 'lan');
 set local role authenticated;
 select is((pg_temp.cmd('cancel', null, pg_temp.k(9), 'lan'))->>'status', 'not_open', 'R8: a delivered order → not_open');

@@ -23,7 +23,7 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 | Customer | Orders by writing in the shop's Zalo group ("mai cho chị 2 phần"), or in person at the counter. |
 | Chef and staff | Members of one restaurant. Use the staff app on their phones: see the day's orders, tick them delivered, change a row, add a walk-in, or speak a command. |
 | Shop owner | Runs their restaurant's Assistant on the shop's computer. |
-| Operator | Runs the product: creates each restaurant, its staff accounts and memberships, and its Assistant's API key ([restaurants](restaurants/1.requirements.md)). |
+| Operator | Runs the product: creates each restaurant, its staff accounts, and the key its Assistant uses ([restaurants](restaurants/1.requirements.md)). |
 | Zalo Order Assistant (automated, built here) | Reads the group chat, understands each message with a language model on the shop's computer, and records the order. Also carries out the chef's spoken commands. |
 | Zalo (outside) | The chat app where customers write. The Assistant only reads it, and never writes. |
 | The phone's speech recognition (outside) | Turns the chef's voice into text in the browser. The browser sends the audio to Google or Apple. |
@@ -122,21 +122,22 @@ The activities run left to right in the order a day goes. Under each is the capa
 | [zalo-intake](zalo-intake/1.requirements.md): pre-orders, changes and cancellations written in the Zalo group become order lines | [voice-commands](voice-commands/1.requirements.md): the chef says "Lê Hương, 4 suất" and the Assistant does it | [row-commands](row-commands/1.requirements.md): slide a row to change its number, cancel, delete, or record a note by voice | [order-board](order-board/1.requirements.md): the day's orders and counts, ticked delivered, live on every phone |
 | | [walk-in](walk-in/1.requirements.md): the chef says a name, swipes right and types the number, without the Assistant | | |
 | [order-ledger](order-ledger/1.requirements.md), under every activity: the order book that keeps each customer's order and every change to it | | | |
+| [restaurants](restaurants/1.requirements.md), under every activity: each restaurant sees and changes only its own orders | | | |
 
-The order book serves every activity but stays one capability: it has one vocabulary (order, line, open order, total) and one home in the code, and every other capability writes to it through its published contracts.
+The order book and restaurants serve every activity. The order book stays one capability: it has one vocabulary (order, line, open order, total) and one home in the code, and every other capability writes to it through its published contracts.
 
 | Capability | Activity | Status |
 |---|---|---|
-| [zalo-intake](zalo-intake/1.requirements.md) | Order by chat | Built here (`apps/zalo-order-assistant`), running at the shop. Notes sent on Zalo: planned. |
-| [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (web, database, Assistant). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
-| [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (web, database). Shown with the talk bar. |
-| [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (web, database). Live. |
-| [order-board](order-board/1.requirements.md) | Serve the day | Built here (web). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |
-| [order-ledger](order-ledger/1.requirements.md) | All | Built here (database, Order API). Live. A change with no day that goes to the customer's next open order: planned. |
-| [restaurants](restaurants/1.requirements.md) | All | Built here (database, functions, web). Several restaurants in one system, each seeing and changing only its own orders; the running shop is the first. |
+| [zalo-intake](zalo-intake/1.requirements.md) | Order by chat | Built here, running at the shop. Notes sent on Zalo: planned. |
+| [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app and Assistant). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
+| [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (staff app). Shown with the talk bar. |
+| [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (staff app). Live. |
+| [order-board](order-board/1.requirements.md) | Serve the day | Built here (staff app). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |
+| [order-ledger](order-ledger/1.requirements.md) | All | Built here. Live. A change with no day that goes to the customer's next open order: planned. |
+| [restaurants](restaurants/1.requirements.md) | All | Built here. Several restaurants in one system, each seeing and changing only its own orders; the running shop is the first. |
 | Zalo group chat | Order by chat | Owned by Zalo. |
 | Speech recognition | Order at the counter, notes | Owned by the phone's browser (Google, Apple). |
-| Staff accounts | Serve the day | Created by the operator in the Supabase dashboard, each a member of one restaurant. |
+| Staff accounts | Serve the day | Owned by the sign-in service. The operator creates each account and makes it a member of one restaurant. |
 
 ## 6. Non-goals
 

@@ -1,6 +1,6 @@
 # Risks and technical debt
 
-arc42 §11. A risk may happen; technical debt is a known gap against the [quality requirements](quality/README.md) or [AGENTS.md](../../AGENTS.md). Each item stays here until it is met or accepted for good.
+arc42 §11, for whoever plans work across capabilities. A risk may happen; technical debt is a known gap against the [quality requirements](quality/README.md) or [AGENTS.md](../../AGENTS.md). Each item stays here until it is met or accepted for good.
 
 ## Risks
 
@@ -13,7 +13,7 @@ arc42 §11. A risk may happen; technical debt is a known gap against the [qualit
 | R-5 | Zalo backfill and spoken commands share one local model, so a command waits behind a backfill. | Medium, low | Not measured (voice-commands task 7). If too slow: `OLLAMA_NUM_PARALLEL=2`, or a smaller model for voice (`VOICE_OLLAMA_MODEL`). | Developer |
 | R-6 | A lasting failure (revoked key, Ollama stopped) holds the Zalo queue until the owner looks at the status line. | Medium, medium | Pipeline state on the console, an ERROR log every 60 s, nothing acked. A push alert is the fix (TD-5). | Owner |
 | R-7 | Speech recognition and touch gestures were tested only with a fake recogniser and in a desktop browser; real phones in a noisy kitchen may do worse. | Medium, medium | Strict matching turns a mishearing into a failure, not a wrong order. Check on Chrome Android and iOS Safari (voice-commands task 6, row-commands task 5, walk-in task 3). | Developer |
-| R-8 | With several restaurants ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)), the operator holds other businesses' customer data, with duties under the data protection rules that were not assessed. | High if built, high | Assess the duties and agree them with each restaurant before the second one joins. | Owner |
+| R-8 | With several restaurants ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)), the operator holds other businesses' customer data, with duties under the data protection rules that were not assessed. | High, high | Assess the duties and agree them with each restaurant before the second one joins. | Owner |
 
 ## Technical debt
 
@@ -29,3 +29,5 @@ arc42 §11. A risk may happen; technical debt is a known gap against the [qualit
 | TD-8 | The Assistant's end-to-end test has no voice queue stand-in; the voice fixture set is not split 70/30 into few-shot and test. | Q-MNT-3 | voice-commands task 8. |
 | TD-10 | The Assistant's Zalo pipeline sends no `traceparent` and its logs carry no `trace_id`; logs are key=value text, not JSON. | AGENTS.md P3.1 | Start a trace per message in the Coordinator, send it with the Order API call, and add a JSON log formatter. |
 | TD-11 | The API rate limit is counted per Edge Function isolate, so it is best effort. | order-ledger 8.3 | Acceptable for one shop; move to a database counter if abuse appears. |
+
+Met and removed: TD-9 (Edge Functions were deployed by hand), met on 2026-12-09 when the deploy workflow began deploying them ([restaurants](../specs/restaurants/3.tasks.md) task 1). A removed ID is never reused.

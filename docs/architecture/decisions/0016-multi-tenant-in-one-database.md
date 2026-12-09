@@ -1,6 +1,6 @@
 # ADR-0016: Several restaurants share one Supabase project, separated by `restaurant_id` and Row Level Security
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-08
 
 ## Context and problem statement

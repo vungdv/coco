@@ -1,6 +1,6 @@
 # Quality requirements
 
-arc42 §10. One file per [ISO/IEC 25010:2023](https://www.iso.org/standard/78176.html) characteristic that applies; each requirement is a quality attribute scenario with an ID.
+arc42 §10: the quality requirements that cut across capabilities, for whoever works across them. One file per [ISO/IEC 25010:2023](https://www.iso.org/standard/78176.html) characteristic that applies; each requirement is a quality attribute scenario with an ID.
 
 | Characteristic | File |
 |---|---|
@@ -25,7 +25,7 @@ Each capability against each characteristic: the requirements that constrain it,
 | Interaction | n/a: no user interface | Q-INT-1–6 | Q-INT-2, Q-INT-5, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-7 | n/a: no screen beyond the board's "no access" |
 | Reliability | Q-REL-2, Q-REL-6 | Q-REL-6 | Q-REL-2 | Q-REL-2 | Q-REL-2, Q-REL-3, Q-REL-4, Q-REL-5 | Q-REL-1–4 | Q-REL-2, per restaurant |
 | Security | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-5, Q-SEC-8 | Q-SEC-1, Q-SEC-3, Q-SEC-8 | Q-SEC-1, Q-SEC-5, Q-SEC-7, Q-SEC-8 | Q-SEC-1, Q-SEC-7, Q-SEC-8 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7, Q-SEC-8 | Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-8 |
-| Maintainability | Q-MNT-1–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-1–4 | Q-MNT-1–4 | Q-MNT-3 |
+| Maintainability | Q-MNT-1–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-1–4 | Q-MNT-1–4 | Q-MNT-2–4 |
 | Flexibility | n/a: hosted by Supabase | Q-FLX-1, Q-FLX-3 | n/a: part of the board | n/a: part of the board | Q-FLX-2 | Q-FLX-2 | n/a: hosted by Supabase |
 | Safety | n/a (above) | n/a | n/a | n/a | n/a | n/a | n/a |
 

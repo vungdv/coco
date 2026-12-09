@@ -1,5 +1,7 @@
 # Interaction capability (ISO/IEC 25010:2023: interaction capability, including accessibility)
 
+How easily staff use the product on a phone, for whoever builds a screen. Each capability's `1.requirements.md` lists the IDs that constrain it; the [25010 walk](README.md#the-25010-walk) shows them all.
+
 Baseline: [WCAG 2.2](https://www.w3.org/TR/WCAG22/) level AA. Primary use: a phone in one hand, in the kitchen or on delivery.
 
 ## Scenarios

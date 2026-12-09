@@ -1,5 +1,7 @@
 # Security (ISO/IEC 25010: security)
 
+How the product keeps orders and chat private and refuses whoever may not act, for whoever changes access, keys, logs or data handling. Each capability's `1.requirements.md` lists the IDs that constrain it; the [25010 walk](README.md#the-25010-walk) shows them all.
+
 Baseline: [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-verification-standard/) Level 1 for the web app and the Edge Functions. Privacy: Vietnam's personal data protection rules (Decree 13/2023/ND-CP and the 2025 Personal Data Protection Law); the data are customers' display names, Zalo user ids and order messages.
 
 ## Threat model (STRIDE)
@@ -8,22 +10,22 @@ Baseline: [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-ve
 |---|---|---|---|
 | Spoofing | Order and Voice Command APIs | API key per integration, stored hashed, revocable | Q-SEC-2 |
 | Spoofing | Staff app | Supabase Auth; access from a restaurant membership that only the operator can create | Q-SEC-1 |
-| Tampering | Order history | Lines immutable; writes only through `place_order_line()` and staff RPCs | Q-SEC-5 |
+| Tampering | Order history | Lines immutable; writes only through `place_order_line()` and staff remote procedure calls (RPCs) | Q-SEC-5 |
 | Tampering | Model answers steered by chat text (prompt injection) | Text is data; code checks every answer | Q-SEC-6 |
 | Repudiation | Who changed an order | `source`, `created_by`, `delivered_by` on every line or order | Q-SEC-5 |
 | Information disclosure | Logs, the web bundle, third parties | No content in logs; only the anon key in the bundle; chat understood locally | Q-SEC-3, Q-SEC-4, Q-SEC-7 |
 | Denial of service | Order API | Per-key rate limit (best effort) | order-ledger 8.3 |
-| Information disclosure, tampering | One restaurant to another | `restaurant_id` on every row; RLS and every `security definer` function filter by `my_restaurant_id()`, the APIs by the key's restaurant; no default restaurant; a two-restaurant test of every table, function and key | Q-SEC-8 |
+| Information disclosure, tampering | One restaurant to another | `restaurant_id` on every row; Row Level Security (RLS) and every `security definer` function filter by `my_restaurant_id()`, the APIs by the key's restaurant; no default restaurant; a two-restaurant test of every table, function and key | Q-SEC-8 |
 | Elevation of privilege | Staff to service role | `security definer` functions require a membership (`my_restaurant_id()`) and act only within it; browsers hold only `select` on the read model and the column grants of `voice_commands`, so no direct write or `truncate` | Q-SEC-1, Q-SEC-8 |
 
 ## Scenarios
 
 | ID | Source | Stimulus | Environment | Response | Response measure | Capabilities | Verified by |
 |---|---|---|---|---|---|---|---|
-| Q-SEC-1 | A visitor who is not signed in, or a signed-in non-staff user | Reads or writes orders, lines or commands | Production | Row Level Security returns nothing and refuses writes; staff write only through RPCs | 0 rows for anon and non-staff; 0 direct writes to `order_lines` by staff | order-ledger, order-board, row-commands, walk-in, voice-commands | pgTAP `supabase/tests/rls.sql`, `grants.sql`, `restaurants.sql`, `set_delivered.sql`, `order_commands_restaurant.sql`, `add_order_restaurant.sql`, `voice_commands_restaurant.sql`, `order_commands.sql` (R11), `voice_commands.sql` (W15), `add_order.sql` |
-| Q-SEC-2 | An integration | Calls an API with a missing, unknown or revoked key | Production | `401`, nothing stored; keys are stored as SHA-256 only | The next call after revocation fails | order-ledger, voice-commands, zalo-intake | `functions/_shared/auth.ts`; review of `api_keys` grants |
+| Q-SEC-1 | A visitor who is not signed in, or a signed-in non-staff user | Reads or writes orders, lines or commands | Production | Row Level Security returns nothing and refuses writes; staff write only through RPCs | 0 rows for anon and non-staff; 0 direct writes to `order_lines` by staff | order-ledger, order-board, row-commands, walk-in, voice-commands, restaurants | pgTAP `supabase/tests/rls.sql`, `grants.sql`, `restaurants.sql`, `set_delivered.sql`, `order_commands_restaurant.sql`, `add_order_restaurant.sql`, `voice_commands_restaurant.sql`, `order_commands.sql` (R11), `voice_commands.sql` (W15), `add_order.sql` |
+| Q-SEC-2 | An integration | Calls an API with a missing, unknown or revoked key | Production | `401`, nothing stored; keys are stored as SHA-256 only | The next call after revocation fails | order-ledger, voice-commands, zalo-intake, restaurants | `functions/_shared/auth.ts`; review of `api_keys` grants |
 | Q-SEC-3 | Anyone | Downloads the web app | Production | The bundle holds no secret but the public anon key; the service role key and API keys exist only in Supabase secrets and the Assistant's `.env` | 0 secrets in `apps/web/dist` | order-board | CI builds from repository variables only; review |
-| Q-SEC-4 | An operator or a log platform | Reads any log | Production | Logs hold ids, codes, statuses, latencies and trace ids, never a message, transcript, note, customer name or key | 0 occurrences | order-ledger, voice-commands, zalo-intake | `functions/_shared/trace_test.ts`; Assistant `test_main.py` (redaction), `test_worker.py` (VC-12) |
+| Q-SEC-4 | An operator or a log platform | Reads any log | Production | Logs hold ids, codes, statuses, latencies and trace ids, never a message, transcript, note, customer name or key | 0 occurrences | order-ledger, voice-commands, zalo-intake, restaurants | `functions/_shared/trace_test.ts`; Assistant `test_main.py` (redaction), `test_worker.py` (VC-12) |
 | Q-SEC-5 | Anyone, the service role included | Updates a stored order line | Any | The database refuses | 0 changed lines | order-ledger, row-commands | pgTAP V13, R13 |
 | Q-SEC-6 | A chat message or a transcript | Contains instructions or the model's reply words | Production | The model is not called, or its answer is refused by code checks; nothing is stored | 0 orders from injected text in the fixture sets | zalo-intake, voice-commands | `test_extractor.py` (injection), `test_understanding.py`; fixture sets |
 | Q-SEC-7 | A customer's chat or the chef's voice | Is processed | Production | Chat text is understood by the model on the shop's computer and sent only to the shop's order book; the chef's audio goes only to the browser's speech service (Google or Apple) | No other third party | zalo-intake, voice-commands, row-commands, walk-in | Design review ([ADR-0008](../decisions/0008-speech-to-text-in-the-browser.md), [ADR-0009](../decisions/0009-local-language-model-checked-by-code.md)) |

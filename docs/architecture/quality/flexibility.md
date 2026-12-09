@@ -1,5 +1,7 @@
 # Flexibility (ISO/IEC 25010:2023: flexibility, formerly portability)
 
+How easily the board and the Assistant move to another home, for whoever changes how they are hosted. Each capability's `1.requirements.md` lists the IDs that constrain it; the [25010 walk](README.md#the-25010-walk) shows them all.
+
 ## Scenarios
 
 | ID | Source | Stimulus | Environment | Response | Response measure | Capabilities | Verified by |

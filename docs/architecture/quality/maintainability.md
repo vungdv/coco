@@ -1,5 +1,7 @@
 # Maintainability (ISO/IEC 25010: maintainability, including observability)
 
+How easily a developer follows, changes and checks the system, for whoever works on any capability. Each capability's `1.requirements.md` lists the IDs that constrain it; the [25010 walk](README.md#the-25010-walk) shows them all.
+
 Baseline: [OpenTelemetry](https://opentelemetry.io/docs/specs/otel/) and [W3C Trace Context](https://www.w3.org/TR/trace-context/); [AGENTS.md](../../../AGENTS.md) P2 and P3.
 
 ## Scenarios

@@ -1,6 +1,6 @@
 # Architecture
 
-The architecture view of Bếp Phương Bắc, in [arc42](https://arc42.org/) order. For what the product does and for whom, start with the [big picture](../specs/README.md). How these docs are written: [WRITING-RULES.md](../WRITING-RULES.md). Engineering principles: [AGENTS.md](../../AGENTS.md).
+The architecture view of Bếp Phương Bắc, in [arc42](https://arc42.org/) order, for whoever works across capabilities. Decisions are architecture decision records (ADRs); diagrams follow the [C4 model](https://c4model.com/). For what the product does and for whom, start with the [big picture](../specs/README.md). How these docs are written: [WRITING-RULES.md](../WRITING-RULES.md). Engineering principles: [AGENTS.md](../../AGENTS.md).
 
 ## 1. Introduction and goals
 
@@ -12,7 +12,7 @@ Top quality goals, in order:
 2. **Privacy and security**: chat text stays at the shop; only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
 3. **Interaction**: usable one-handed, on a phone, on a weak connection ([Q-INT-1](quality/interaction.md) to [Q-INT-7](quality/interaction.md), [Q-PERF-1](quality/performance.md)).
 
-Stakeholders: the shop owner (operates the Assistant, owns the data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.
+Stakeholders: the operator (runs the product, sets up restaurants, staff and keys), the shop owner (runs the Assistant, owns the restaurant's data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.
 
 ## 2. Constraints
 
@@ -25,13 +25,14 @@ Stakeholders: the shop owner (operates the Assistant, owns the data), the chef a
 
 ## 3. Context and scope
 
-Who and what the product talks to (C4 level 1). People are yellow, the product is dark blue, and grey dashed boxes are systems outside this repo.
+Who and what the product talks to (C4 level 1, system context). People are yellow, the product is dark blue, and grey dashed boxes are systems outside this repo.
 
 ```mermaid
 flowchart LR
   customer(["Customer"])
   staff(["Chef and staff"])
   owner(["Shop owner"])
+  operator(["Operator"])
 
   subgraph hereBox ["Built in this repo"]
     product["Bếp Phương Bắc<br/>order book<br/><small>apps/, supabase/</small>"]
@@ -39,7 +40,7 @@ flowchart LR
 
   subgraph outsideBox ["Outside this repo"]
     zalo["Zalo<br/><small>group chat</small>"]
-    speech["Speech service<br/><small>Google, Apple via the browser</small>"]
+    speech["Speech service<br/><small>Google, Apple<br/>via the browser</small>"]
     supa["Supabase platform<br/><small>Postgres, Auth, Realtime,<br/>Edge runtime</small>"]
     pages["GitHub Pages<br/>and Actions"]
   end
@@ -47,7 +48,8 @@ flowchart LR
   customer -->|writes pre-orders| zalo
   product -->|reads the group| zalo
   staff -->|uses on a phone| product
-  owner -->|runs the Assistant,<br/>creates staff and keys| product
+  owner -->|runs the Assistant| product
+  operator -->|creates restaurants,<br/>staff and keys| product
   product -->|audio of the chef| speech
   product -->|hosted on| supa
   product -->|web app served by| pages
@@ -57,7 +59,7 @@ flowchart LR
   classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
   classDef hereGroup fill:none,stroke:#2f6fcf
   classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
-  class customer,staff,owner person
+  class customer,staff,owner,operator person
   class product key
   class zalo,speech,supa,pages outside
   class hereBox hereGroup
@@ -70,11 +72,11 @@ flowchart LR
 - **Free text goes to the Assistant; structured commands go straight to the ledger** ([ADR-0007](decisions/0007-voice-commands-go-through-a-queue-and-the-assistant.md), [ADR-0014](decisions/0014-structured-staff-commands-skip-the-assistant.md)).
 - **A model proposes, code decides** ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)).
 - **Fail visibly, never silently**: hold and retry what cannot work yet, record what will never work, and show the state ([Q-REL-3](quality/reliability.md)).
-- **Platform features over custom code**: Supabase Auth and RLS for access, Realtime for live updates, PostgREST for staff reads and RPCs ([ADR-0006](decisions/0006-staff-app-uses-postgrest-and-rpcs.md)).
+- **Platform features over custom code**: Supabase Auth and Row Level Security (RLS) for access, Realtime for live updates, PostgREST for staff reads and remote procedure calls (RPCs) ([ADR-0006](decisions/0006-staff-app-uses-postgrest-and-rpcs.md)).
 
 ## 5. Building block view
 
-The deployables and how they talk (C4 level 2). Blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event.
+The deployables and how they talk (C4 level 2, containers). People are yellow, blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event.
 
 ```mermaid
 flowchart LR
@@ -128,9 +130,9 @@ flowchart LR
 | Container | Folder | Capabilities | Contracts it publishes |
 |---|---|---|---|
 | Staff web app | [`apps/web`](../../apps/web) | [order-board](../specs/order-board/2.design.md), [row-commands](../specs/row-commands/2.design.md), [walk-in](../specs/walk-in/2.design.md), [voice-commands](../specs/voice-commands/2.design.md) (talk bar) | none |
-| Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md) and the staff RPCs and queue of the capabilities above | `place_order_line()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
-| Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
-| Voice Command API | [`supabase/functions/voice-commands`](../../supabase/functions/voice-commands) | voice-commands | [openapi.yaml](../../supabase/functions/voice-commands/openapi.yaml) |
+| Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md), [restaurants](../specs/restaurants/2.design.md), and the staff RPCs and queue of the capabilities above | `place_order_line()`; `my_restaurant_id()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
+| Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger; the key check of restaurants | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
+| Voice Command API | [`supabase/functions/voice-commands`](../../supabase/functions/voice-commands) | voice-commands; the key check of restaurants | [openapi.yaml](../../supabase/functions/voice-commands/openapi.yaml) |
 | Zalo Order Assistant | [`apps/zalo-order-assistant`](../../apps/zalo-order-assistant) | [zalo-intake](../specs/zalo-intake/2.design.md), voice-commands (worker) | none; a client of both APIs |
 
 Inside each container, modules follow the capability boundaries; each capability's `2.design.md` has its component view.
@@ -156,7 +158,7 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 
 ## 8. Cross-cutting concepts
 
-- **Identity and access**: staff sign in with Supabase Auth (email and password; JWT). Staff access is membership of a restaurant, set by the operator and read on every request through `my_restaurant_id()` ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)). Integrations use an API key per integration, stored hashed, that acts for one restaurant ([ADR-0005](decisions/0005-integrations-write-through-the-order-api.md)).
+- **Identity and access**: staff sign in with Supabase Auth (email and password; a JSON Web Token, JWT, on each request). Staff access is membership of a restaurant, set by the operator and read on every request through `my_restaurant_id()` ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)). Integrations use an API key per integration, stored hashed, that acts for one restaurant ([ADR-0005](decisions/0005-integrations-write-through-the-order-api.md)).
 - **Tenancy**: several restaurants share one database ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)). Every row of restaurant data has a required `restaurant_id`. Row Level Security on every table filters reads by `my_restaurant_id()`; every `security definer` function and the ledger find, lock and write within the caller's restaurant, or the key's. Nothing assumes a restaurant. `supabase/tests/isolation.sql` checks every table, function and key across two restaurants ([Q-SEC-8](quality/security.md)).
 - **Idempotency**: every line has `(source, external_id)`: the Zalo message key, the voice command id, or a staff command id made by the browser. A replay stores nothing; other content with the same key is a conflict.
 - **Time**: days are `Asia/Ho_Chi_Minh` dates; times are RFC 3339 with an offset; the Assistant resolves day words from the message's created date, never the clock.
@@ -189,3 +191,4 @@ Each capability's `1.requirements.md` holds its own glossary (one ubiquitous lan
 | Result bar | Where command outcomes show | [row-commands](../specs/row-commands/1.requirements.md#glossary), [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
 | Talk bar | The hold-to-talk button | [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
 | The Assistant | The Zalo Order Assistant, on the shop's computer | [big picture](../specs/README.md#3-actors-and-channels) |
+| Restaurant, member, operator, key | Who owns which data, and who may act for it | [restaurants](../specs/restaurants/1.requirements.md#glossary) |

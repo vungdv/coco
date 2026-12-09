@@ -156,7 +156,7 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 
 ## 8. Cross-cutting concepts
 
-- **Identity and access**: staff sign in with Supabase Auth (email and password; JWT). Staff access is membership of a restaurant, set by the operator and read on every request through `my_restaurant_id()` ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)); the web app still checks `app_metadata.role = "staff"` until restaurants task 4. Integrations use an API key per integration, stored hashed ([ADR-0005](decisions/0005-integrations-write-through-the-order-api.md)). Row Level Security on every table.
+- **Identity and access**: staff sign in with Supabase Auth (email and password; JWT). Staff access is membership of a restaurant, set by the operator and read on every request through `my_restaurant_id()` ([ADR-0016](decisions/0016-multi-tenant-in-one-database.md)). Integrations use an API key per integration, stored hashed ([ADR-0005](decisions/0005-integrations-write-through-the-order-api.md)). Row Level Security on every table.
 - **Idempotency**: every line has `(source, external_id)`: the Zalo message key, the voice command id, or a staff command id made by the browser. A replay stores nothing; other content with the same key is a conflict.
 - **Time**: days are `Asia/Ho_Chi_Minh` dates; times are RFC 3339 with an offset; the Assistant resolves day words from the message's created date, never the clock.
 - **Errors**: HTTP APIs answer RFC 9457 Problem Details with an `error` code; staff RPCs answer a `status` in the body.

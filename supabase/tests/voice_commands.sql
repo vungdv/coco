@@ -30,7 +30,10 @@ select is((pg_temp.line('delete', null, 'v4'))->>'status', 'no_open_order', 'D2:
 create temp table ids (name text primary key, id uuid);
 grant all on ids to authenticated;
 insert into auth.users (id, email) values
-  ('00000000-0000-0000-0000-0000000000a1', 'chef@test'), ('00000000-0000-0000-0000-0000000000a2', 'other@test');
+  ('00000000-0000-0000-0000-0000000000a1', 'chef@test'), ('00000000-0000-0000-0000-0000000000a2', 'other@test'),
+  ('00000000-0000-0000-0000-0000000000a3', 'outsider@test');
+insert into public.restaurant_members (user_id, restaurant_id) values
+  ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000001'), ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000001');
 update public.voice_commands set status = 'done' where status in ('queued', 'processing'); -- isolate from local data
 
 set local role authenticated;
@@ -58,9 +61,9 @@ select set_config('request.jwt.claims',
   '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000a2","app_metadata":{"role":"staff"}}', true);
 select is((select count(*)::int from public.voice_commands), 0, 'W15: another staff user sees none of the chef''s commands');
 select set_config('request.jwt.claims',
-  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000a1","app_metadata":{"role":"other"}}', true);
+  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000a3","app_metadata":{"role":"staff"}}', true);
 select throws_ok($$ insert into public.voice_commands (transcript, delivery_date) values ('x', '2030-02-01') $$,
-  '42501', null, 'W15: a non-staff user cannot insert');
+  '42501', null, 'W15: a non-member cannot insert');
 reset role;
 set local role anon;
 select throws_ok($$ select count(*) from public.voice_commands $$, '42501', null, 'W15: anon cannot read commands');

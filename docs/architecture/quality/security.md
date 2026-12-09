@@ -7,7 +7,7 @@ Baseline: [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-ve
 | Threat | Where | Mitigation | Requirement |
 |---|---|---|---|
 | Spoofing | Order and Voice Command APIs | API key per integration, stored hashed, revocable | Q-SEC-2 |
-| Spoofing | Staff app | Supabase Auth; staff role in `app_metadata`, set only by the owner | Q-SEC-1 |
+| Spoofing | Staff app | Supabase Auth; access from a restaurant membership that only the operator can create | Q-SEC-1 |
 | Tampering | Order history | Lines immutable; writes only through `place_order_line()` and staff RPCs | Q-SEC-5 |
 | Tampering | Model answers steered by chat text (prompt injection) | Text is data; code checks every answer | Q-SEC-6 |
 | Repudiation | Who changed an order | `source`, `created_by`, `delivered_by` on every line or order | Q-SEC-5 |
@@ -19,7 +19,7 @@ Baseline: [OWASP ASVS 5.0](https://owasp.org/www-project-application-security-ve
 
 | ID | Source | Stimulus | Environment | Response | Response measure | Capabilities | Verified by |
 |---|---|---|---|---|---|---|---|
-| Q-SEC-1 | A visitor who is not signed in, or a signed-in non-staff user | Reads or writes orders, lines or commands | Production | Row Level Security returns nothing and refuses writes; staff write only through RPCs | 0 rows for anon and non-staff; 0 direct writes to `order_lines` by staff | order-ledger, order-board, row-commands, walk-in, voice-commands | pgTAP `supabase/tests/rls.sql`, `order_commands.sql` (R11), `voice_commands.sql` (W15), `add_order.sql` |
+| Q-SEC-1 | A visitor who is not signed in, or a signed-in non-staff user | Reads or writes orders, lines or commands | Production | Row Level Security returns nothing and refuses writes; staff write only through RPCs | 0 rows for anon and non-staff; 0 direct writes to `order_lines` by staff | order-ledger, order-board, row-commands, walk-in, voice-commands | pgTAP `supabase/tests/rls.sql`, `restaurants.sql`, `order_commands.sql` (R11), `voice_commands.sql` (W15), `add_order.sql` |
 | Q-SEC-2 | An integration | Calls an API with a missing, unknown or revoked key | Production | `401`, nothing stored; keys are stored as SHA-256 only | The next call after revocation fails | order-ledger, voice-commands, zalo-intake | `functions/_shared/auth.ts`; review of `api_keys` grants |
 | Q-SEC-3 | Anyone | Downloads the web app | Production | The bundle holds no secret but the public anon key; the service role key and API keys exist only in Supabase secrets and the Assistant's `.env` | 0 secrets in `apps/web/dist` | order-board | CI builds from repository variables only; review |
 | Q-SEC-4 | An operator or a log platform | Reads any log | Production | Logs hold ids, codes, statuses, latencies and trace ids, never a message, transcript, note, customer name or key | 0 occurrences | order-ledger, voice-commands, zalo-intake | `functions/_shared/trace_test.ts`; Assistant `test_main.py` (redaction), `test_worker.py` (VC-12) |

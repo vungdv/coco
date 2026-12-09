@@ -19,3 +19,4 @@ arc42 §9. One ADR per decision, in [MADR](https://adr.github.io/madr/) format. 
 | [0013](0013-living-specs-per-capability.md) | Living specs per capability replace versioned spec files | Accepted |
 | [0014](0014-structured-staff-commands-skip-the-assistant.md) | Structured staff commands go straight to the ledger | Accepted |
 | [0015](0015-delete-is-separate-from-cancel.md) | Delete is a soft delete, separate from cancel | Accepted |
+| [0016](0016-multi-tenant-in-one-database.md) | Several restaurants share one database, separated by `restaurant_id` and Row Level Security | Proposed |

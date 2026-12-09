@@ -45,7 +45,6 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
 3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#rollout)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. Do not add a second restaurant before restaurants task 8.
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
    - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders. Delete the row to take their access away; it ends on their next request.
-   - Also set `app_metadata: {"role":"staff"}` on them: the web app still checks it to show the list, until restaurants task 4.
 4. Create an API key for the Assistant.
    - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for. Until restaurants task 8, a key without one acts for the first restaurant.
    - Check the key: `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.

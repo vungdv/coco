@@ -62,6 +62,13 @@ export const supabaseRepo: OrderRepo = {
   },
 }
 
+/** The signed-in person's restaurant, or null when they are not a member (restaurants my_restaurant_id()). */
+export async function myRestaurantId(): Promise<string | null> {
+  const { data, error } = await withTimeout(supabase!.rpc('my_restaurant_id'))
+  if (error) throw error
+  return (data as string | null) ?? null
+}
+
 export async function checkHealth(): Promise<boolean> {
   if (!supabase) return false
   try {

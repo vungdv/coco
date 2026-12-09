@@ -1,13 +1,16 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
 import type { MessageKey } from '../i18n'
+import { SAVED_ORDERS_PREFIX } from '../lib/access'
 import { retry, sortOrders, summarize, normalize, type Order, type OrderRepo } from '../lib/orders'
+import { sessionState } from './useSession'
 
-const cacheKey = (d: string) => `bpb:orders:${d}`
+const cacheKey = (d: string) => `${SAVED_ORDERS_PREFIX}${d}`
 
 function readCache(d: string): Order[] | null {
   try { const r = localStorage.getItem(cacheKey(d)); return r ? JSON.parse(r).map(normalize) : null } catch { return null }
 }
 function writeCache(d: string, o: Order[]) {
+  if (sessionState.value !== 'ok') return // a load that ends after sign-out or lost access saves nothing (restaurants 1.5)
   try { localStorage.setItem(cacheKey(d), JSON.stringify(o)) } catch { /* ignore */ }
 }
 

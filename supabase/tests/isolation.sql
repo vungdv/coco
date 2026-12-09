@@ -34,14 +34,6 @@ begin
   return n;
 exception when insufficient_privilege then return 0;
 end $$;
--- Rows a statement changed, run as the caller
-create function pg_temp.rows_changed(stmt text) returns int language plpgsql as $$
-declare n int;
-begin
-  execute stmt;
-  get diagnostics n = row_count;
-  return n;
-end $$;
 -- Everything restaurant 2 owns, as one fingerprint, read as the table owner
 create function pg_temp.r2() returns text language sql security definer as $$
   select md5(concat_ws('|',
@@ -140,8 +132,7 @@ select is(public.add_order('2031-01-01', 'Mai', 2, gen_random_uuid()) ->> 'statu
 update public.voice_commands set status = 'dismissed' where transcript = 'Lan 9 suất';
 
 -- … nor directly (4.2)
-select is(pg_temp.rows_changed('update public.orders set delivered = true'), 0,
-  'a member''s direct update of orders changes no row (no update policy)');
+select throws_ok($$ update public.orders set delivered = true $$, '42501', null, 'a member cannot update orders');
 select throws_ok($$ delete from public.orders $$, '42501', null, 'a member cannot delete orders');
 select throws_ok($$ insert into public.order_lines (order_id, restaurant_id, op, quantity)
   values ((select r2 from o), '00000000-0000-0000-0000-000000000002', 'add', 1) $$, '42501', null,

@@ -11,10 +11,10 @@ paths:
   /voice-commands/claim:
     post:
       operationId: claimVoiceCommand
-      summary: Claim the oldest queued command, or one claimed more than 2 minutes ago.
+      summary: Claim the key's restaurant's oldest queued command, or one claimed more than 2 minutes ago.
       responses:
         "200":
-          description: The command, and the delivery date's non-deleted orders for name matching.
+          description: The command, and the restaurant's non-deleted orders of its delivery date for name matching.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Claim" }
@@ -47,7 +47,11 @@ paths:
         "500": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
-    apiKey: { type: apiKey, in: header, name: x-api-key }
+    apiKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Each key acts for one restaurant. Claims and reports reach only that restaurant's commands; a command of another restaurant answers 409, as one that is not processing.
   responses:
     Problem:
       description: Problem Details (RFC 9457).

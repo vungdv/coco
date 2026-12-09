@@ -26,6 +26,5 @@ arc42 §11. A risk may happen; technical debt is a known gap against the [qualit
 | TD-6 | Mobile quality checks are manual: Lighthouse, axe and viewport screenshots are not in CI. | Q-PERF-1, Q-INT-1, Q-INT-3 | order-board task 12. |
 | TD-7 | The v1 compatibility functions `quantity(orders)`, `message(orders)`, `placed_at(orders)` are still in the database. | Q-MNT-2 | Drop them in a forward-only migration (order-ledger task 7). |
 | TD-8 | The Assistant's end-to-end test has no voice queue stand-in; the voice fixture set is not split 70/30 into few-shot and test. | Q-MNT-3 | voice-commands task 8. |
-| TD-9 | Edge Functions are deployed by hand (`supabase functions deploy orders voice-commands`); only migrations run in the pipeline. | AGENTS.md P3.2 | Add a deploy step after `migrate` with a Supabase access token secret. |
 | TD-10 | The Assistant's Zalo pipeline sends no `traceparent` and its logs carry no `trace_id`; logs are key=value text, not JSON. | AGENTS.md P3.1 | Start a trace per message in the Coordinator, send it with the Order API call, and add a JSON log formatter. |
 | TD-11 | The API rate limit is counted per Edge Function isolate, so it is best effort. | order-ledger 8.3 | Acceptable for one shop; move to a database counter if abuse appears. |

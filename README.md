@@ -36,7 +36,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
 ## Go live with Supabase
 
 1. Repo → Settings → Secrets → Actions: set `SUPABASE_DB_URL` to the **Session pooler** connection string (Supabase dashboard → Connect; port 5432, password percent-encoded). Every deploy from `main` then runs `supabase db push` before publishing the web.
-   Edge Functions are still deployed by hand: `supabase link && supabase functions deploy orders voice-commands`.
+   Also set `SUPABASE_ACCESS_TOKEN` to a Supabase access token scoped to this project with `edge_functions_write`, `edge_functions_read` and `projects_read`, and the variable `SUPABASE_PROJECT_REF` to the project ref (the subdomain of `VITE_SUPABASE_URL`). Every deploy then runs `supabase functions deploy orders voice-commands` after the migrations.
 2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once the Assistant's voice worker is live; re-run the deploy workflow.
 3. Create staff users with `app_metadata: {"role":"staff"}` (Auth dashboard or admin API). They get an invitation link and choose a password.
 4. Create an API key for the Assistant: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, then check it:

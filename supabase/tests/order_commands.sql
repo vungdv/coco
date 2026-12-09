@@ -3,6 +3,7 @@ begin;
 select plan(33);
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c1', 'chef-v4@test');
+insert into public.restaurant_members (user_id, restaurant_id) values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000000001');
 create temp table ids (name text primary key, id uuid);
 grant all on ids to authenticated;
 
@@ -81,8 +82,8 @@ select throws_ok($$ select pg_temp.cmd('cancel', 1, pg_temp.k(11)) $$, '22023', 
 select throws_ok($$ insert into public.order_lines (order_id, source, op, quantity) values
   ((select id from ids where name = 'lan'), 'staff', 'add', 1) $$, '42501', null, 'R11: staff cannot insert lines directly');
 select set_config('request.jwt.claims',
-  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000c1","app_metadata":{"role":"other"}}', true);
-select throws_ok($$ select pg_temp.cmd('cancel', null, pg_temp.k(12), 'lan') $$, '42501', null, 'R11: a non-staff user is forbidden');
+  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000c9","app_metadata":{"role":"staff"}}', true);
+select throws_ok($$ select pg_temp.cmd('cancel', null, pg_temp.k(12), 'lan') $$, '42501', null, 'R11: a non-member is forbidden');
 reset role;
 set local role anon;
 select throws_ok($$ select public.apply_order_command(gen_random_uuid(), 'cancel', null, gen_random_uuid()) $$, '42501', null,

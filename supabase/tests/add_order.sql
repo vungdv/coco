@@ -3,6 +3,7 @@ begin;
 select plan(18);
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c2', 'chef-v32@test');
+insert into public.restaurant_members (user_id, restaurant_id) values ('00000000-0000-0000-0000-0000000000c2', '00000000-0000-0000-0000-000000000001');
 create function pg_temp.add(name text, q int, k int, d date default '2030-04-01') returns jsonb language sql as
   $$ select public.add_order(d, name, q, ('00000000-0000-0000-0001-' || lpad(k::text, 12, '0'))::uuid) $$;
 
@@ -48,8 +49,8 @@ select throws_ok($$ select pg_temp.add('An', 0, 6) $$, '22023', null, 'at least 
 select throws_ok($$ select pg_temp.add('An', 1000, 6) $$, '22023', null, 'at most 999 portions');
 select throws_ok($$ select pg_temp.add('An', null, 6) $$, '22023', null, 'a quantity is required');
 select set_config('request.jwt.claims',
-  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000c2","app_metadata":{"role":"other"}}', true);
-select throws_ok($$ select pg_temp.add('An', 1, 7) $$, '42501', null, 'a non-staff user is forbidden');
+  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000c9","app_metadata":{"role":"staff"}}', true);
+select throws_ok($$ select pg_temp.add('An', 1, 7) $$, '42501', null, 'restaurants 1.3: a non-member is forbidden, whatever their role');
 reset role;
 set local role anon;
 select throws_ok($$ select public.add_order('2030-04-01', 'An', 1, gen_random_uuid()) $$, '42501', null, 'anon cannot call it');

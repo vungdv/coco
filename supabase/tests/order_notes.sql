@@ -3,6 +3,7 @@ begin;
 select plan(31);
 
 insert into auth.users (id, email) values ('00000000-0000-0000-0000-0000000000c3', 'chef-v33@test');
+insert into public.restaurant_members (user_id, restaurant_id) values ('00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-000000000001');
 create temp table ids (name text primary key, id uuid);
 grant all on ids to authenticated;
 
@@ -94,8 +95,8 @@ select is(pg_temp.note('hanh', 'ít cơm', 6)->>'status', 'not_open', 'S7: delet
 
 -- S12: access
 select set_config('request.jwt.claims',
-  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000c3","app_metadata":{"role":"other"}}', true);
-select throws_ok($$ select pg_temp.note('lan', 'x', 7) $$, '42501', null, 'S12: a non-staff user is forbidden');
+  '{"role":"authenticated","sub":"00000000-0000-0000-0000-0000000000c9","app_metadata":{"role":"staff"}}', true);
+select throws_ok($$ select pg_temp.note('lan', 'x', 7) $$, '42501', null, 'S12: a non-member is forbidden');
 reset role;
 set local role anon;
 select throws_ok($$ select public.apply_order_command(gen_random_uuid(), 'note', null, gen_random_uuid(), 'x') $$,

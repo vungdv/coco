@@ -148,8 +148,8 @@ Key scenarios, each drawn in its capability's design:
 
 | Node | What runs | How it is deployed |
 |---|---|---|
-| GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web or migration changes): build, `supabase db push`, then publish. The web never goes live before its schema. |
-| Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations by the deploy workflow (`SUPABASE_DB_URL` secret); functions by hand: `supabase functions deploy orders voice-commands` (TD-9). |
+| GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
+| Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
 | The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct`, Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).

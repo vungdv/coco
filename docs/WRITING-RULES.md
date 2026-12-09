@@ -1,6 +1,6 @@
 # Spec Writing Rules
 
-How we write, organise and change specs. The specsmd agent loads these rules in every phase.
+How we write, organise and change specs. It is for anyone who writes or reviews a spec, person or agent; the specsmd agent loads these rules in every phase. Every doc is written in plain language (§9).
 
 ## 1. Purpose
 
@@ -10,7 +10,7 @@ A spec answers three questions for anyone who joins later:
 2. **Context**: the constraints, sources and decisions it was built under.
 3. **Plan**: how it is designed and delivered.
 
-Specs are **living documentation** (docs-as-code): they describe the system as it runs today and change in the same PR as the code. History lives in ADRs and git.
+Specs are **living documentation** (docs-as-code): they describe the system as it runs today and change in the same PR as the code. History lives in architecture decision records (ADRs) and git.
 
 We manage two kinds of requirement differently:
 
@@ -37,9 +37,9 @@ docs/
 
 - **Two views**: `docs/specs/` is the product view, for whoever builds a capability. `docs/architecture/` is the architecture view, for whoever looks across capabilities. Requirements and the architecture description are kept apart (ISO/IEC/IEEE 29148 and 42010); only capability folders go under `docs/specs/`.
 - **Map** (`docs/specs/README.md`): the one-page big picture of the product, written as §2.1 says. Its centre is a user story map (Jeff Patton).
-- **Capability**: one DDD bounded context with one ubiquitous language (its Glossary), matching a module boundary in the code.
-- **Decompose** a capability when it serves more than one map activity or needs two glossaries. Split along design seams; moved requirements are renumbered in their new capability as §6 says.
-- **Requirement**: a user story (INVEST) with acceptance criteria. Split a story that is too big to deliver in one vertical slice.
+- **Capability**: one domain-driven design (DDD) bounded context with one ubiquitous language (its Glossary), matching a module boundary in the code.
+- **Split** a capability when it serves more than one map activity or needs two glossaries. Split along design seams; moved requirements are renumbered in their new capability as §6 says.
+- **Requirement**: a user story with acceptance criteria. The story meets INVEST: independent, negotiable, valuable, estimable, small and testable. Split a story that is too big to deliver in one vertical slice.
 
 ### 2.1 The big picture (`docs/specs/README.md`)
 
@@ -56,7 +56,7 @@ A newcomer reads it to learn why the product exists and how its parts fit togeth
 | 5 | Story map | Which capabilities serve which activity | Activities across, capabilities under them, then a status table |
 | 6 | Non-goals | What the product deliberately does not do | A list |
 
-- **Users' words only**: write it so the owner would understand it and care about it. Frameworks, protocols, backends and technology ADRs belong in the architecture view.
+- **Users' words only**: write it so the owner would understand it and care about it (§9). Frameworks, protocols, backends and technology ADRs belong in the architecture view.
 - **The whole product, with its owners marked**: the flow and the story map cover every step users go through, including steps that other systems handle. Each capability's status says who delivers it:
   - *built here*, with its build state;
   - *owned by <system>*, linking to that system's spec where one exists;
@@ -69,7 +69,7 @@ A newcomer reads it to learn why the product exists and how its parts fit togeth
 ## 3. Writing functional requirements
 
 - **Introduction**: the problem, the users, the source of truth, constraints and **non-goals**.
-- **Criteria**: write them in EARS form (WHEN / WHILE / IF … THE … SHALL). Each criterion must meet the ISO/IEC/IEEE 29148 qualities: necessary, unambiguous, singular, feasible, verifiable.
+- **Criteria**: write them in EARS form, the Easy Approach to Requirements Syntax (WHEN / WHILE / IF … THE … SHALL). Each criterion must meet the ISO/IEC/IEEE 29148 qualities: necessary, unambiguous, singular, feasible, verifiable.
 - **IDs**: every requirement and criterion gets a stable ID scoped to its capability (`orders 1.2`). Never renumber, and never reuse a retired ID. Tests name the IDs they verify (BDD Given/When/Then).
 - **The tweak test** (what goes where): keep a value in `1.requirements.md` only if a user or the owner would notice or object if it changed a little. If a standard already defines the value, name the standard. Everything else goes to `2.design.md` (Tuning Values, Contracts): thresholds, timings, retries, API and event names, error codes, markup, storage formats. Replace the value with a Glossary term that says what it is for, so the criterion stays testable.
 
@@ -81,7 +81,7 @@ Quality requirements are usually **architecturally significant**: they shape the
 - **Form**: write each one as a quality attribute scenario (SEI): source, stimulus, environment, response, **response measure**. Give it an ID (`Q-SEC-3`).
 - **Baselines**: cite a standard instead of rewriting it:
   - Security: OWASP ASVS (state the level) and a STRIDE threat model.
-  - Reliability and performance: SLIs and SLOs with an error budget (Google SRE).
+  - Reliability and performance: service level indicators and objectives (SLIs and SLOs) with an error budget (Google SRE).
   - Observability: OpenTelemetry and W3C Trace Context.
   - Accessibility: WCAG 2.2 AA.
   - Privacy: the data protection law that applies.
@@ -114,6 +114,7 @@ Quality requirements are usually **architecturally significant**: they shape the
 - [ ] The 25010 walk is done, and the quality IDs are linked both ways.
 - [ ] Every structural change or trade-off has an ADR.
 - [ ] The delta is merged, and every changed ID traces to tests.
+- [ ] A reviewer who did not write it can find, understand and act on it without asking the author (§9).
 
 ## 8. Diagrams
 
@@ -190,6 +191,35 @@ stateDiagram-v2
   class Stopped stopped
 ```
 
+## 9. Plain language
+
+Write every doc in plain language as ISO 24495-1:2023 defines it: the wording, structure and design are so clear that the intended readers can easily find what they need, understand what they find, and use that information. The standard has four principles. Here is what each one means for our docs.
+
+### 9.1 Relevant: readers get what they need
+
+- **Name the readers first**: before you write, say who reads the doc and what they will do with it. The map is for the owner. A capability's spec is for whoever builds or reviews that capability. The architecture view is for whoever works across capabilities. A doc's first lines say what it covers and who it is for.
+- **Only what they need**: include what those readers need for that task, and leave out the rest. History goes in ADRs and git (§1). Detail goes in the file that owns it (the tweak test, §3).
+
+### 9.2 Findable: readers can easily find what they need
+
+- **Same order every time**: use the sections and the order this file sets, so every doc of a kind reads the same way.
+- **Headings say what is under them**: a reader who scans only the headings knows where to look.
+- **Main point first**: in the doc, in each section and in each paragraph.
+- **Pick the form that fits**: numbered lists for steps, bullet lists for options, tables for things to compare, and a diagram when it is easier to follow than text (§8).
+- **Keep extras out of the way**: put examples, side notes and sources after the main text or in References, not in the middle of a rule.
+
+### 9.3 Understandable: readers can easily understand what they find
+
+- **Familiar words**: use words the readers already know. Use one term for one thing, and the Glossary term where there is one.
+- **Explain terms once**: spell out an abbreviation and explain a technical term the first time it appears in a doc, or link to where it is explained. The map uses no technical terms at all (§2.1).
+- **Short, direct sentences**: mostly one idea in each. Use the active voice and say who does what: "the kitchen marks the order ready", not "the order is marked ready".
+- **Fixed forms stay fixed**: EARS criteria, quality scenarios and ADRs keep their forms. Plain language applies to the words inside them.
+
+### 9.4 Usable: readers can easily use the information
+
+- **Test it with a reader**: in the PR, a reviewer who did not write the doc checks that they can find, understand and act on it without asking the author. For the map, that reader is the owner.
+- **Treat confusion as a bug**: when a reader asks a question the doc should have answered, fix the doc.
+
 ## References
 
 **Purpose and structure (§1–2)**
@@ -225,3 +255,6 @@ stateDiagram-v2
 **Changing the system (§6)**
 - Delta specs: [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 - Project principles: [AGENTS.md](../AGENTS.md).
+
+**Plain language (§9)**
+- [ISO 24495-1:2023](https://www.iso.org/standard/78907.html), Plain language — Part 1: Governing principles and guidelines.

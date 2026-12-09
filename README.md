@@ -1,10 +1,12 @@
 # Bếp Phương Bắc: pre-order management
 
-A small kitchen's order book. Customers pre-order in a Zalo group; the Zalo Order Assistant reads the chat and records each order; staff see the day's orders on their phones, tick them delivered, fix them by sliding a row, and add counter orders by voice. Live: https://vungdv.github.io/coco/
+A small kitchen's order book. Customers pre-order in a Zalo group, and the Zalo Order Assistant reads the chat and records each order. Staff see the day's orders on their phones. They tick an order delivered, fix it by sliding its row, and add counter orders by voice. Live: https://vungdv.github.io/coco/
+
+This page is for whoever develops the product or sets it up.
 
 - **What and why**: [docs/specs/README.md](docs/specs/README.md), the big picture and story map, with one folder per capability.
 - **How it is built**: [docs/architecture/README.md](docs/architecture/README.md) (arc42), with [decisions](docs/architecture/decisions/README.md), [quality requirements](docs/architecture/quality/README.md) and [risks](docs/architecture/risks.md).
-- **How we work**: [AGENTS.md](AGENTS.md) (engineering principles) and [docs/WRITING-RULES.md](docs/WRITING-RULES.md) (how specs are written and changed).
+- **How we work**: [AGENTS.md](AGENTS.md) (engineering principles) and [docs/WRITING-RULES.md](docs/WRITING-RULES.md) (how we write and change specs).
 
 ## Layout
 
@@ -35,16 +37,19 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
 
 ## Go live with Supabase
 
-1. Repo → Settings → Secrets → Actions: set `SUPABASE_DB_URL` to the **Session pooler** connection string (Supabase dashboard → Connect; port 5432, password percent-encoded). Every deploy from `main` then runs `supabase db push` before publishing the web.
-   Also set `SUPABASE_ACCESS_TOKEN` to a Supabase access token scoped to this project with `edge_functions_write`, `edge_functions_read` and `projects_read`, and the variable `SUPABASE_PROJECT_REF` to the project ref (the subdomain of `VITE_SUPABASE_URL`). Every deploy then runs `supabase functions deploy orders voice-commands` after the migrations.
-2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once the Assistant's voice worker is live; re-run the deploy workflow.
-3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#rollout)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`; do not add a second one before restaurants task 8.
+1. Repo → Settings → Secrets → Actions: set these, so that every deploy from `main` runs `supabase db push`, then `supabase functions deploy orders voice-commands`, then publishes the web.
+   - Secret `SUPABASE_DB_URL`: the **Session pooler** connection string (Supabase dashboard → Connect; port 5432, password percent-encoded).
+   - Secret `SUPABASE_ACCESS_TOKEN`: a Supabase access token for this project only, with `edge_functions_write`, `edge_functions_read` and `projects_read`.
+   - Variable `SUPABASE_PROJECT_REF`: the project ref, which is the subdomain of `VITE_SUPABASE_URL`.
+2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once the Assistant's voice worker is live. Then re-run the deploy workflow.
+3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#rollout)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. Do not add a second restaurant before restaurants task 8.
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
-   - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders; deleting the row takes their access away on their next request.
+   - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders. Delete the row to take their access away; it ends on their next request.
    - Also set `app_metadata: {"role":"staff"}` on them: the web app still checks it to show the list, until restaurants task 4.
-4. Create an API key for the Assistant: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, with `restaurant_id` set to its restaurant (the first restaurant when left out, until restaurants task 8), then check it:
-   `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
-   Ops and responses: [Order API contract](supabase/functions/orders/openapi.yaml).
+4. Create an API key for the Assistant.
+   - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for. Until restaurants task 8, a key without one acts for the first restaurant.
+   - Check the key: `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
+   - The [Order API contract](supabase/functions/orders/openapi.yaml) lists every op and response.
 5. Run the Assistant on the shop's computer: [apps/zalo-order-assistant/README.md](apps/zalo-order-assistant/README.md).
 
 ## Moving a running Assistant into this repo (once)

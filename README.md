@@ -42,7 +42,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
    - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders; deleting the row takes their access away on their next request.
    - Also set `app_metadata: {"role":"staff"}` on them: the web app still checks it to show the list, until restaurants task 4.
-4. Create an API key for the Assistant: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, then check it:
+4. Create an API key for the Assistant: insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, with `restaurant_id` set to its restaurant (the first restaurant when left out, until restaurants task 8), then check it:
    `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
    Ops and responses: [Order API contract](supabase/functions/orders/openapi.yaml).
 5. Run the Assistant on the shop's computer: [apps/zalo-order-assistant/README.md](apps/zalo-order-assistant/README.md).

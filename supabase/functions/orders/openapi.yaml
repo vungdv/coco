@@ -59,7 +59,11 @@ paths:
         "500": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:
-    apiKey: { type: apiKey, in: header, name: x-api-key }
+    apiKey:
+      type: apiKey
+      in: header
+      name: x-api-key
+      description: Each key acts for one restaurant. Every line goes to the key's restaurant; nothing in the body can change it.
   responses:
     Problem:
       description: Problem Details (RFC 9457).

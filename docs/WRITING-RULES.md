@@ -22,7 +22,7 @@ We manage two kinds of requirement differently:
 ```
 docs/
   specs/                   product view: one folder per capability, nothing else
-    README.md              big picture: vision, goals, actors, flow, story map
+    README.md              big picture: vision, goals, flow, story map
     <capability>/          one bounded context
       1.requirements.md    intent, context, glossary, stories, criteria
       2.design.md          structure, contracts, tuning values, tests
@@ -51,10 +51,9 @@ A newcomer reads it to learn why the product exists and how its parts fit togeth
 |---|---|---|---|
 | 1 | Vision | Who it is for, what problem it solves, and why this approach | One sentence in Moore's template: *For* … *who* … *the* … *is a* … *that* … *Unlike* … |
 | 2 | Goals | What success looks like for users | 3–5 outcomes, each with a measure where one exists |
-| 3 | Actors and channels | Who and what takes part | People and outside systems, such as a messaging app or an AI assistant, with one line on each one's role |
-| 4 | Product flow | How work moves from start to finish | A diagram or short text, as the diagram rule below says |
-| 5 | Story map | Which capabilities serve which activity | Activities across, capabilities under them, then a status table |
-| 6 | Non-goals | What the product deliberately does not do | A list |
+| 3 | Product flow | Who and what takes part, and how work moves from start to finish | A diagram or short text, as the diagram rule below says |
+| 4 | Story map | Which capabilities serve which activity | Activities across, capabilities under them, then a status table |
+| 5 | Non-goals | What the product deliberately does not do | A list |
 
 - **Users' words only**: write it so the owner would understand it and care about it (§9). Frameworks, protocols, backends and technology ADRs belong in the architecture view.
 - **The whole product, with its owners marked**: the flow and the story map cover every step users go through, including steps that other systems handle. Each capability's status says who delivers it:
@@ -62,7 +61,7 @@ A newcomer reads it to learn why the product exists and how its parts fit togeth
   - *owned by <system>*, linking to that system's spec where one exists;
   - *planned*.
 - **Diagram rule**: plain text is enough for one actor and one channel. Draw the product flow when it involves more than one actor or channel, or any automated actor (an AI assistant, an integration). Draw it as §8 says, and also:
-  - Use a `usecase-beta` for who uses the product and what for, and for the product flow, and a `stateDiagram-v2` for a lifecycle that users can see (such as an order's states).
+  - Use a `usecase-beta` for the product flow, and a `stateDiagram-v2` for a lifecycle that users can see (such as an order's states).
   - In the product flow, name the capability in every box that this repo builds; the story map links them.
   - Show what users experience. Containers and protocols belong in the C4 diagrams of the architecture view (§5).
 
@@ -123,7 +122,7 @@ Diagrams are Mermaid in the markdown, so they are diffed and reviewed in the PR 
 - **One question per diagram**: the sentence before the diagram says what it answers. Use a `usecase-beta` when there is a person in it (§8.1), a `flowchart` when there is none, and a `stateDiagram-v2` for a lifecycle. Any other kind of diagram needs a change to this section first.
 - **Colour by role**: give every box and every subgraph one class from the legends below, and copy their `classDef` lines exactly. Use no other colours and no `style` lines. Each fill has its own dark text colour, so the diagram reads in light and dark mode.
 - **Legend in the caption**: the sentence before the diagram also names the colours it uses, in words (for example "grey dashed boxes run outside this repo").
-- **People look like people**: draw every human actor (customer, chef, staff, owner, operator) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: the Assistant, Zalo and other systems are boxes, even when they act on their own. Name the figure after a role in the map's actors table, and draw each role once.
+- **People look like people**: draw every human actor (customer, chef, staff, owner, operator) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: the Assistant, Zalo and other systems are boxes, even when they act on their own. Use the same name for a role in every diagram, and draw each role once.
 - **Shapes**: in a flowchart, a database is a cylinder `[(…)]`, and browser events through `window` are a circle `((…))`. Everything else is a plain box `[…]`.
 - **Groups**: use a subgraph (a `systemBoundary` in a use case diagram) for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Give it class `hereGroup` when it holds boxes built here and `outsideGroup` when it holds boxes outside.
 - **Labels**: say what the box is in a few words, then put the capability or code name under it in `<small>`. Break lines at about 25 characters with `<br/>`. Use case diagrams do this differently (§8.1). Write an element name as `&lt;bpb-name&gt;`.
@@ -227,7 +226,7 @@ stateDiagram-v2
 
 A [use case diagram](https://mermaid.ai/open-source/syntax/usecase.html) (`usecase-beta`) is the only kind we use that has a stick figure, so every diagram with a person in it is one. It comes in two forms:
 
-- **What people do**: ovals `("…")`, each a goal in the person's words, verb first ("Fix an order", not "Call the RPC"). Use it in the map's actors section, and in the introduction of a `1.requirements.md` that serves two or more kinds of people. On the map, each oval is a story map activity, or the job of someone who runs the product; in a capability, it is a user story.
+- **What people do**: ovals `("…")`, each a goal in the person's words, verb first ("Fix an order", not "Call the RPC"). Each oval is a user story. Use it in the introduction of a `1.requirements.md` that serves two or more kinds of people.
 - **How it works**: rectangles `["…"]`, each a step or a part of the system, for the product flow, the context and the components.
 
 In both, people stand outside every `systemBoundary`. The kind is still in beta in Mermaid, so the text or table beside the diagram also says what it shows.

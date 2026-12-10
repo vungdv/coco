@@ -16,56 +16,9 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 | G4 | No order is lost or doubled, even when something is down. | No duplicate order in any test; while a part is down, orders wait and are saved once it is back. |
 | G5 | The customers' chat stays private. | Chat text is understood on the shop's own computer and is never written to a log. |
 
-## 3. Actors and channels
+## 3. Product flow
 
-Who uses the order book, and what for. People are stick figures, blue ovals are what they use it for, and grey dashed boxes run outside this repo. The story map (§5) says which capability serves each of the first four; the last two are how the shop and the product are run.
-
-```mermaid
-usecase-beta
-direction LR
-actor customer("Customer"):::human
-actor staff("Chef and staff"):::human
-actor owner("Shop owner"):::human
-actor operator("Operator"):::human
-systemBoundary hereBox["Order book"]:::hereGroup
-  chat("Order by chat"):::here
-  counter("Order at the counter"):::here
-  fix("Fix an order on the list"):::here
-  serve("Serve the day"):::here
-  run("Run the Assistant"):::here
-  setup("Set up a restaurant"):::here
-end
-zalo[Zalo]:::outside
-speech["The phone's speech recognition"]:::outside
-customer --> chat
-customer --> counter
-staff --> counter
-staff --> fix
-staff --> serve
-owner --> run
-operator --> setup
-chat --> zalo
-counter --> speech
-
-classDef human fill:#fff4d6,stroke:#c98a00
-classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
-classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-classDef hereGroup fill:none,stroke:#2f6fcf
-```
-
-| Actor | Role |
-|---|---|
-| Customer | Orders by writing in the shop's Zalo group ("mai cho chị 2 phần"), or in person at the counter. |
-| Chef and staff | Members of one restaurant. Use the staff app on their phones: see the day's orders, tick them delivered, change a row, add a walk-in, or speak a command. |
-| Shop owner | Runs their restaurant's Assistant on the shop's computer. |
-| Operator | Runs the product: creates each restaurant, its staff accounts, and the key its Assistant uses ([restaurants](restaurants/1.requirements.md)). |
-| Zalo Order Assistant (automated, built here) | Reads the group chat, understands each message with a language model on the shop's computer, and records the order. Also carries out the chef's spoken commands. |
-| Zalo (outside) | The chat app where customers write. The Assistant only reads it, and never writes. |
-| The phone's speech recognition (outside) | Turns the chef's voice into text in the browser. The browser sends the audio to Google or Apple. |
-
-## 4. Product flow
-
-How an order gets from a customer to the day's list. People are stick figures, the parts built in this repo are blue (the order book, dark blue, is what every path writes to), and grey dashed boxes run outside this repo. The name in italics is the capability, which the story map (§5) links.
+How an order gets from a customer to the day's list. People are stick figures, the parts built in this repo are blue (the order book, dark blue, is what every path writes to), and grey dashed boxes run outside this repo. The name in italics is the capability, which the story map (§4) links. The Assistant, a program on the shop's computer, reads the chat and carries out the spoken commands.
 
 ```mermaid
 usecase-beta
@@ -142,7 +95,7 @@ stateDiagram-v2
 
 A cancelled order stays on the list, muted, so staff know not to cook it. A deleted order leaves the list, but its history is kept. New portions for a customer whose order was delivered start a new order.
 
-## 5. Story map
+## 4. Story map
 
 The activities run left to right in the order a day goes. Under each is the capability that serves it.
 
@@ -166,9 +119,9 @@ The order book and restaurants serve every activity. The order book stays one ca
 | [restaurants](restaurants/1.requirements.md) | All | Built here. Several restaurants in one system, each seeing and changing only its own orders; the running shop is the first. |
 | Zalo group chat | Order by chat | Owned by Zalo. |
 | Speech recognition | Order at the counter, notes | Owned by the phone's browser (Google, Apple). |
-| Staff accounts | Serve the day | Owned by the sign-in service. The operator creates each account and makes it a member of one restaurant. |
+| Staff accounts | Serve the day | Owned by the sign-in service. The operator, who runs the product, creates each account and makes it a member of one restaurant. |
 
-## 6. Non-goals
+## 5. Non-goals
 
 - Prices, payments and bills.
 - Menus, dishes and stock: an order is a number of portions.

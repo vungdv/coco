@@ -62,8 +62,8 @@ A newcomer reads it to learn why the product exists and how its parts fit togeth
   - *owned by <system>*, linking to that system's spec where one exists;
   - *planned*.
 - **Diagram rule**: plain text is enough for one actor and one channel. Draw the product flow when it involves more than one actor or channel, or any automated actor (an AI assistant, an integration). Draw it as §8 says, and also:
-  - Use a `flowchart` for the product flow, and a `stateDiagram-v2` for a lifecycle that users can see (such as an order's states).
-  - Link every box that this repo builds to its capability.
+  - Use a `usecase-beta` for who uses the product and what for, and for the product flow, and a `stateDiagram-v2` for a lifecycle that users can see (such as an order's states).
+  - In the product flow, name the capability in every box that this repo builds; the story map links them.
   - Show what users experience. Containers and protocols belong in the C4 diagrams of the architecture view (§5).
 
 ## 3. Writing functional requirements
@@ -120,12 +120,13 @@ Quality requirements are usually **architecturally significant**: they shape the
 
 Diagrams are Mermaid in the markdown, so they are diffed and reviewed in the PR like code. Do not use image files. The legends below are the one place the style is defined.
 
-- **One question per diagram**: the sentence before the diagram says what it answers. Use a `flowchart` for how parts connect or how work moves, and a `stateDiagram-v2` for a lifecycle. Any other kind of diagram needs a change to this section first.
+- **One question per diagram**: the sentence before the diagram says what it answers. Use a `usecase-beta` when there is a person in it (§8.1), a `flowchart` when there is none, and a `stateDiagram-v2` for a lifecycle. Any other kind of diagram needs a change to this section first.
 - **Colour by role**: give every box and every subgraph one class from the legends below, and copy their `classDef` lines exactly. Use no other colours and no `style` lines. Each fill has its own dark text colour, so the diagram reads in light and dark mode.
 - **Legend in the caption**: the sentence before the diagram also names the colours it uses, in words (for example "grey dashed boxes run outside this repo").
-- **Shapes**: a person is rounded `([…])`, a database is a cylinder `[(…)]`, and browser events through `window` are a circle `((…))`. Everything else is a plain box `[…]`.
-- **Groups**: use a subgraph for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Give it class `hereGroup` when it holds boxes built here and `outsideGroup` when it holds boxes outside.
-- **Labels**: say what the box is in a few words, then put the capability or code name under it in `<small>`. Break lines at about 25 characters with `<br/>`. Write an element name as `&lt;bpb-name&gt;`.
+- **People look like people**: draw every human actor (customer, chef, staff, owner, operator) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: the Assistant, Zalo and other systems are boxes, even when they act on their own. Name the figure after a role in the map's actors table, and draw each role once.
+- **Shapes**: in a flowchart, a database is a cylinder `[(…)]`, and browser events through `window` are a circle `((…))`. Everything else is a plain box `[…]`.
+- **Groups**: use a subgraph (a `systemBoundary` in a use case diagram) for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Give it class `hereGroup` when it holds boxes built here and `outsideGroup` when it holds boxes outside.
+- **Labels**: say what the box is in a few words, then put the capability or code name under it in `<small>`. Break lines at about 25 characters with `<br/>`. Use case diagrams do this differently (§8.1). Write an element name as `&lt;bpb-name&gt;`.
 - **Arrows**: a solid arrow is an action, a call or data. A dotted arrow `-.->` is a browser event, or a step back to an earlier box. Label an arrow when the reason for it is not obvious.
 - **Links**: a `click` link points to a file that exists, relative to the markdown file.
 - **Layout**: look at the rendered diagram before you open the PR, and try the other direction (`LR` or `TD`) when it is hard to follow.
@@ -134,8 +135,6 @@ Legend for flowcharts:
 
 ```mermaid
 flowchart LR
-  person(["A person<br/><small>person</small>"])
-
   subgraph hereBox ["Built in this repo<br/><small>hereGroup</small>"]
     here["A part of this capability<br/><small>here</small>"]
     key["The box the diagram<br/>is about<br/><small>key</small>"]
@@ -148,14 +147,12 @@ flowchart LR
     db[("Its database<br/><small>outside</small>")]
   end
 
-  person -->|an action| here
-  here --> key
+  here -->|an action| key
   key --> neighbour
   key -.->|a browser event| event
   neighbour --> outside
   outside --> db
 
-  classDef person fill:#fff4d6,stroke:#c98a00,color:#3d2a00
   classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
   classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
   classDef neighbour fill:#ffffff,stroke:#2f6fcf,color:#0b2a5c
@@ -163,7 +160,6 @@ flowchart LR
   classDef event fill:#f3e8ff,stroke:#7e57c2,color:#2e1a5c
   classDef hereGroup fill:none,stroke:#2f6fcf
   classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
-  class person person
   class here here
   class key key
   class neighbour neighbour
@@ -171,6 +167,42 @@ flowchart LR
   class event event
   class hereBox hereGroup
   class outsideBox outsideGroup
+```
+
+Legend for use case diagrams:
+
+```mermaid
+usecase-beta
+direction LR
+actor person("A person"):::human
+systemBoundary hereBox["Built in this repo"]:::hereGroup
+  goal("Something they do"):::here
+  part["`A part
+*its code name*`"]:::here
+  main["`The box it is about
+*its code name*`"]:::key
+  other["`Another capability
+*its code name*`"]:::neighbour
+end
+systemBoundary outsideBox["Outside this repo"]:::outsideGroup
+  system["Another system"]:::outside
+end
+person --> goal
+person -- "an action" --> part
+part --> main
+main --> other
+other --> system
+main live@-- "an event" --> part
+
+classDef human fill:#fff4d6,stroke:#c98a00
+classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
+classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
+classDef neighbour fill:#ffffff,stroke:#2f6fcf,color:#0b2a5c
+classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+classDef hereGroup fill:none,stroke:#2f6fcf
+classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
+classDef dotted stroke-dasharray:3 3
+class live dotted
 ```
 
 Legend for state diagrams:
@@ -190,6 +222,29 @@ stateDiagram-v2
   class Done done
   class Stopped stopped
 ```
+
+### 8.1 Diagrams with people
+
+A [use case diagram](https://mermaid.ai/open-source/syntax/usecase.html) (`usecase-beta`) is the only kind we use that has a stick figure, so every diagram with a person in it is one. It comes in two forms:
+
+- **What people do**: ovals `("…")`, each a goal in the person's words, verb first ("Fix an order", not "Call the RPC"). Use it in the map's actors section, and in the introduction of a `1.requirements.md` that serves two or more kinds of people. On the map, each oval is a story map activity, or the job of someone who runs the product; in a capability, it is a user story.
+- **How it works**: rectangles `["…"]`, each a step or a part of the system, for the product flow, the context and the components.
+
+In both, people stand outside every `systemBoundary`. The kind is still in beta in Mermaid, so the text or table beside the diagram also says what it shows.
+
+The syntax differs from a flowchart's:
+
+| To draw | Flowchart | Use case diagram |
+|---|---|---|
+| A person | Not used | `actor chef("Chef"):::human`. The class sets no text colour: the name is drawn on the page, so dark text would vanish in dark mode |
+| A group | `subgraph`, may be nested | `systemBoundary`, one level only, with a title short enough for one line |
+| A code name under a label | `<br/>` and `<small>` | A Markdown label, with the code name in italics on a second line, as in the legend. HTML tags print as they are, and long lines wrap by themselves |
+| A labelled arrow | <code>a --&gt;&#124;label&#124; b</code> | `a -- "label" --> b` |
+| A dotted arrow | `a -.-> b` | Give the arrow a name, `a live@--> b`, then `class live dotted` |
+| A database | Cylinder `[(…)]` | Rectangle |
+| A link | `click` | Cannot: `click` stops the diagram rendering. Link the capability in the text or table beside it |
+
+If two arrow labels touch, shorten one or move its words into the box it points to.
 
 ## 9. Plain language
 
@@ -226,7 +281,7 @@ Write every doc in plain language as ISO 24495-1:2023 defines it: the wording, s
 - Living documentation: C. Martraire, *Living Documentation*, Addison-Wesley, 2019. Docs-as-code: [Write the Docs](https://www.writethedocs.org/guide/docs-as-code/).
 - User story map: J. Patton, *User Story Mapping*, O'Reilly, 2014.
 - Vision statement: G. Moore, *Crossing the Chasm*, 3rd ed., HarperBusiness, 2014.
-- Diagrams as text: [Mermaid](https://mermaid.js.org/).
+- Diagrams as text: [Mermaid](https://mermaid.js.org/), incl. [use case diagrams](https://mermaid.ai/open-source/syntax/usecase.html).
 - Bounded context: E. Evans, *Domain-Driven Design*, Addison-Wesley, 2003; [Fowler, BoundedContext](https://martinfowler.com/bliki/BoundedContext.html).
 - INVEST: [B. Wake, 2003](https://xp123.com/articles/invest-in-good-stories-and-smart-tasks/).
 

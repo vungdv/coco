@@ -25,45 +25,46 @@ Stakeholders: the operator (runs the product, sets up restaurants, staff and key
 
 ## 3. Context and scope
 
-Who and what the product talks to (C4 level 1, system context). People are yellow, the product is dark blue, and grey dashed boxes are systems outside this repo.
+Who and what the product talks to (C4 level 1, system context). People are stick figures, the product is dark blue, and grey dashed boxes are systems outside this repo.
 
 ```mermaid
-flowchart LR
-  customer(["Customer"])
-  staff(["Chef and staff"])
-  owner(["Shop owner"])
-  operator(["Operator"])
+usecase-beta
+direction LR
+actor customer("Customer"):::human
+actor staff("Chef and staff"):::human
+actor owner("Shop owner"):::human
+actor operator("Operator"):::human
 
-  subgraph hereBox ["Built in this repo"]
-    product["Bếp Phương Bắc<br/>order book<br/><small>apps/, supabase/</small>"]
-  end
+systemBoundary hereBox["Built in this repo"]:::hereGroup
+  product["`Bếp Phương Bắc order book
+*apps/, supabase/*`"]:::key
+end
 
-  subgraph outsideBox ["Outside this repo"]
-    zalo["Zalo<br/><small>group chat</small>"]
-    speech["Speech service<br/><small>Google, Apple<br/>via the browser</small>"]
-    supa["Supabase platform<br/><small>Postgres, Auth, Realtime,<br/>Edge runtime</small>"]
-    pages["GitHub Pages<br/>and Actions"]
-  end
+systemBoundary outsideBox["Outside this repo"]:::outsideGroup
+  zalo["`Zalo
+*group chat*`"]:::outside
+  speech["`Speech service
+*Google, Apple via the browser*`"]:::outside
+  supa["`Hosting: Supabase
+*Postgres, Auth, Realtime, Edge runtime*`"]:::outside
+  pages["`Hosting: GitHub
+*Pages, Actions*`"]:::outside
+end
 
-  customer -->|writes pre-orders| zalo
-  product -->|reads the group| zalo
-  staff -->|uses on a phone| product
-  owner -->|runs the Assistant| product
-  operator -->|creates restaurants,<br/>staff and keys| product
-  product -->|audio of the chef| speech
-  product -->|hosted on| supa
-  product -->|web app served by| pages
+customer -- "writes pre-orders" --> zalo
+product -- "reads the group" --> zalo
+staff -- "uses on a phone" --> product
+owner -- "runs the Assistant" --> product
+operator -- "creates restaurants, staff and keys" --> product
+product -- "audio of the chef" --> speech
+product --> supa
+product --> pages
 
-  classDef person fill:#fff4d6,stroke:#c98a00,color:#3d2a00
-  classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
-  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-  classDef hereGroup fill:none,stroke:#2f6fcf
-  classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
-  class customer,staff,owner,operator person
-  class product key
-  class zalo,speech,supa,pages outside
-  class hereBox hereGroup
-  class outsideBox outsideGroup
+classDef human fill:#fff4d6,stroke:#c98a00
+classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
+classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+classDef hereGroup fill:none,stroke:#2f6fcf
+classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
 ```
 
 ## 4. Solution strategy
@@ -76,55 +77,58 @@ flowchart LR
 
 ## 5. Building block view
 
-The deployables and how they talk (C4 level 2, containers). People are yellow, blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event.
+The deployables and how they talk (C4 level 2, containers). People are stick figures, blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event. `apps/web` is served by GitHub Pages, `supabase/` runs on hosted Supabase, and the Assistant runs on the shop's computer.
 
 ```mermaid
-flowchart LR
-  staff(["Chef and staff"])
+usecase-beta
+direction LR
+actor staff("Chef and staff"):::human
 
-  subgraph webBox ["apps/web (GitHub Pages)"]
-    web["Staff web app<br/><small>Vue 3</small>"]
-  end
+systemBoundary webBox["apps/web"]:::hereGroup
+  web["`Staff web app
+*Vue 3*`"]:::here
+end
 
-  subgraph supaBox ["supabase/ (hosted Supabase)"]
-    orderapi["Order API<br/><small>functions/orders</small>"]
-    voiceapi["Voice Command API<br/><small>functions/voice-commands</small>"]
-    db[("Postgres: ledger, queue,<br/>staff RPCs, RLS<br/><small>migrations/</small>")]
-  end
+systemBoundary supaBox["supabase/"]:::hereGroup
+  orderapi["`Order API
+*functions/orders*`"]:::here
+  voiceapi["`Voice Command API
+*functions/voice-commands*`"]:::here
+  db["`Postgres: ledger, queue, staff RPCs, RLS
+*migrations/*`"]:::key
+end
 
-  subgraph asstBox ["apps/zalo-order-assistant (shop's computer)"]
-    asst["Zalo Order Assistant<br/><small>Python: Coordinator,<br/>voice worker</small>"]
-  end
+systemBoundary asstBox["apps/zalo-order-assistant"]:::hereGroup
+  asst["`Zalo Order Assistant
+*Python: Coordinator, voice worker*`"]:::here
+end
 
-  subgraph outsideBox ["Outside this repo"]
-    platform["PostgREST, Realtime,<br/>Auth"]
-    zaloweb["Zalo Web in Chrome"]
-    ollama["Ollama<br/><small>Qwen 2.5 7B</small>"]
-  end
+systemBoundary outsideBox["Outside this repo"]:::outsideGroup
+  platform["PostgREST, Realtime, Auth"]:::outside
+  zaloweb["Zalo Web in Chrome"]:::outside
+  ollama["`Ollama
+*Qwen 2.5 7B*`"]:::outside
+end
 
-  staff --> web
-  web -->|reads, RPCs, commands<br/>staff JWT| platform
-  platform --> db
-  db -.->|Realtime| web
-  asst -->|reads| zaloweb
-  asst --> ollama
-  asst -->|POST /orders, x-api-key| orderapi
-  asst -->|claim, PATCH, x-api-key| voiceapi
-  orderapi --> db
-  voiceapi --> db
+staff --> web
+web -- "reads, RPCs, commands, staff JWT" --> platform
+platform --> db
+db live@-- "Realtime" --> web
+asst --> zaloweb
+asst --> ollama
+asst -- "POST /orders, x-api-key" --> orderapi
+asst -- "claim, PATCH, x-api-key" --> voiceapi
+orderapi --> db
+voiceapi --> db
 
-  classDef person fill:#fff4d6,stroke:#c98a00,color:#3d2a00
-  classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
-  classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
-  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-  classDef hereGroup fill:none,stroke:#2f6fcf
-  classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
-  class staff person
-  class web,orderapi,voiceapi,asst here
-  class db key
-  class platform,zaloweb,ollama outside
-  class webBox,supaBox,asstBox hereGroup
-  class outsideBox outsideGroup
+classDef human fill:#fff4d6,stroke:#c98a00
+classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
+classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
+classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+classDef hereGroup fill:none,stroke:#2f6fcf
+classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
+classDef dotted stroke-dasharray:3 3
+class live dotted
 ```
 
 | Container | Folder | Capabilities | Contracts it publishes |

@@ -18,6 +18,41 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 
 ## 3. Actors and channels
 
+Who uses the order book, and what for. People are stick figures, blue ovals are what they use it for, and grey dashed boxes run outside this repo. The story map (§5) says which capability serves each of the first four; the last two are how the shop and the product are run.
+
+```mermaid
+usecase-beta
+direction LR
+actor customer("Customer"):::human
+actor staff("Chef and staff"):::human
+actor owner("Shop owner"):::human
+actor operator("Operator"):::human
+systemBoundary hereBox["Order book"]:::hereGroup
+  chat("Order by chat"):::here
+  counter("Order at the counter"):::here
+  fix("Fix an order on the list"):::here
+  serve("Serve the day"):::here
+  run("Run the Assistant"):::here
+  setup("Set up a restaurant"):::here
+end
+zalo[Zalo]:::outside
+speech["The phone's speech recognition"]:::outside
+customer --> chat
+customer --> counter
+staff --> counter
+staff --> fix
+staff --> serve
+owner --> run
+operator --> setup
+chat --> zalo
+counter --> speech
+
+classDef human fill:#fff4d6,stroke:#c98a00
+classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
+classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+classDef hereGroup fill:none,stroke:#2f6fcf
+```
+
 | Actor | Role |
 |---|---|
 | Customer | Orders by writing in the shop's Zalo group ("mai cho chị 2 phần"), or in person at the counter. |
@@ -30,63 +65,57 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 
 ## 4. Product flow
 
-How an order gets from a customer to the day's list. People are yellow, the parts built in this repo are blue (the order book, dark blue, is what every path writes to), and grey dashed boxes run outside this repo.
+How an order gets from a customer to the day's list. People are stick figures, the parts built in this repo are blue (the order book, dark blue, is what every path writes to), and grey dashed boxes run outside this repo. The name in italics is the capability, which the story map (§5) links.
 
 ```mermaid
-flowchart LR
-  customer(["Customer"])
-  chef(["Chef and staff"])
+usecase-beta
+direction LR
+actor customer("Customer"):::human
+actor chef("Chef and staff"):::human
 
-  subgraph outsideBox ["Outside this repo"]
-    zalo["Zalo group chat"]
-    speech["The phone's<br/>speech recognition"]
-  end
+systemBoundary outsideBox["Outside this repo"]:::outsideGroup
+  zalo["Zalo group chat"]:::outside
+  speech["The phone's speech recognition"]:::outside
+end
 
-  subgraph hereBox ["Built in this repo"]
-    intake["Reads the chat,<br/>records each order<br/><small>zalo-intake</small>"]
-    voice["Carries out a<br/>spoken command<br/><small>voice-commands</small>"]
-    walkin["Walk-in order form<br/><small>walk-in</small>"]
-    rows["Change, cancel, delete<br/>or note one row<br/><small>row-commands</small>"]
-    ledger["The order book:<br/>every order and change<br/><small>order-ledger</small>"]
-    board["The day's list,<br/>ticked as food goes out<br/><small>order-board</small>"]
-  end
+systemBoundary hereBox["Built in this repo"]:::hereGroup
+  intake["`Reads the chat, records each order
+*zalo-intake*`"]:::here
+  voice["`Carries out a spoken command
+*voice-commands*`"]:::here
+  walkin["`Walk-in order form
+*walk-in*`"]:::here
+  rows["`Change, cancel, delete or note one row
+*row-commands*`"]:::here
+  ledger["`The order book: every order and change
+*order-ledger*`"]:::key
+  board["`The day's list, ticked as food goes out
+*order-board*`"]:::here
+end
 
-  customer -->|pre-order or change| zalo
-  zalo --> intake
-  customer -->|at the counter| chef
-  chef -->|holds the talk bar| speech
-  speech --> voice
-  speech -->|swipes right| walkin
-  chef -->|slides a row| rows
-  chef -->|ticks delivered| board
-  intake --> ledger
-  voice --> ledger
-  walkin --> ledger
-  rows --> ledger
-  board --> ledger
-  ledger -.->|shows every change| board
+customer -- "pre-order or change" --> zalo
+zalo --> intake
+customer -- "at the counter" --> chef
+chef -- "holds the talk bar" --> speech
+speech --> voice
+speech -- "swipes right" --> walkin
+chef -- "slides a row" --> rows
+chef -- "ticks delivered" --> board
+intake --> ledger
+voice --> ledger
+walkin --> ledger
+rows --> ledger
+board --> ledger
+ledger live@-- "shows every change" --> board
 
-  click intake "zalo-intake/1.requirements.md"
-  click voice "voice-commands/1.requirements.md"
-  click walkin "walk-in/1.requirements.md"
-  click rows "row-commands/1.requirements.md"
-  click ledger "order-ledger/1.requirements.md"
-  click board "order-board/1.requirements.md"
-
-  classDef person fill:#fff4d6,stroke:#c98a00,color:#3d2a00
-  classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
-  classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
-  classDef neighbour fill:#ffffff,stroke:#2f6fcf,color:#0b2a5c
-  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-  classDef event fill:#f3e8ff,stroke:#7e57c2,color:#2e1a5c
-  classDef hereGroup fill:none,stroke:#2f6fcf
-  classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
-  class customer,chef person
-  class intake,voice,walkin,rows,board here
-  class ledger key
-  class zalo,speech outside
-  class hereBox hereGroup
-  class outsideBox outsideGroup
+classDef human fill:#fff4d6,stroke:#c98a00
+classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
+classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
+classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
+classDef hereGroup fill:none,stroke:#2f6fcf
+classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
+classDef dotted stroke-dasharray:3 3
+class live dotted
 ```
 
 What staff see of one customer's order for one day. Blue is an order that is still to be cooked, green is delivered, and red is an order that will not be cooked.

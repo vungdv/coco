@@ -23,11 +23,12 @@ from zalo_order_assistant.order_extractor.llm import (
     LlmInvalid,
     LlmTimeout,
     LlmUnavailable,
-    OllamaLlm,
+    ModelLlm,
     parse_answer,
     system_prompt,
 )
 from zalo_order_assistant.order_extractor.validate import Rejected, Valid, parse_qty, parse_stated_qty, validate
+from zalo_order_assistant.shared.model_adapter import OllamaChatModel
 
 MON = date(2026, 11, 23)  # Monday
 D = date.fromisoformat
@@ -199,8 +200,8 @@ class Session:
         return self.out
 
 
-def ollama(out) -> OllamaLlm:
-    return OllamaLlm("qwen", "http://o", 5, session=Session(out))  # type: ignore[arg-type]
+def ollama(out) -> ModelLlm:
+    return ModelLlm(OllamaChatModel("qwen", "http://o", 5, session=Session(out)))  # type: ignore[arg-type]
 
 
 def content(s: str) -> Resp:
@@ -210,8 +211,11 @@ def content(s: str) -> Resp:
 def test_ollama_answer():
     llm = ollama(content('{"tool": "record_order", "qty": 2}'))
     assert llm.classify("x", MON) == Answer(True, {"qty": 2})
-    assert llm.http.sent["think"] is False
-    assert llm.http.sent["options"] == {"temperature": 0} and "2026-11-23" in llm.http.sent["messages"][0]["content"]
+    assert llm.model.http.sent["think"] is False
+    assert (
+        llm.model.http.sent["options"] == {"temperature": 0}
+        and "2026-11-23" in llm.model.http.sent["messages"][0]["content"]
+    )
 
 
 @pytest.mark.parametrize(
@@ -520,3 +524,67 @@ def test_set_without_a_set_word_is_a_plain_add_Z11(text):
 def test_set_with_a_set_word_stays_set_Z11(text):
     e = run(Answer(True, {"op": "set", "qty": 2}), text=text)
     assert isinstance(e, OrderExtracted) and e.order.op is Op.SET
+
+
+class FakeChatModel:
+    def __init__(self, out):
+        self.out, self.calls = out, []
+
+    def chat_json(self, system, user):
+        self.calls.append((system, user))
+        if isinstance(self.out, Exception):
+            raise self.out
+        return self.out
+
+
+def test_given_a_chat_model_when_classify_then_prompt_and_text_go_to_it_without_sender():  # 9.5, 9.6
+    model = FakeChatModel({"tool": "record_order", "qty": 2})
+    ex = OrderExtractor(Recorder(), ModelLlm(model), executor=Inline())
+    result = ex.extract_now(message(sender="Chị Lan-SENDER", text="mai 2 phần"))
+    assert isinstance(result, OrderExtracted)
+    ((system, user),) = model.calls
+    assert "mai 2 phần" in user and "SENDER" not in system + user
+
+
+@pytest.mark.parametrize(
+    "exc,kind",
+    [
+        (LlmUnavailable("x"), FailureKind.SYSTEMIC),
+        (LlmTimeout("x"), FailureKind.PER_MESSAGE),
+        (LlmInvalid("x"), FailureKind.PERMANENT),
+    ],
+)
+def test_given_adapter_failures_then_the_extractor_maps_them_to_failure_kinds(exc, kind):  # 9.7-9.9
+    ex = OrderExtractor(Recorder(), ModelLlm(FakeChatModel(exc)), executor=Inline())
+    assert ex.extract_now(message()).kind is kind
+
+
+def test_given_the_facade_names_then_they_are_the_adapter_kinds():
+    from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
+
+    assert (LlmUnavailable, LlmTimeout, LlmInvalid) == (ModelUnavailable, ModelTimeout, ModelInvalid)
+
+
+def test_given_the_facade_chat_json_then_it_asks_the_local_client():  # voice parser keeps working (ADR-0018)
+    from zalo_order_assistant.order_extractor.llm import chat_json
+
+    s = Session(content('{"tool": "x"}'))
+    assert chat_json(s, "http://o", "qwen", 5, "sys", "usr") == {"tool": "x"}  # type: ignore[arg-type]
+    assert s.sent["model"] == "qwen"
+
+
+def test_config_provider_defaults_and_validation():  # 9.2-9.4
+    assert ExtractorConfig.from_env({}).provider == "ollama"
+    hosted = ExtractorConfig.from_env(
+        {
+            "LLM_PROVIDER": " Cloudflare ",
+            "CLOUDFLARE_ACCOUNT_ID": "a",
+            "CLOUDFLARE_API_TOKEN": "t",
+            "CLOUDFLARE_MODEL": "@cf/x",
+        }
+    )
+    assert (hosted.provider, hosted.model) == ("cloudflare", "@cf/x")
+    with pytest.raises(ValueError, match="LLM_PROVIDER"):
+        ExtractorConfig.from_env({"LLM_PROVIDER": "gpt"})
+    with pytest.raises(ValueError, match="CLOUDFLARE_API_TOKEN"):
+        ExtractorConfig.from_env({"LLM_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "a"})

@@ -28,3 +28,9 @@ Deno.test('Given a note was stored, Then 201 with the unchanged total and the li
   const r = respond({ status: 'created', order, line: { op: 'note', quantity: 0 } })
   assertEquals([r.status, (await r.json()).quantity], [201, 5])
 })
+Deno.test('Given a reduce for a day with no order went to a later open order, Then 201 and the answer names that order\'s day (9.1)', async () => {
+  const later = { id: 'o2', delivery_date: '2030-07-03', quantity: 3 }
+  const r = respond({ status: 'created', order: later, line: { op: 'reduce', quantity: -2 } })
+  const body = await r.json()
+  assertEquals([r.status, body.delivery_date, body.quantity], [201, '2030-07-03', 3])
+})

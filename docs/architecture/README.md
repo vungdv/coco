@@ -9,7 +9,7 @@ The product turns pre-orders from a Zalo group, and the chef's spoken and typed 
 Top quality goals, in order:
 
 1. **Reliability**: no order lost or doubled, whatever is down ([Q-REL-1](quality/reliability.md), [Q-REL-2](quality/reliability.md)).
-2. **Privacy and security**: chat text stays at the shop; only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
+2. **Privacy and security**: chat text stays at the shop unless the owner chooses a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md)); only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
 3. **Interaction**: usable one-handed, on a phone, on a weak connection ([Q-INT-1](quality/interaction.md) to [Q-INT-7](quality/interaction.md), [Q-PERF-1](quality/performance.md)).
 
 Stakeholders: the operator (runs the product, sets up restaurants, staff and keys), the shop owner (runs the Assistant, owns the restaurant's data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.
@@ -156,7 +156,7 @@ Key scenarios, each drawn in its capability's design:
 |---|---|---|
 | GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
 | Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
-| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct`, Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
+| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct` (not needed for Zalo messages if the owner chooses Cloudflare Workers AI, [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md); still needed for voice), Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
 

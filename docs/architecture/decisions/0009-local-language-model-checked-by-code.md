@@ -1,6 +1,6 @@
 # ADR-0009: A local language model understands messages; code checks every answer
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0017](0017-order-extractor-model-is-configurable.md) (the Zalo extractor may also use a hosted model)
 - Date: 2026-11-23 (from Assistant spec v1 NFR-1, T4a); extended 2026-11-26 (v2 Z11) and 2026-11-28 (v3 V4, V5)
 
 ## Context and problem statement

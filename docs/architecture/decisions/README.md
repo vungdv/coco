@@ -20,4 +20,5 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0014](0014-structured-staff-commands-skip-the-assistant.md) | Structured staff commands go straight to the ledger | Accepted |
 | [0015](0015-delete-is-separate-from-cancel.md) | Delete is a soft delete, separate from cancel | Accepted |
 | [0016](0016-multi-tenant-in-one-database.md) | Several restaurants share one database, separated by `restaurant_id` and Row Level Security | Accepted |
-| [0017](0017-order-extractor-model-is-configurable.md) | The order extractor's model is a setting: local Ollama or Cloudflare Workers AI | Accepted |
+| [0017](0017-order-extractor-model-is-configurable.md) | The order extractor's model is a setting: local Ollama or Cloudflare Workers AI | Accepted; its voice clause is superseded by 0018 |
+| [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted |

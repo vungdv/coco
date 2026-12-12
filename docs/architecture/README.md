@@ -9,7 +9,7 @@ The product turns pre-orders from a Zalo group, and the chef's spoken and typed 
 Top quality goals, in order:
 
 1. **Reliability**: no order lost or doubled, whatever is down ([Q-REL-1](quality/reliability.md), [Q-REL-2](quality/reliability.md)).
-2. **Privacy and security**: chat text stays at the shop unless the owner chooses a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md)); only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
+2. **Privacy and security**: chat text and spoken commands stay at the shop unless the owner routes that use to a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)); only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
 3. **Interaction**: usable one-handed, on a phone, on a weak connection ([Q-INT-1](quality/interaction.md) to [Q-INT-7](quality/interaction.md), [Q-PERF-1](quality/performance.md)).
 
 Stakeholders: the operator (runs the product, sets up restaurants, staff and keys), the shop owner (runs the Assistant, owns the restaurant's data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.

@@ -1,6 +1,6 @@
 # ADR-0017: The order extractor's model is a setting: local Ollama or Cloudflare Workers AI
 
-- Status: Accepted
+- Status: Accepted; the voice clause ("the voice worker stays on Ollama") is superseded by [ADR-0018](0018-one-model-adapter-for-every-use-of-the-model.md)
 - Date: 2026-12-12
 
 ## Context and problem statement

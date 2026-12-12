@@ -204,6 +204,13 @@ def test_cancel_sends_no_quantity():
     assert p["op"] == "cancel" and "quantity" not in p and p["customer_name"] == "Mai"
 
 
+def test_note_sends_its_words_and_no_quantity_4_10():
+    from dataclasses import replace
+
+    p = build_payload(replace(ORDER, op=Op.NOTE, qty=None))
+    assert p["op"] == "note" and "quantity" not in p and p["message"] == ORDER.message and p["customer_name"] == "Mai"
+
+
 def problem(error: str) -> bytes:
     return json.dumps({"type": "about:blank", "title": "Conflict", "status": 409, "error": error}).encode()
 

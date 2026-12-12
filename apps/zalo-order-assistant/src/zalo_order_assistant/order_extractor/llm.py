@@ -41,7 +41,8 @@ class Llm(Protocol):
 
 # "cancel" is not here: a cancellation is now an order line (spec v2 Z2)
 IGNORE_REASONS = ("chat", "question", "receipt", "thanks", "past", "several", "other")
-OPS = (Op.ADD.value, Op.REDUCE.value, Op.SET.value, Op.CANCEL.value)  # never "delete": Zalo cannot send it (VC-14)
+# never "delete": Zalo cannot send it (VC-14)
+OPS = tuple(o.value for o in (Op.ADD, Op.REDUCE, Op.SET, Op.CANCEL, Op.NOTE))
 
 
 def system_prompt(created: date, day: date | None = None) -> str:
@@ -93,9 +94,11 @@ portions) is "reduce".
 "vẫn 2 phần nhé", "nhớ 2 phần mai nhé"). qty is that total.
 - "À 6s nhé", "À nhầm bạn ơi 4s" correct an earlier order: "set", qty is the number written.
 - "cancel": the whole order is off, no qty ("hủy đơn", "hủy nhé", "mai không lấy nữa").
+- "note": a customer asking something about their meal that changes no portions ("nhớ để ít cơm nhé", "cho ít \
+cay", "không hành"). No qty. Use it only for a message about the order; anything else is chat.
 - For "reduce" and "set", give qty only if the message states a number.
 Reply with ONLY one JSON object, either
-{{"tool": "record_order", "op": "add" | "reduce" | "set" | "cancel", "qty": <int>, \
+{{"tool": "record_order", "op": "add" | "reduce" | "set" | "cancel" | "note", "qty": <int>, \
 "date": "YYYY-MM-DD" (only if a day is named), "multipleOrders": <bool>}}
 or
 {{"tool": "ignore_message", "reason": one of {", ".join(f'"{r}"' for r in IGNORE_REASONS)}}}"""

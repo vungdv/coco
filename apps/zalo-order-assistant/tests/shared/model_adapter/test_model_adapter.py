@@ -3,9 +3,13 @@ create_chat_model picks the client by provider (spec zalo-intake 9.1-9.9, ADR-00
 
 from __future__ import annotations
 
+import io
+import logging
+
 import pytest
 import requests
 
+from zalo_order_assistant.main import setup_logging
 from zalo_order_assistant.shared.model_adapter import (
     CloudflareChatModel,
     ModelInvalid,
@@ -29,10 +33,10 @@ class Resp:
 
 class Session:
     def __init__(self, out):
-        self.out, self.url, self.sent, self.headers = out, None, None, None
+        self.out, self.url, self.sent, self.headers, self.timeout = out, None, None, None, None
 
     def post(self, url, json, timeout, headers=None):
-        self.url, self.sent, self.headers = url, json, headers
+        self.url, self.sent, self.headers, self.timeout = url, json, headers, timeout
         if isinstance(self.out, Exception):
             raise self.out
         return self.out
@@ -64,6 +68,7 @@ def test_given_local_model_when_chat_json_then_json_answer_and_request_shape():
     m = local(ollama_content('{"a": 1}'))
     assert m.chat_json("sys", "usr") == {"a": 1}
     assert m.http.url == "http://o/api/chat"
+    assert m.http.timeout == 5
     sent = m.http.sent
     assert (sent["model"], sent["stream"], sent["think"], sent["format"]) == ("qwen", False, False, "json")
     assert sent["options"] == {"temperature": 0}
@@ -75,6 +80,7 @@ def test_given_hosted_model_when_chat_json_then_json_answer_and_request_shape():
     assert m.chat_json("sys", "usr") == {"a": 1}
     assert m.http.url == "https://api.cloudflare.com/client/v4/accounts/acct/ai/v1/chat/completions"
     assert m.http.headers == {"Authorization": f"Bearer {TOKEN}"}
+    assert m.http.timeout == 5
     sent = m.http.sent
     assert (sent["model"], sent["temperature"], sent["response_format"]) == ("@cf/m", 0, {"type": "json_object"})
     assert sent["messages"] == [{"role": "system", "content": "sys"}, {"role": "user", "content": "usr"}]
@@ -123,11 +129,39 @@ def test_given_hosted_failure_then_it_maps_to_one_of_the_three_kinds(out, exc):
         hosted(out).chat_json("s", "u")
 
 
-def test_given_a_hosted_failure_then_the_error_text_never_holds_the_token():  # 9.10
-    for out in (Resp(401, {}), Resp(500, {}), requests.ConnectionError(f"bad {TOKEN}"[:0]), Resp(400, {})):
-        with pytest.raises((ModelUnavailable, ModelTimeout, ModelInvalid)) as e:
-            hosted(out).chat_json("s", "u")
-        assert TOKEN not in str(e.value)
+LEAKY = [
+    Resp(401, {}),
+    Resp(500, {}),
+    Resp(400, {}),
+    requests.ConnectionError(f"bad {TOKEN}"),
+    requests.ReadTimeout(f"slow {TOKEN}"),
+    requests.exceptions.ChunkedEncodingError(f"cut {TOKEN}"),
+]
+
+
+@pytest.mark.parametrize("out", LEAKY)
+def test_given_a_hosted_failure_whose_cause_holds_the_token_then_the_raised_error_does_not(out):  # 9.10
+    with pytest.raises((ModelUnavailable, ModelTimeout, ModelInvalid)) as e:
+        hosted(out).chat_json("s", "u")
+    assert TOKEN not in str(e.value) and TOKEN not in repr(e.value)
+
+
+def test_given_a_hosted_client_then_its_repr_does_not_show_the_token():
+    assert TOKEN not in repr(hosted(cf_content("{}")))
+
+
+def test_given_a_failing_hosted_call_logged_with_traceback_then_the_token_is_absent_from_the_log_line():  # 9.10
+    out = io.StringIO()
+    handler = setup_logging([TOKEN], stream=out)
+    try:
+        try:
+            hosted(requests.ConnectionError(f"bad {TOKEN}")).chat_json("s", "u")
+        except ModelUnavailable:
+            logging.getLogger("x").exception("hosted call failed")
+    finally:
+        logging.getLogger().removeHandler(handler)
+    text = out.getvalue()
+    assert "hosted call failed" in text and TOKEN not in text
 
 
 # --- routing (9.1-9.4) --------------------------------------------------------------------------------------------

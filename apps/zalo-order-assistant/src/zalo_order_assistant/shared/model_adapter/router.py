@@ -12,7 +12,8 @@ def create_chat_model(settings: ModelSettings) -> ChatModel:
     check_provider(settings.provider, settings.cloudflare_account_id, settings.cloudflare_api_token)
     if settings.provider == OLLAMA:
         return OllamaChatModel(settings.model, settings.ollama_url, settings.timeout)
-    assert settings.provider == CLOUDFLARE
-    return CloudflareChatModel(
-        settings.model, settings.cloudflare_account_id, settings.cloudflare_api_token, settings.timeout
-    )
+    if settings.provider == CLOUDFLARE:
+        return CloudflareChatModel(
+            settings.model, settings.cloudflare_account_id, settings.cloudflare_api_token, settings.timeout
+        )
+    raise ValueError(f"LLM_PROVIDER: unknown provider {settings.provider!r}")

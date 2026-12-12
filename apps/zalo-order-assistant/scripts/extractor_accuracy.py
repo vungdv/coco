@@ -147,7 +147,7 @@ def main() -> None:
     args = ap.parse_args()
     cfg = ExtractorConfig.from_env()
     rows = evaluate(cfg)
-    Path(args.out).write_text(report(rows, cfg.ollama_model, args.label), encoding="utf-8")
+    Path(args.out).write_text(report(rows, cfg.model, args.label), encoding="utf-8")
     for k, v in summary(rows).items():
         print(f"{k}: {v}")
     print(f"report: {args.out}")

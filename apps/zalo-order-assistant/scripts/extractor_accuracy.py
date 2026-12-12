@@ -1,8 +1,11 @@
-"""Run the fixture set through the OrderExtractor with the real local model and write an accuracy report (T4).
+"""Run the fixture set through the OrderExtractor with the configured model and write an accuracy report (T4).
 
-    uv run python scripts/extractor_accuracy.py [--out reports/extractor-accuracy.md] [--label "after T4a"]
+    uv run python scripts/extractor_accuracy.py [--provider ollama|cloudflare] [--out FILE]
+                                                [--label "after T4a"]
 
-Needs Ollama running with OLLAMA_MODEL (default qwen2.5:7b-instruct). The fixtures are synthetic messages written
+The provider is `--provider`, else LLM_PROVIDER, else ollama. Ollama needs to be running with OLLAMA_MODEL (default
+qwen2.5:7b-instruct); cloudflare needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (and CLOUDFLARE_MODEL). The
+fixture text is sent to the chosen provider. The fixtures are synthetic messages written
 for this project, not real chat data. The report contains the fixture text, which is not customer data.
 """
 
@@ -10,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from concurrent.futures import Executor, Future
 from datetime import datetime
@@ -19,6 +23,7 @@ from dotenv import load_dotenv
 
 from zalo_order_assistant.events import ExtractFailed, Message, OrderExtracted
 from zalo_order_assistant.order_extractor import ExtractorConfig, create_extractor
+from zalo_order_assistant.shared.model_adapter.settings import PROVIDERS
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "messages.jsonl"
@@ -105,14 +110,16 @@ def summary(rows: list[dict]) -> dict:
     }
 
 
-def report(rows: list[dict], model: str, label: str) -> str:
+def report(rows: list[dict], model: str, label: str, provider: str = "ollama") -> str:
     s = summary(rows)
     secs = sorted(r["seconds"] for r in rows)
     lines = [
         f"# Extractor accuracy: {label}",
         "",
-        f"Model `{model}`, {len(rows)} synthetic fixture messages ([tests/fixtures/messages.jsonl]"
-        "(../tests/fixtures/messages.jsonl)), run on " + datetime.now().strftime("%Y-%m-%d %H:%M") + ".",
+        f"Provider `{provider}`, model `{model}`, {len(rows)} synthetic fixture messages "
+        "([tests/fixtures/messages.jsonl](../tests/fixtures/messages.jsonl)), run on "
+        + datetime.now().strftime("%Y-%m-%d %H:%M")
+        + ".",
         f"Median time per message {secs[len(secs) // 2]:.1f} s, slowest {secs[-1]:.1f} s.",
         "",
         "| Measure | Result |",
@@ -139,18 +146,29 @@ def report(rows: list[dict], model: str, label: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def default_out(provider: str) -> str:
+    """The local baseline keeps its committed name; a hosted run gets its own file so it never overwrites it."""
+    name = "extractor-accuracy.md" if provider == "ollama" else f"extractor-accuracy-{provider}.md"
+    return str(ROOT / "reports" / name)
+
+
 def main() -> None:
     load_dotenv()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT / "reports" / "extractor-accuracy.md"))
+    ap.add_argument("--out", help="report file; default reports/extractor-accuracy[-<provider>].md")
     ap.add_argument("--label", default="first run")
+    ap.add_argument("--provider", choices=PROVIDERS, help="model provider; default LLM_PROVIDER, else ollama")
     args = ap.parse_args()
-    cfg = ExtractorConfig.from_env()
+    env = dict(os.environ)
+    if args.provider:
+        env["LLM_PROVIDER"] = args.provider
+    cfg = ExtractorConfig.from_env(env)
+    out = args.out or default_out(cfg.provider)
     rows = evaluate(cfg)
-    Path(args.out).write_text(report(rows, cfg.model, args.label), encoding="utf-8")
+    Path(out).write_text(report(rows, cfg.model, args.label, cfg.provider), encoding="utf-8")
     for k, v in summary(rows).items():
         print(f"{k}: {v}")
-    print(f"report: {args.out}")
+    print(f"report: {out}")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 # ADR-0007: Spoken commands go through a queue and the Assistant
 
-- Status: Accepted
+- Status: Accepted; its "local model" may now be a hosted one, set per use ([ADR-0018](0018-one-model-adapter-for-every-use-of-the-model.md))
 - Date: 2026-11-28 (from spec v3 E2, E3, E10)
 
 ## Context and problem statement

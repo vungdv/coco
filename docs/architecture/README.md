@@ -18,7 +18,7 @@ Stakeholders: the operator (runs the product, sets up restaurants, staff and key
 
 - A very small budget: hosted Supabase and GitHub Pages, no server to run ([ADR-0002](decisions/0002-supabase-backend-and-static-web.md)).
 - Zalo has no API for a personal group: read it through Zalo Web ([ADR-0011](decisions/0011-read-zalo-through-zalo-web.md)).
-- Chat content is personal data: understood by a local model ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)).
+- Chat content is personal data: by default understood by a local model ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)); the owner may route Zalo messages or voice commands to a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)).
 - The day of an order is a date in `Asia/Ho_Chi_Minh`.
 - The web app is static, under a sub-path, holding only the public anon key.
 - [AGENTS.md](../../AGENTS.md): standard protocols (HTTP semantics, RFC 9457, OpenAPI, W3C Trace Context, OAuth/JWT), bounded contexts with published contracts, vertical slices, tests for every change.
@@ -156,7 +156,7 @@ Key scenarios, each drawn in its capability's design:
 |---|---|---|
 | GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
 | Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
-| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct` (not needed for Zalo messages if the owner chooses Cloudflare Workers AI, [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md); still needed for voice), Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
+| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct` (not needed for Zalo messages if the owner chooses Cloudflare Workers AI, [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md); needed for voice only when voice is on and routed to it, [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)), Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
 

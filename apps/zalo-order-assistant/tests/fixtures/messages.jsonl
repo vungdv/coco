@@ -103,3 +103,7 @@
 {"id": 103, "text": "À nhầm bạn ơi 4s", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": true, "op": "set", "qty": 4, "date": "2026-11-23"}}
 {"id": 104, "text": "@Quý Hương C ơi, k biết mình đã có cơm chưa ah? Em đang tính suất để phần ạ", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": false, "why": "question"}}
 {"id": 105, "text": "@Minh Phương tầm 10.30 có chưa bạn?", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": false, "why": "question"}}
+{"id": 106, "text": "Nhớ để ít cơm nhé", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": true, "op": "note", "qty": null, "date": "2026-11-23"}}
+{"id": 107, "text": "cho ít cay nhé", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": true, "op": "note", "qty": null, "date": "2026-11-23"}}
+{"id": 108, "text": "không hành nhé", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": true, "op": "note", "qty": null, "date": "2026-11-23"}}
+{"id": 109, "text": "không cay nha chị", "created": "2026-11-23T09:15:00+07:00", "expect": {"order": true, "op": "note", "qty": null, "date": "2026-11-23"}}

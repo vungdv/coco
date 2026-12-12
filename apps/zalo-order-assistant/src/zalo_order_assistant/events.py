@@ -35,6 +35,7 @@ class Op(StrEnum):
     REDUCE = "reduce"  # fewer portions by qty
     SET = "set"  # the total becomes qty
     CANCEL = "cancel"  # the whole order is off (no qty)
+    NOTE = "note"  # words about the order that change no portions ("ít cơm nhé"); no qty (spec zalo-intake 4.10)
     DELETE = "delete"  # the order was a mistake (no qty); only chef voice commands send it (spec v3)
 
 
@@ -64,7 +65,7 @@ class Order:
 
     key: str
     who: str
-    qty: int | None  # portions for add/reduce/set; None for cancel
+    qty: int | None  # portions for add/reduce/set; None for cancel and note
     date: str  # YYYY-MM-DD
     message: str = field(repr=False)
     placed_at: datetime  # when the customer sent the message (Message.sent_at), tz-aware

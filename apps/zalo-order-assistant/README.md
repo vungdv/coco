@@ -62,6 +62,7 @@ Each time something changes, the console prints a line like:
 | Fewer portions ("bớt 1 phần", "giảm 2 suất", "hủy 1 phần") | Taken off the order (never below 0). The number must be written: "bớt đi nhé" is ignored and noted. |
 | A new total ("sửa lại 3 phần", "đổi thành 2 phần", "vẫn 2 phần nhé", "chốt 2 phần", "À nhầm 4s") | The order becomes that total. |
 | A cancellation ("hủy đơn", "mai không lấy nữa") | The order goes to 0 and shows as cancelled. |
+| Words about the meal that change no portions ("nhớ để ít cơm nhé", "cho ít cay") | Saved as a note on the customer's order for that day. With no open order that day it is not saved: noted as `not_applied`. |
 | A change when the customer has no open order that day (nothing ordered, or already delivered) | Nothing changes. Noted in the audit log as `not_applied`, and a WARNING `order_not_applied` is logged. |
 | The same message read again (restart, backfill) | Nothing new: the backend recognises the message key. |
 | Chat, questions, thanks, "đã nhận 2 phần" | Ignored, and noted in the audit log. |

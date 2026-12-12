@@ -2,7 +2,7 @@
 FR-9, spec v2 §4.4).
 
 POST {SUPABASE_URL}/functions/v1/orders with `x-api-key`. Each message is one immutable line (`op` = add, reduce, set
-or cancel), idempotent on (source, external_id), and external_id is the Zalo message key: a retry with the same
+cancel or note), idempotent on (source, external_id), and external_id is the Zalo message key: a retry with the same
 content is answered 200 and never duplicates a line. `delivered` is never sent. `placed_at` is the Zalo message
 time. `customer_id` is `zalo:<Zalo user id>` when the sender's id is known. The API key and the message text are
 never logged.
@@ -65,7 +65,7 @@ def build_payload(order: Order) -> dict:
         # the message time, not the publish time: a backfilled or retried order keeps when it was placed
         "placed_at": order.placed_at.isoformat(timespec="seconds"),
     }
-    if order.op not in (Op.CANCEL, Op.DELETE):  # the backend rejects a quantity on these
+    if order.op not in (Op.CANCEL, Op.DELETE, Op.NOTE):  # the backend rejects a quantity on these
         payload["quantity"] = order.qty
     if order.customer_id:
         # the stable customer id: the backend keys the customer by it, so a renamed customer keeps one order

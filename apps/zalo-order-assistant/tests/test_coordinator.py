@@ -38,7 +38,7 @@ def msg(key: str, sender: str = "Mai", is_self: bool = False, text: str = SECRET
 
 
 def order(key: str, op: Op = Op.ADD) -> Order:
-    return Order(key, "Mai", None if op is Op.CANCEL else 2, "2026-11-24", SECRET_TEXT, SENT, op=op)
+    return Order(key, "Mai", None if op in (Op.CANCEL, Op.NOTE) else 2, "2026-11-24", SECRET_TEXT, SENT, op=op)
 
 
 class FakeSource:
@@ -220,6 +220,22 @@ def test_change_with_no_open_order_is_recorded_not_applied_and_acked_AZ5_AZ6(rig
     assert rig.coord.pipeline_state is PipelineState.OK and rig.sched.timers == []
     line = next(r.getMessage() for r in caplog.records if "order_not_applied" in r.getMessage())
     assert "op=set" in line and "date=2026-11-24" in line and SECRET_TEXT not in line
+
+
+def test_note_is_published_and_acked_4_10(rig):
+    rig.ext.script["a"] = [Op.NOTE]
+    rig.receive(msg("a"))
+    assert rig.pub.calls == ["a"] and rig.source.acked == ["a"] and rig.audit_rows == []
+
+
+def test_note_with_no_open_order_is_recorded_not_applied_4_10(rig, caplog):
+    rig.ext.script["a"] = [Op.NOTE]
+    rig.pub.script["a"] = ["not_applied"]
+    with caplog.at_level(logging.WARNING):
+        rig.receive(msg("a"))
+    assert rig.source.acked == ["a"] and rig.audit_rows == [("a", "no_open_order", "not_applied")]
+    line = next(r.getMessage() for r in caplog.records if "order_not_applied" in r.getMessage())
+    assert "op=note" in line and SECRET_TEXT not in line
 
 
 def test_idempotency_conflict_is_a_permanent_failure_AZ11(rig):

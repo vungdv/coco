@@ -19,8 +19,13 @@ Deno.test('Given a minimal add, Then the defaults of the Order API apply and the
   assertEquals(placeArgs(base, R1), {
     p_delivery_date: '2030-06-01', p_op: 'add', p_quantity: 2, p_customer_name: 'Lan', p_customer_id: null,
     p_source: 'api', p_external_id: null, p_message: '', p_placed_at: null, p_restaurant_id: R1,
+    p_nearest_open: false,
   })
 })
 Deno.test('Given placed_at with an offset, Then it is sent as UTC (order-ledger 1.7)', () => {
   assertEquals(placeArgs({ ...base, placed_at: '2030-06-01T08:05:00+07:00' }, R1).p_placed_at, '2030-06-01T01:05:00.000Z')
+})
+Deno.test('Given next_open_order true, Then the ledger is asked to redirect; absent or any other value, Then not (order-ledger 9.1, voice-commands 3.2)', () => {
+  assertEquals(placeArgs({ ...base, next_open_order: true }, R1).p_nearest_open, true)
+  for (const v of [undefined, false, 'true', 1]) assertEquals(placeArgs({ ...base, next_open_order: v }, R1).p_nearest_open, false)
 })

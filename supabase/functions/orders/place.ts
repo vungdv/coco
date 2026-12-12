@@ -14,5 +14,6 @@ export function placeArgs(body: Record<string, unknown>, restaurantId: string) {
     // omitted -> now() on create; ignored when comparing a replay
     p_placed_at: body.placed_at === undefined ? null : new Date(body.placed_at as string).toISOString(),
     p_restaurant_id: restaurantId,
+    p_nearest_open: body.next_open_order === true, // order-ledger 9.1: an opt-in; absent means the day named
   } // `delivered` is never written here (order-ledger 7.2)
 }

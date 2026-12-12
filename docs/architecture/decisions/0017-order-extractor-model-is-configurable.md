@@ -26,7 +26,7 @@
 
 Option 2. `LLM_PROVIDER` is `ollama` (the default) or `cloudflare`. Both clients sit behind the existing `Llm` port, share one prompt and one answer parser, and map their errors to the same three failure kinds. All checks in code (day words, op words, numbers, validation) run after either provider, so a hosted model's answer is trusted no more than the local one.
 
-The hosted model's name is a tuning value, not part of this decision; its accuracy, endpoint and JSON mode are confirmed by zalo-intake task 15 before an owner relies on it.
+The hosted model's name is a tuning value, not part of this decision; its endpoint and JSON mode were checked against Cloudflare's documentation on 2026-12-12; its accuracy is measured by zalo-intake task 15 before an owner relies on it.
 
 The voice worker stays on Ollama: spoken commands are the chef's words and have their own accuracy results. A shop that turns voice on still needs Ollama.
 

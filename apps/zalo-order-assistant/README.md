@@ -3,7 +3,7 @@
 Reads the shop's Zalo group chat, picks out the pre-order messages ("mai cho chị 2 phần"), and saves each one as an order in the Bếp Phương Bắc Supabase app: customer name, number of portions, delivery date and the original message. Staff then see the orders per day in the app, as they do today.
 
 - The chat is read through Zalo Web in a Chrome window, read-only. It never sends anything to Zalo.
-- Messages are understood by a **local** Qwen model (Ollama). Chat content only goes to your own Supabase project.
+- Messages are understood by a **local** Qwen model (Ollama) by default, so chat content only goes to your own Supabase project. You can choose Cloudflare Workers AI instead (`LLM_PROVIDER=cloudflare`); then the message text is also sent to Cloudflare, so tell your customers first.
 - The delivery date is worked out in code from day words ("mai", "thứ sáu", "28/11", ...) relative to the day the message was written, not from the model.
 
 Requirements and design: [Zalo intake](../../docs/specs/zalo-intake/1.requirements.md) and [voice commands](../../docs/specs/voice-commands/1.requirements.md). This app is part of the Bếp Phương Bắc monorepo ([root README](../../README.md)).
@@ -14,7 +14,7 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 
 1. **Python tools**: install [uv](https://docs.astral.sh/uv/) (`brew install uv`).
 2. **Browser automation**: install [`playwright-cli`](https://github.com/microsoft/playwright-cli) and check that `playwright-cli --help` works.
-3. **Local model**: install [Ollama](https://ollama.com), then:
+3. **Local model** (needed unless you use Cloudflare for Zalo messages and leave voice commands off): install [Ollama](https://ollama.com), then:
    ```bash
    ollama pull qwen2.5:7b-instruct
    ```
@@ -35,7 +35,7 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 ./start.sh
 ```
 
-`start.sh` checks that `.env`, Ollama and `playwright-cli` are ready, then runs `uv run zalo-order-assistant`.
+`start.sh` checks that `.env`, the model provider (Ollama, or the Cloudflare settings) and `playwright-cli` are ready, then runs `uv run zalo-order-assistant`.
 
 The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the shop's phone.** The login is kept in `data/browser-profile`, so you only do this once. The assistant then opens the group chat itself and reads the last `BACKFILL_DAYS` days (default 3). Leave the window open; you can minimise it.
 
@@ -85,6 +85,9 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `ZALO_CHAT` | empty | Title of the group chat to open. Empty = read the chat already open, which must be a group. |
 | `BACKFILL_DAYS` | `3` | Days of history read when the chat is opened. |
 | `POLL_INTERVAL_SECONDS` | `2` | How often the chat is read. |
+| `LLM_PROVIDER` | `ollama` | Model for Zalo messages: `ollama` (local) or `cloudflare` (Workers AI). Spoken commands always use Ollama. |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | empty | Required with `cloudflare`. The token is never logged. |
+| `CLOUDFLARE_MODEL` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Hosted model. Check its accuracy first (`scripts/extractor_accuracy.py --provider cloudflare`). |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. |
 | `LLM_TIMEOUT_SECONDS` | `20` | Per message. |
 | `MAX_ATTEMPTS` | `5` | Tries for a message that keeps timing out, before it is given up and noted. |
@@ -118,7 +121,7 @@ Problems show in the status line and the log. **Nothing is lost while a problem 
 | `OK` | Orders are being saved. | Nothing. |
 | `PUBLISHER_UNAUTHORIZED` | Supabase rejected the API key (401/403). Repeated in the log every 60 s. | Create a new key in the Supabase app, put it in `.env` as `SUPABASE_API_KEY`, then restart (Ctrl+C, `./start.sh`). Waiting messages are then saved, with no duplicates. |
 | `PUBLISHER_UNAVAILABLE` | Supabase cannot be reached, or is overloaded (timeouts, 429, 5xx). | Check the internet connection and the Supabase status page. It retries by itself. |
-| `EXTRACTOR_UNAVAILABLE` | Ollama is not running, or the model is not installed. | Start Ollama (`ollama serve` or the Ollama app). If the log says `model missing`, run `ollama pull qwen2.5:7b-instruct`. |
+| `EXTRACTOR_UNAVAILABLE` | Local: Ollama is not running, or the model is not installed. Cloudflare: the token or account is refused, the model name is wrong, the quota is used up, or there is no internet. | Local: start Ollama (`ollama serve` or the Ollama app); if the log says `model missing`, run `ollama pull qwen2.5:7b-instruct`. Cloudflare: check `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_MODEL` and your Cloudflare usage. Either way it retries by itself and no order is lost. |
 
 While a pipeline problem lasts, the queue waits on the oldest message, so orders keep their order.
 
@@ -151,7 +154,7 @@ To add a missed order, create it in the Supabase app by hand.
 
 ```bash
 uv run pytest                 # unit tests (no network, no model)
-uv run pytest -m llm          # fixture set against the local model
+uv run pytest -m llm          # fixture set against the local model (the hosted model: scripts/extractor_accuracy.py --provider cloudflare)
 uv run pytest -m e2e          # end to end: replayed chat, real Qwen, a local Supabase stand-in
 uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
@@ -204,7 +207,7 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | Sign | Meaning |
 |---|---|
 | The app shows "Trợ lý chưa nhận" | This tool is not running, or `VOICE_COMMANDS` is not `1` |
-| `[status] voice=EXTRACTOR_UNAVAILABLE` | Ollama is stopped or the model is missing |
+| `[status] voice=EXTRACTOR_UNAVAILABLE` | Ollama is stopped or the model is missing (spoken commands always use Ollama) |
 | `[status] voice=PUBLISHER_UNAUTHORIZED` | Wrong or revoked `SUPABASE_API_KEY` |
 | `[status] voice=PUBLISHER_UNAVAILABLE` | Supabase unreachable, or the function is not deployed |
 

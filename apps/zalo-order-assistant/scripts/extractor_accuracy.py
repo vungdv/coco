@@ -1,8 +1,11 @@
 """Run the fixture set through the OrderExtractor with the real local model and write an accuracy report (T4).
 
     uv run python scripts/extractor_accuracy.py [--out reports/extractor-accuracy.md] [--label "after T4a"]
+        [--provider ollama|cloudflare]
 
-Needs Ollama running with OLLAMA_MODEL (default qwen2.5:7b-instruct). The fixtures are synthetic messages written
+Needs Ollama running with OLLAMA_MODEL (default qwen2.5:7b-instruct), or with --provider cloudflare (or
+LLM_PROVIDER=cloudflare) the CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN settings; the fixture text is then sent to
+Cloudflare. The fixtures are synthetic messages written
 for this project, not real chat data. The report contains the fixture text, which is not customer data.
 """
 
@@ -10,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from concurrent.futures import Executor, Future
 from datetime import datetime
@@ -144,10 +148,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=str(ROOT / "reports" / "extractor-accuracy.md"))
     ap.add_argument("--label", default="first run")
+    ap.add_argument("--provider", choices=["ollama", "cloudflare"], help="default: LLM_PROVIDER, else ollama")
     args = ap.parse_args()
-    cfg = ExtractorConfig.from_env()
+    cfg = ExtractorConfig.from_env({**os.environ, **({"LLM_PROVIDER": args.provider} if args.provider else {})})
     rows = evaluate(cfg)
-    Path(args.out).write_text(report(rows, cfg.ollama_model, args.label), encoding="utf-8")
+    Path(args.out).write_text(report(rows, f"{cfg.provider}:{cfg.model}", args.label), encoding="utf-8")
     for k, v in summary(rows).items():
         print(f"{k}: {v}")
     print(f"report: {args.out}")

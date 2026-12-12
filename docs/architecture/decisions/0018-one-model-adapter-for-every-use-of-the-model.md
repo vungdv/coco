@@ -30,14 +30,14 @@ Option 2.
 - Each use builds its own client from its own settings: Zalo from `LLM_PROVIDER`, voice from `VOICE_LLM_PROVIDER`. Both default to `ollama`. Models and timeouts are per use; the Cloudflare account and token are shared.
 - Each use keeps its prompt, `parse_answer` and checks. The `Llm` port of the extractor stays; its implementation now wraps a `ChatModel`.
 - `order_extractor.llm` keeps re-exporting `chat_json` and the exceptions as a facade, so no caller breaks while the voice worker moves over.
-- No automatic fallback from one provider to the other, as in ADR-0017.
+- No automatic fallback from one provider to the other, because a silent switch would send text to a third party without the owner choosing it.
 
 ADR-0017's decision that the voice worker stays on Ollama is superseded. The rest of ADR-0017 stands: the default, the opt-in, the Cloudflare contract and the failure mapping, now implemented in the adapter.
 
 ### Consequences
 
 - Good: routing is a setting per use; adding a use or a provider touches the adapter once.
-- Good: TD-2 is resolved for the model client.
+- Good: TD-2 will be resolved for the model client when zalo-intake task 12 and voice-commands task 10 land.
 - Bad: with `VOICE_LLM_PROVIDER=cloudflare` the chef's transcript, which can name a customer, goes to Cloudflare. The model still never sees the day's customer list (voice-commands V4). The owner opts in, and the notice to customers of [R-9](../risks.md) covers it.
 - Bad: a hosted voice model adds an internet round trip to the 15 s voice timeout; it must be measured before use (voice-commands task 10).
 - Bad: a mixed setup (Zalo hosted, voice local, or the reverse) needs both Ollama and a Cloudflare token to be right; start-up checks each use only for its own provider.

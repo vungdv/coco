@@ -107,7 +107,7 @@ systemBoundary outsideBox["Outside this repo"]:::outsideGroup
   platform["PostgREST, Realtime, Auth"]:::outside
   zaloweb["Zalo Web in Chrome"]:::outside
   llm["`Language model
-*local or hosted, chosen per use ([LLM routing](llm-routing.md))*`"]:::outside
+*local or hosted, chosen per use*`"]:::outside
 end
 
 staff --> web

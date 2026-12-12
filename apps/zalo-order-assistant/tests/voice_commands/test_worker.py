@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 
 import pytest
+import requests
 
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
 from zalo_order_assistant.order_extractor.llm import LlmInvalid, LlmTimeout, LlmUnavailable
@@ -233,3 +234,34 @@ def test_client_errors(status, kind):
         c.claim("tp") if status != 422 else c.finish("c1", "done", {}, "tp")
     assert e.value.kind is kind
 
+
+
+class RecordingSession:
+    def __init__(self):
+        self.urls: list[str] = []
+
+    def post(self, url, **_kwargs):
+        self.urls.append(url)
+        raise requests.ConnectionError()
+
+
+def test_given_provider_cloudflare_when_voice_worker_is_built_then_it_still_calls_ollama_9_12():
+    from zalo_order_assistant.main import Config
+    from zalo_order_assistant.voice_commands.wiring import create_voice_worker
+
+    env = {
+        "SUPABASE_URL": "http://127.0.0.1:9",
+        "SUPABASE_API_KEY": "k",
+        "VOICE_COMMANDS": "1",
+        "LLM_PROVIDER": "cloudflare",
+        "CLOUDFLARE_ACCOUNT_ID": "acct",
+        "CLOUDFLARE_API_TOKEN": "tok",
+        "OLLAMA_URL": "http://ollama.local:11434",
+    }
+    config = Config.from_env(env)
+    assert config.extractor.provider == "cloudflare"
+    llm = create_voice_worker(config.voice, config.publisher)._parser._model
+    llm.http = RecordingSession()
+    with pytest.raises(LlmUnavailable):
+        llm.read("Lê Hương, 4 suất")
+    assert llm.http.urls == ["http://ollama.local:11434/api/chat"]

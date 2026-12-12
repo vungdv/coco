@@ -11,9 +11,9 @@ command -v playwright-cli >/dev/null || fail "playwright-cli is not installed (s
 grep -Eq '^SUPABASE_URL=.+' .env || fail "SUPABASE_URL is not set in .env"
 grep -Eq '^SUPABASE_API_KEY=.+' .env || fail "SUPABASE_API_KEY is not set in .env"
 
-# Last value of KEY in .env: quotes, spaces and a trailing " # comment" removed.
+# Last value of KEY in .env: single or double quotes, spaces and a trailing " # comment" removed.
 env_value() {
-  grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//' | tr -d ' "' || true
+  grep -E "^$1=" .env | tail -n 1 | cut -d= -f2- | sed -E 's/[[:space:]]+#.*$//' | tr -d "' \"" || true
 }
 
 # A use needs the local provider unless it is routed to the hosted one. Anything else (including a typo) is left
@@ -26,8 +26,8 @@ need_local=no
 uses_local "$zalo_provider" && need_local=yes
 case "$voice_on" in
   1 | true | yes | on)
-    voice_provider=$(env_value VOICE_LLM_PROVIDER)
-    uses_local "$voice_provider" && need_local=yes
+    # Voice always uses Ollama until voice-commands task 10 makes the code read VOICE_LLM_PROVIDER; ignore it here.
+    need_local=yes
     ;;
 esac
 

@@ -35,6 +35,14 @@ def test_given_provider_flag_for_hosted_without_token_then_the_script_names_the_
         extractor_accuracy.main()
 
 
+@pytest.mark.parametrize(
+    ("provider", "name"),
+    [("ollama", "extractor-accuracy.md"), ("cloudflare", "extractor-accuracy-cloudflare.md")],
+)
+def test_given_no_out_then_a_hosted_run_never_targets_the_local_baseline_report(provider, name):
+    assert Path(extractor_accuracy.default_out(provider)).name == name
+
+
 def test_report_names_the_provider_it_measured():
     row = {"id": 1, "text": "t", "created": "2026-12-01", "expect": {"order": False, "why": "x"}, "seconds": 1.0}
     row.update(ok=True, ok_class=True, ok_op=True, ok_qty=True, ok_date=True, got="g")

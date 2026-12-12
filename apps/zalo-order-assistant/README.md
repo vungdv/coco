@@ -159,8 +159,8 @@ uv run pytest -m llm          # fixture set against the local model
 uv run pytest -m e2e          # end to end: replayed chat, real Qwen, a local Supabase stand-in
 uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
-uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite reports/extractor-accuracy.md
-#   --provider cloudflare   measure the hosted model (needs the CLOUDFLARE_* settings; sends the fixtures to Cloudflare)
+uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite reports/extractor-accuracy.md (local model)
+#   --provider cloudflare   measure the hosted model (needs the CLOUDFLARE_* settings; sends the fixtures to Cloudflare; writes reports/extractor-accuracy-cloudflare.md)
 ```
 
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.

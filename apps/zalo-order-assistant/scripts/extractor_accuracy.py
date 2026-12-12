@@ -1,6 +1,6 @@
 """Run the fixture set through the OrderExtractor with the configured model and write an accuracy report (T4).
 
-    uv run python scripts/extractor_accuracy.py [--provider ollama|cloudflare] [--out reports/extractor-accuracy.md]
+    uv run python scripts/extractor_accuracy.py [--provider ollama|cloudflare] [--out FILE]
                                                 [--label "after T4a"]
 
 The provider is `--provider`, else LLM_PROVIDER, else ollama. Ollama needs to be running with OLLAMA_MODEL (default
@@ -146,10 +146,16 @@ def report(rows: list[dict], model: str, label: str, provider: str = "ollama") -
     return "\n".join(lines) + "\n"
 
 
+def default_out(provider: str) -> str:
+    """The local baseline keeps its committed name; a hosted run gets its own file so it never overwrites it."""
+    name = "extractor-accuracy.md" if provider == "ollama" else f"extractor-accuracy-{provider}.md"
+    return str(ROOT / "reports" / name)
+
+
 def main() -> None:
     load_dotenv()
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=str(ROOT / "reports" / "extractor-accuracy.md"))
+    ap.add_argument("--out", help="report file; default reports/extractor-accuracy[-<provider>].md")
     ap.add_argument("--label", default="first run")
     ap.add_argument("--provider", choices=PROVIDERS, help="model provider; default LLM_PROVIDER, else ollama")
     args = ap.parse_args()
@@ -157,11 +163,12 @@ def main() -> None:
     if args.provider:
         env["LLM_PROVIDER"] = args.provider
     cfg = ExtractorConfig.from_env(env)
+    out = args.out or default_out(cfg.provider)
     rows = evaluate(cfg)
-    Path(args.out).write_text(report(rows, cfg.model, args.label, cfg.provider), encoding="utf-8")
+    Path(out).write_text(report(rows, cfg.model, args.label, cfg.provider), encoding="utf-8")
     for k, v in summary(rows).items():
         print(f"{k}: {v}")
-    print(f"report: {args.out}")
+    print(f"report: {out}")
 
 
 if __name__ == "__main__":

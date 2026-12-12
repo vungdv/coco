@@ -9,7 +9,7 @@ The product turns pre-orders from a Zalo group, and the chef's spoken and typed 
 Top quality goals, in order:
 
 1. **Reliability**: no order lost or doubled, whatever is down ([Q-REL-1](quality/reliability.md), [Q-REL-2](quality/reliability.md)).
-2. **Privacy and security**: chat text stays at the shop; only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
+2. **Privacy and security**: chat text and spoken commands stay at the shop unless the owner routes that use to a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)); only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
 3. **Interaction**: usable one-handed, on a phone, on a weak connection ([Q-INT-1](quality/interaction.md) to [Q-INT-7](quality/interaction.md), [Q-PERF-1](quality/performance.md)).
 
 Stakeholders: the operator (runs the product, sets up restaurants, staff and keys), the shop owner (runs the Assistant, owns the restaurant's data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.
@@ -18,7 +18,7 @@ Stakeholders: the operator (runs the product, sets up restaurants, staff and key
 
 - A very small budget: hosted Supabase and GitHub Pages, no server to run ([ADR-0002](decisions/0002-supabase-backend-and-static-web.md)).
 - Zalo has no API for a personal group: read it through Zalo Web ([ADR-0011](decisions/0011-read-zalo-through-zalo-web.md)).
-- Chat content is personal data: understood by a local model ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)).
+- Chat content is personal data: by default understood by a local model ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)); the owner may route Zalo messages or voice commands to a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)).
 - The day of an order is a date in `Asia/Ho_Chi_Minh`.
 - The web app is static, under a sub-path, holding only the public anon key.
 - [AGENTS.md](../../AGENTS.md): standard protocols (HTTP semantics, RFC 9457, OpenAPI, W3C Trace Context, OAuth/JWT), bounded contexts with published contracts, vertical slices, tests for every change.
@@ -106,8 +106,8 @@ end
 systemBoundary outsideBox["Outside this repo"]:::outsideGroup
   platform["PostgREST, Realtime, Auth"]:::outside
   zaloweb["Zalo Web in Chrome"]:::outside
-  ollama["`Ollama
-*Qwen 2.5 7B*`"]:::outside
+  llm["`Language model
+*local or hosted, chosen per use*`"]:::outside
 end
 
 staff --> web
@@ -115,7 +115,7 @@ web -- "reads, RPCs, commands, staff JWT" --> platform
 platform --> db
 db live@-- "Realtime" --> web
 asst --> zaloweb
-asst --> ollama
+asst -- "via the model adapter" --> llm
 asst -- "POST /orders, x-api-key" --> orderapi
 asst -- "claim, PATCH, x-api-key" --> voiceapi
 orderapi --> db
@@ -156,7 +156,7 @@ Key scenarios, each drawn in its capability's design:
 |---|---|---|
 | GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
 | Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
-| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct`, Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
+| The shop's computer (Mac or Linux) | The Assistant, Chrome with Zalo Web, and, for each use of the language model (Zalo messages, voice commands) routed to the local provider, that provider and its model ([LLM routing](llm-routing.md)). A use routed to the hosted provider needs no local model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
 
@@ -170,6 +170,7 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 - **Observability**: W3C Trace Context at every HTTP entrypoint and in the voice worker; one JSON log line per request; no content in logs ([Q-MNT-1](quality/maintainability.md), [Q-SEC-4](quality/security.md); gaps TD-5, TD-10).
 - **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Assistant.
 - **Language**: the web UI in Vietnamese and English; order data never translated; Vietnamese matched with and without accents where the rules say so.
+- **Language model**: every use of a language model goes through one adapter and is routed per use to a local or a hosted provider; code checks every answer ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). Providers, models, contracts, prompts, accuracy reports and gaps: [LLM routing](llm-routing.md).
 - **Feature switches**: `VITE_VOICE` (talk bar and walk-in), `VOICE_COMMANDS` (the voice worker).
 
 ## 9. Architecture decisions

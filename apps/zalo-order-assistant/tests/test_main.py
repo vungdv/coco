@@ -13,6 +13,7 @@ import pytest
 
 from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, log_startup, setup_logging
 from zalo_order_assistant.shared.model_adapter import CloudflareChatModel, OllamaChatModel
+from zalo_order_assistant.voice_commands.wiring import VoiceConfig
 from zalo_order_assistant.zalo_reader import ZaloReader
 
 ENV = {"SUPABASE_URL": "http://127.0.0.1:9/", "SUPABASE_API_KEY": "sk-live-VERY-SECRET"}
@@ -245,6 +246,12 @@ def test_given_voice_hosted_without_credentials_then_start_fails_naming_it(tmp_p
 def test_given_voice_off_then_the_voice_settings_are_not_read(tmp_path):  # voice 9.3
     c = Config.from_env(env(tmp_path, VOICE_COMMANDS="0", VOICE_LLM_PROVIDER="openai"))
     assert not c.voice.enabled
+
+
+def test_given_voice_off_when_a_config_is_built_directly_then_a_bad_provider_is_not_checked():  # voice 9.3
+    assert not VoiceConfig(enabled=False, provider="openai").enabled
+    with pytest.raises(ValueError, match="VOICE_LLM_PROVIDER"):
+        VoiceConfig(enabled=True, provider="openai")
 
 
 def test_given_voice_hosted_then_its_token_is_redacted_and_hidden_from_repr(tmp_path):  # voice 9.7

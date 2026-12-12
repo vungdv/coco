@@ -103,7 +103,7 @@ Quality requirements are usually **architecturally significant**: they shape the
 
 - **Delta first**: write a change as ADDED / MODIFIED / REMOVED / RENAMED requirements against the specs it affects (the OpenSpec style). Merge the delta into the specs in the same PR as the code, so `main` always describes the running system.
 - **Impact analysis**: before a change, trace the affected IDs through design, code and tests.
-- **Restructuring**: when a change crosses capabilities or moves a boundary, write the ADR first, then one delta per capability. Update the map. A requirement moved within a capability keeps its ID. One moved to another capability takes the next free number there, since IDs are scoped to their capability. Either way it notes where it came from ("was walk-in 1.1"), and the old ID is retired, not reused.
+- **Restructuring**: when a change crosses capabilities or moves a boundary, write the ADR first, then one delta per capability. Update the map. A requirement moved within a capability keeps its ID. One moved to another capability takes the next free number there, since IDs are scoped to their capability. Either way it notes where it came from ("was <capability> 1.1"), and the old ID is retired, not reused.
 - **Retiring**: a REMOVED requirement states why in the PR or ADR, and its tests are removed with it.
 
 ## 7. Self-check before approval
@@ -122,10 +122,10 @@ Diagrams are Mermaid in the markdown, so they are diffed and reviewed in the PR 
 - **One question per diagram**: the sentence before the diagram says what it answers. Use a `usecase-beta` when there is a person in it (§8.1), a `flowchart` when there is none, and a `stateDiagram-v2` for a lifecycle. Any other kind of diagram needs a change to this section first.
 - **Colour by role**: give every box and every subgraph one class from the legends below, and copy their `classDef` lines exactly. Use no other colours and no `style` lines. Each fill has its own dark text colour, so the diagram reads in light and dark mode.
 - **Legend in the caption**: the sentence before the diagram also names the colours it uses, in words (for example "grey dashed boxes run outside this repo").
-- **People look like people**: draw every human actor (customer, chef, staff, owner, operator) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: the Assistant, Zalo and other systems are boxes, even when they act on their own. Use the same name for a role in every diagram, and draw each role once.
+- **People look like people**: draw every human actor (customer, staff, owner, operator and so on) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: an assistant, an integration and other systems are boxes, even when they act on their own. Use the same name for a role in every diagram, and draw each role once.
 - **Shapes**: in a flowchart, a database is a cylinder `[(…)]`, and browser events through `window` are a circle `((…))`. Everything else is a plain box `[…]`.
 - **Groups**: use a subgraph (a `systemBoundary` in a use case diagram) for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Give it class `hereGroup` when it holds boxes built here and `outsideGroup` when it holds boxes outside.
-- **Labels**: say what the box is in a few words, then put the capability or code name under it in `<small>`. Break lines at about 25 characters with `<br/>`. Use case diagrams do this differently (§8.1). Write an element name as `&lt;bpb-name&gt;`.
+- **Labels**: say what the box is in a few words, then put the capability or code name under it in `<small>`. Break lines at about 25 characters with `<br/>`. Use case diagrams do this differently (§8.1). Write an element name as `&lt;name&gt;`.
 - **Arrows**: a solid arrow is an action, a call or data. A dotted arrow `-.->` is a browser event, or a step back to an earlier box. Label an arrow when the reason for it is not obvious.
 - **Links**: a `click` link points to a file that exists, relative to the markdown file.
 - **Layout**: look at the rendered diagram before you open the PR, and try the other direction (`LR` or `TD`) when it is hard to follow.
@@ -235,7 +235,7 @@ The syntax differs from a flowchart's:
 
 | To draw | Flowchart | Use case diagram |
 |---|---|---|
-| A person | Not used | `actor chef("Chef"):::human`. The class sets no text colour: the name is drawn on the page, so dark text would vanish in dark mode |
+| A person | Not used | `actor person("A person"):::human`. The class sets no text colour: the name is drawn on the page, so dark text would vanish in dark mode |
 | A group | `subgraph`, may be nested | `systemBoundary`, one level only, with a title short enough for one line |
 | A code name under a label | `<br/>` and `<small>` | A Markdown label, with the code name in italics on a second line, as in the legend. HTML tags print as they are, and long lines wrap by themselves |
 | A labelled arrow | <code>a --&gt;&#124;label&#124; b</code> | `a -- "label" --> b` |

@@ -106,8 +106,8 @@ end
 systemBoundary outsideBox["Outside this repo"]:::outsideGroup
   platform["PostgREST, Realtime, Auth"]:::outside
   zaloweb["Zalo Web in Chrome"]:::outside
-  ollama["`Ollama
-*Qwen 2.5 7B*`"]:::outside
+  llm["`Language model
+*local (Ollama) or hosted (Cloudflare Workers AI), chosen per use*`"]:::outside
 end
 
 staff --> web
@@ -115,7 +115,7 @@ web -- "reads, RPCs, commands, staff JWT" --> platform
 platform --> db
 db live@-- "Realtime" --> web
 asst --> zaloweb
-asst --> ollama
+asst -- "via the model adapter" --> llm
 asst -- "POST /orders, x-api-key" --> orderapi
 asst -- "claim, PATCH, x-api-key" --> voiceapi
 orderapi --> db
@@ -156,7 +156,7 @@ Key scenarios, each drawn in its capability's design:
 |---|---|---|
 | GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
 | Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
-| The shop's computer (Mac or Linux) | The Assistant, Ollama with `qwen2.5:7b-instruct` (not needed for Zalo messages if the owner chooses Cloudflare Workers AI, [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md); needed for voice only when voice is on and routed to it, [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)), Chrome with Zalo Web | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
+| The shop's computer (Mac or Linux) | The Assistant, Chrome with Zalo Web, and, for each use of the language model (Zalo messages, voice commands) routed to the local provider, Ollama with `qwen2.5:7b-instruct`. A use routed to the hosted provider needs no local model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). | `apps/zalo-order-assistant/start.sh`; `.env` and `data/` stay on that computer. |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
 

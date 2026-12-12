@@ -187,10 +187,10 @@ class Resp:
 
 class Session:
     def __init__(self, out):
-        self.out, self.sent = out, None
+        self.out, self.sent, self.headers = out, None, None
 
-    def post(self, url, json, timeout):
-        self.sent = json
+    def post(self, url, json, timeout, headers=None):
+        self.sent, self.headers = json, headers
         if isinstance(self.out, Exception):
             raise self.out
         return self.out
@@ -479,3 +479,78 @@ def test_set_without_a_set_word_is_a_plain_add_Z11(text):
 def test_set_with_a_set_word_stays_set_Z11(text):
     e = run(Answer(True, {"op": "set", "qty": 2}), text=text)
     assert isinstance(e, OrderExtracted) and e.order.op is Op.SET
+
+
+def cloudflare(out):
+    from zalo_order_assistant.order_extractor.cloudflare import CloudflareLlm
+
+    return CloudflareLlm("@cf/m", "acc", "tok", 5, session=Session(out))  # type: ignore[arg-type]
+
+
+def chosen(s: str) -> Resp:
+    return Resp(200, {"choices": [{"message": {"content": s}}]})
+
+
+def test_given_cloudflare_answer_when_classified_then_parsed_and_token_is_a_bearer_header_9_1():
+    llm = cloudflare(chosen('{"tool": "record_order", "qty": 2}'))
+    assert llm.classify("x", MON) == Answer(True, {"qty": 2})
+    assert llm.url.endswith("/accounts/acc/ai/v1/chat/completions")
+    assert llm.http.headers == {"Authorization": "Bearer tok"}
+    assert llm.http.sent["response_format"] == {"type": "json_object"} and llm.http.sent["temperature"] == 0
+
+
+def test_given_cloudflare_when_classified_then_only_text_and_day_are_sent_never_the_sender_9_6():
+    llm = cloudflare(chosen('{"tool": "ignore_message", "reason": "chat"}'))
+    llm.classify("mai 2 phan", MON)
+    sent = str(llm.http.sent)
+    assert "mai 2 phan" in sent and "2026-11-23" in sent
+    assert set(llm.http.sent) == {"model", "temperature", "response_format", "messages"}
+
+
+@pytest.mark.parametrize(
+    "out,exc",
+    [
+        (requests.ConnectionError(), LlmUnavailable),
+        (Resp(401, {}), LlmUnavailable),
+        (Resp(403, {}), LlmUnavailable),
+        (Resp(404, {}), LlmUnavailable),
+        (Resp(429, {}), LlmUnavailable),  # quota or rate limit hits every message alike (9.7)
+        (requests.ReadTimeout(), LlmTimeout),
+        (Resp(408, {}), LlmTimeout),
+        (Resp(500, {}), LlmTimeout),
+        (Resp(400, {}), LlmInvalid),
+        (Resp(200, {"choices": []}), LlmInvalid),
+        (chosen("not json"), LlmInvalid),
+        (chosen('{"tool": "delete_all"}'), LlmInvalid),
+    ],
+)
+def test_given_cloudflare_failure_when_classified_then_failure_kind_9_7_to_9_9(out, exc):
+    with pytest.raises(exc):
+        cloudflare(out).classify("x", MON)
+
+
+def test_given_provider_cloudflare_when_configured_then_provider_model_and_secret_handling_9_1_9_10():
+    from zalo_order_assistant.order_extractor import CloudflareLlm, OllamaLlm, create_extractor
+
+    env = {"LLM_PROVIDER": "Cloudflare", "CLOUDFLARE_ACCOUNT_ID": "a", "CLOUDFLARE_API_TOKEN": "secret-token"}
+    c = ExtractorConfig.from_env(env)
+    assert c.provider == "cloudflare" and c.model == c.cloudflare_model and "secret-token" not in repr(c)
+    assert isinstance(create_extractor(object(), c)._llm, CloudflareLlm)
+    assert isinstance(create_extractor(object(), ExtractorConfig.from_env({}))._llm, OllamaLlm)
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"LLM_PROVIDER": "gpt"},  # 9.3
+        {"LLM_PROVIDER": "cloudflare", "CLOUDFLARE_API_TOKEN": "t"},  # 9.4
+        {"LLM_PROVIDER": "cloudflare", "CLOUDFLARE_ACCOUNT_ID": "a"},  # 9.4
+    ],
+)
+def test_given_bad_provider_settings_when_configured_then_rejected_naming_the_setting_9_3_9_4(env):
+    with pytest.raises(ValueError, match="LLM_PROVIDER|CLOUDFLARE_"):
+        ExtractorConfig.from_env(env)
+
+
+def test_given_no_provider_when_configured_then_local_9_2():
+    assert ExtractorConfig.from_env({}).provider == "ollama"

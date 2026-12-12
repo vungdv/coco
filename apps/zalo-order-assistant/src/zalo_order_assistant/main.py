@@ -86,7 +86,7 @@ class Config:
 
     @property
     def secrets(self) -> list[str]:
-        return [s for s in (self.publisher.api_key,) if s]
+        return [s for s in (self.publisher.api_key, self.extractor.cloudflare_api_token) if s]
 
 
 class RedactSecrets(logging.Filter):
@@ -183,9 +183,10 @@ def main() -> None:
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
     log.info(
-        "starting chat=%s model=%s backfill_days=%g max_attempts=%d include_own=%s voice=%s",
+        "starting chat=%s provider=%s model=%s backfill_days=%g max_attempts=%d include_own=%s voice=%s",
         "configured" if config.reader.zalo_chat else "the open group",
-        config.extractor.ollama_model,
+        config.extractor.provider,
+        config.extractor.model,
         config.reader.backfill_days,
         config.pipeline.max_attempts,
         config.pipeline.include_own_messages,

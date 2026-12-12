@@ -135,3 +135,27 @@ def test_missing_config_exits_with_a_message(tmp_path):
         timeout=60,
     )
     assert r.returncode == 2 and "SUPABASE_URL" in r.stderr
+
+
+def test_given_cloudflare_when_config_built_then_token_is_a_redacted_secret_9_10(tmp_path):
+    e = {
+        **env(tmp_path),
+        "LLM_PROVIDER": "cloudflare",
+        "CLOUDFLARE_ACCOUNT_ID": "a",
+        "CLOUDFLARE_API_TOKEN": "cf-tok-123",
+    }
+    c = Config.from_env(e)
+    assert "cf-tok-123" in c.secrets and "cf-tok-123" not in repr(c)
+
+
+def test_given_bad_provider_when_started_then_exit_2_names_the_setting_9_3(tmp_path):
+    e = {"PATH": "/usr/bin:/bin", "SUPABASE_URL": "http://127.0.0.1:9", "SUPABASE_API_KEY": "k", "LLM_PROVIDER": "gpt"}
+    r = subprocess.run(
+        [sys.executable, "-m", "zalo_order_assistant.main"],
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        env=e,
+        timeout=60,
+    )
+    assert r.returncode == 2 and "LLM_PROVIDER" in r.stderr

@@ -1,6 +1,8 @@
-"""Local Qwen model through Ollama: is this message a pre-order, and with which quantity and day?
+"""Is this message a pre-order, and with which quantity and day? Prompt, answer parsing and the Ollama client; the
+Cloudflare client is in cloudflare.py.
 
-Nothing leaves the machine (NFR-1). The message is untrusted data; the answer is re-validated by validate.py.
+With Ollama nothing leaves the machine (NFR-1); with Cloudflare the message text does (ADR-0017).
+The message is untrusted data; the answer is re-validated by validate.py.
 Errors are raised as one of three exceptions that map to the failure kinds of spec §2.3.
 """
 
@@ -110,6 +112,13 @@ def parse_answer(obj: object) -> Answer:
     return Answer(obj["tool"] == "record_order", args)
 
 
+def parse_content(content: object) -> object:
+    try:
+        return json.loads(content)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as e:
+        raise LlmInvalid("not json") from e
+
+
 class OllamaLlm:
     def __init__(self, model: str, url: str, timeout: float, session: requests.Session | None = None) -> None:
         self.model, self.url, self.timeout = model, url.rstrip("/"), timeout
@@ -152,6 +161,6 @@ def chat_json(
     if r.status_code != 200:
         raise LlmInvalid(f"ollama {r.status_code}")
     try:
-        return json.loads(r.json()["message"]["content"])
+        return parse_content(r.json()["message"]["content"])
     except (KeyError, TypeError, ValueError) as e:
         raise LlmInvalid("not json") from e

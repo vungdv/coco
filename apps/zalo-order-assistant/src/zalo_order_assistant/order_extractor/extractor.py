@@ -10,7 +10,7 @@ import logging
 import os
 import re
 from concurrent.futures import Executor, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from zalo_order_assistant.events import (
@@ -44,8 +44,12 @@ INJECTION = "injection"
 
 @dataclass(frozen=True)
 class ExtractorConfig:
+    provider: str = "ollama"  # LLM_PROVIDER: "ollama" (local) or "cloudflare" (Workers AI)
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b-instruct"
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = field(default="", repr=False)
+    cloudflare_model: str = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
     timeout_seconds: float = 20.0
     max_days_ahead: int = 31
 
@@ -53,12 +57,30 @@ class ExtractorConfig:
     def from_env(cls, env: dict[str, str] | None = None) -> ExtractorConfig:
         e = os.environ if env is None else env
         d = cls()
-        return cls(
+        cfg = cls(
+            provider=(e.get("LLM_PROVIDER") or d.provider).strip().lower(),
             ollama_url=e.get("OLLAMA_URL") or d.ollama_url,
             ollama_model=e.get("OLLAMA_MODEL") or d.ollama_model,
+            cloudflare_account_id=e.get("CLOUDFLARE_ACCOUNT_ID") or d.cloudflare_account_id,
+            cloudflare_api_token=e.get("CLOUDFLARE_API_TOKEN") or d.cloudflare_api_token,
+            cloudflare_model=e.get("CLOUDFLARE_MODEL") or d.cloudflare_model,
             timeout_seconds=float(e.get("LLM_TIMEOUT_SECONDS") or d.timeout_seconds),
             max_days_ahead=int(e.get("MAX_DAYS_AHEAD") or d.max_days_ahead),
         )
+        if cfg.provider not in ("ollama", "cloudflare"):
+            raise ValueError(f"LLM_PROVIDER must be ollama or cloudflare, got {cfg.provider!r}")
+        if cfg.provider == "cloudflare":
+            for name, value in (
+                ("CLOUDFLARE_ACCOUNT_ID", cfg.cloudflare_account_id),
+                ("CLOUDFLARE_API_TOKEN", cfg.cloudflare_api_token),
+            ):
+                if not value:
+                    raise ValueError(f"LLM_PROVIDER=cloudflare needs {name}")
+        return cfg
+
+    @property
+    def model(self) -> str:
+        return self.cloudflare_model if self.provider == "cloudflare" else self.ollama_model
 
 
 class OrderExtractor:

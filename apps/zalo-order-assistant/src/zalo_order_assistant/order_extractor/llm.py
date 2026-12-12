@@ -42,7 +42,7 @@ class Llm(Protocol):
 # "cancel" is not here: a cancellation is now an order line (spec v2 Z2)
 IGNORE_REASONS = ("chat", "question", "receipt", "thanks", "past", "several", "other")
 # never "delete": Zalo cannot send it (VC-14)
-OPS = tuple(o.value for o in (Op.ADD, Op.REDUCE, Op.SET, Op.CANCEL, Op.NOTE))
+OPS = (Op.ADD.value, Op.REDUCE.value, Op.SET.value, Op.CANCEL.value, Op.NOTE.value)
 
 
 def system_prompt(created: date, day: date | None = None) -> str:
@@ -91,11 +91,14 @@ op says what the order does. Almost every order is "add"; use another op only wh
 - "reduce": fewer portions by a stated number ("bớt 1 phần", "giảm 2 suất"). "hủy 1 phần" (cancel a number of \
 portions) is "reduce".
 - "set": a new total, only with a word such as sửa, đổi, thành, còn, chỉ, vẫn, chốt, nhớ ("sửa lại 3 phần", \
-"vẫn 2 phần nhé", "nhớ 2 phần mai nhé"). qty is that total.
+"vẫn 2 phần nhé", "nhớ 2 phần mai nhé"). qty is that total. "set" always states a number: a message with a set \
+word but no number ("nhớ để ít cơm nhé") is "note", never "set".
 - "À 6s nhé", "À nhầm bạn ơi 4s" correct an earlier order: "set", qty is the number written.
 - "cancel": the whole order is off, no qty ("hủy đơn", "hủy nhé", "mai không lấy nữa").
 - "note": a customer asking something about their meal that changes no portions ("nhớ để ít cơm nhé", "cho ít \
-cay", "không hành"). No qty. Use it only for a message about the order; anything else is chat.
+cay", "không hành"). No qty. "không" before a food word ("không hành", "không cay") is "note", not "cancel": \
+"cancel" needs "hủy", or "không lấy" / "không ăn" / "thôi" about the order itself. Use "note" only for a message \
+about the order; anything else is chat.
 - For "reduce" and "set", give qty only if the message states a number.
 Reply with ONLY one JSON object, either
 {{"tool": "record_order", "op": "add" | "reduce" | "set" | "cancel" | "note", "qty": <int>, \

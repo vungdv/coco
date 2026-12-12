@@ -66,7 +66,7 @@ SKIPPED = "skipped"
 NOT_AN_ORDER = "not_an_order"
 FAILED = "failed"
 RETRY_CAP = "retry_cap"
-NOT_APPLIED = "not_applied"  # a reduce/set/cancel the backend could not apply: no open order (spec v2 Z8)
+NOT_APPLIED = "not_applied"  # a reduce/set/cancel/note the backend could not apply: no open order (spec v2 Z8)
 
 
 class Coordinator:

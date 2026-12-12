@@ -370,9 +370,27 @@ def test_prompt_offers_note_and_parse_answer_accepts_it_4_10():
     assert parse_answer({"tool": "record_order", "op": "note"}) == Answer(True, {"op": "note"})
 
 
-def test_chat_stays_not_an_order_when_the_model_does_not_say_note_4_10():
-    e = run(Answer(False, {"reason": "chat"}), text="Hôm nay trời đẹp quá")
-    assert e == NotAnOrder("g1/1", "model: chat")
+def test_prompt_tells_the_model_a_numberless_set_word_or_bare_khong_is_a_note_4_10():
+    p = system_prompt(MON)
+    assert 'is "note", never "set"' in p
+    assert '"không" before a food word' in p and '"note", not "cancel"' in p
+
+
+def test_numberless_set_for_a_note_is_still_rejected_as_bad_quantity_4_5():
+    # If the model wrongly answers set for "Nhớ để ít cơm nhé", it is dropped, never turned into a note (AZ-7).
+    e = run(Answer(True, {"op": "set"}), text="Nhớ để ít cơm nhé")
+    assert e == NotAnOrder("g1/1", "bad quantity")
+
+
+def test_cancel_for_a_note_with_no_cancel_word_is_downgraded_4_10():
+    e = run(Answer(True, {"op": "cancel"}), text="cho ít cay nhé")
+    assert e == NotAnOrder("g1/1", "unclear change")
+
+
+def test_cancel_for_khong_hanh_passes_the_word_check_so_the_prompt_must_prevent_it_4_10():
+    # Known limit: "không" is a cancel word, so only the prompt and the -m llm fixtures guard note vs cancel.
+    e = run(Answer(True, {"op": "cancel"}), text="không hành")
+    assert isinstance(e, OrderExtracted) and e.order.op == Op.CANCEL
 
 
 def test_change_with_no_number_is_not_an_order_AZ7():

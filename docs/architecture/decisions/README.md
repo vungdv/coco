@@ -22,3 +22,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0016](0016-multi-tenant-in-one-database.md) | Several restaurants share one database, separated by `restaurant_id` and Row Level Security | Accepted |
 | [0017](0017-order-extractor-model-is-configurable.md) | The order extractor's model is a setting: local Ollama or Cloudflare Workers AI | Accepted; its voice clause is superseded by 0018 |
 | [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted |
+| [0019](0019-order-assistant-reads-an-internal-message-queue.md) | One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it | Proposed |

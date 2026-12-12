@@ -1,12 +1,12 @@
-"""Local Qwen model through Ollama: is this message a pre-order, and with which quantity and day?
+"""The extractor's use of the model: is this message a pre-order, and with which quantity and day?
 
-Nothing leaves the machine (NFR-1). The message is untrusted data; the answer is re-validated by validate.py.
-Errors are raised as one of three exceptions that map to the failure kinds of spec §2.3.
+Which provider answers is the adapter's business (shared/model_adapter).
+The message is untrusted data; the answer is re-validated by validate.py.
+Errors arrive as one of three exceptions that map to the failure kinds of spec §2.3.
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
@@ -15,18 +15,18 @@ import requests
 
 from zalo_order_assistant.events import Op
 from zalo_order_assistant.order_extractor.calendar import WEEKDAY_NAMES, day_word_table
+from zalo_order_assistant.shared.model_adapter import (
+    ChatModel,
+    ModelInvalid,
+    ModelTimeout,
+    ModelUnavailable,
+    OllamaChatModel,
+)
 
-
-class LlmUnavailable(Exception):
-    """Ollama is not reachable or the model is missing (SYSTEMIC)."""
-
-
-class LlmTimeout(Exception):
-    """This call timed out or Ollama failed on this input (PER_MESSAGE)."""
-
-
-class LlmInvalid(Exception):
-    """The model answer is unusable (PERMANENT)."""
+# The failure kinds now live in the model adapter; the old names stay for callers (facade).
+LlmUnavailable = ModelUnavailable
+LlmTimeout = ModelTimeout
+LlmInvalid = ModelInvalid
 
 
 @dataclass(frozen=True)
@@ -116,48 +116,17 @@ def parse_answer(obj: object) -> Answer:
     return Answer(obj["tool"] == "record_order", args)
 
 
-class OllamaLlm:
-    def __init__(self, model: str, url: str, timeout: float, session: requests.Session | None = None) -> None:
-        self.model, self.url, self.timeout = model, url.rstrip("/"), timeout
-        self.http = session or requests.Session()
+class ModelLlm:
+    """The extractor's `Llm`: builds the prompt, asks a ChatModel, parses the answer. Knows no provider."""
+
+    def __init__(self, model: ChatModel) -> None:
+        self.model = model
 
     def classify(self, text: str, created: date, day: date | None = None) -> Answer:
         user = "MESSAGE (data):\n<<<\n" + text + "\n>>>"
-        return parse_answer(
-            chat_json(self.http, self.url, self.model, self.timeout, system_prompt(created, day), user)
-        )
+        return parse_answer(self.model.chat_json(system_prompt(created, day), user))
 
 
-def chat_json(
-    http: requests.Session, url: str, model: str, timeout: float, system: str, user: str
-) -> object:
-    """One Ollama chat call answered as JSON. Shared by the Zalo extractor and the voice parser (spec v3 V1)."""
-    try:
-        r = http.post(
-            f"{url}/api/chat",
-            json={
-                "model": model,
-                "stream": False,
-                "think": False,  # thinking models (qwen3) reason at length first; others accept and ignore it
-                "format": "json",
-                "options": {"temperature": 0},
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            },
-            timeout=timeout,
-        )
-    except requests.ConnectionError as e:  # also ConnectTimeout: Ollama is not there at all
-        raise LlmUnavailable(type(e).__name__) from e
-    except requests.Timeout as e:  # read timeout: this input is slow
-        raise LlmTimeout("timeout") from e
-    except requests.RequestException as e:
-        raise LlmTimeout(type(e).__name__) from e
-    if r.status_code == 404:  # {"error": "model '...' not found"}
-        raise LlmUnavailable("model missing")
-    if r.status_code >= 500:
-        raise LlmTimeout(f"ollama {r.status_code}")
-    if r.status_code != 200:
-        raise LlmInvalid(f"ollama {r.status_code}")
-    try:
-        return json.loads(r.json()["message"]["content"])
-    except (KeyError, TypeError, ValueError) as e:
-        raise LlmInvalid("not json") from e
+def chat_json(http: requests.Session, url: str, model: str, timeout: float, system: str, user: str) -> object:
+    """Facade kept for the voice parser until it moves to the adapter (ADR-0018): the local client."""
+    return OllamaChatModel(model, url, timeout, session=http).chat_json(system, user)

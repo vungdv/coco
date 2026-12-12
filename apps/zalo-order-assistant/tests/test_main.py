@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, setup_logging
+from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, log_startup, setup_logging
+from zalo_order_assistant.shared.model_adapter import CloudflareChatModel
 from zalo_order_assistant.zalo_reader import ZaloReader
 
 ENV = {"SUPABASE_URL": "http://127.0.0.1:9/", "SUPABASE_API_KEY": "sk-live-VERY-SECRET"}
@@ -135,3 +136,47 @@ def test_missing_config_exits_with_a_message(tmp_path):
         timeout=60,
     )
     assert r.returncode == 2 and "SUPABASE_URL" in r.stderr
+
+
+CLOUDFLARE_ENV = {
+    "LLM_PROVIDER": "cloudflare",
+    "CLOUDFLARE_ACCOUNT_ID": "acct-1",
+    "CLOUDFLARE_API_TOKEN": "cf-TOKEN-1234",
+}
+
+
+def test_given_no_provider_then_the_local_model_is_used(tmp_path):  # 9.2
+    c = Config.from_env(env(tmp_path))
+    assert (c.extractor.provider, c.extractor.model) == ("ollama", "qwen2.5:7b-instruct")
+    assert c.secrets == ["sk-live-VERY-SECRET"]
+
+
+def test_given_hosted_provider_then_its_token_is_a_secret_and_hidden_from_repr(tmp_path):  # 9.1, 9.10
+    c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
+    assert c.extractor.provider == "cloudflare" and c.extractor.model.startswith("@cf/")
+    assert "cf-TOKEN-1234" in c.secrets and "cf-TOKEN-1234" not in repr(c)
+
+
+def test_given_an_unknown_provider_then_start_fails_naming_the_setting(tmp_path):  # 9.3
+    with pytest.raises(ValueError, match="LLM_PROVIDER"):
+        Config.from_env(env(tmp_path, LLM_PROVIDER="openai"))
+
+
+@pytest.mark.parametrize("missing", ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])
+def test_given_hosted_provider_without_credentials_then_start_fails_naming_it(tmp_path, missing):  # 9.4
+    with pytest.raises(ValueError, match=missing):
+        Config.from_env(env(tmp_path, **(CLOUDFLARE_ENV | {missing: ""})))
+
+
+def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tmp_path, caplog):  # 9.11, 9.10
+    config = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
+    with caplog.at_level(logging.INFO):
+        log_startup(config)
+    line = caplog.text
+    assert "provider=cloudflare" in line and f"model={config.extractor.model}" in line
+    assert "cf-TOKEN-1234" not in line and "acct-1" not in line
+
+
+def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
+    app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
+    assert isinstance(app.extractor._llm.model, CloudflareChatModel)

@@ -1,7 +1,8 @@
 """OrderExtractor colleague: one message in, one of OrderExtracted / NotAnOrder / ExtractFailed out (spec §2.3).
 
-Runs in-process on its own worker thread with the local model. Stateless: the message key is passed through so each
-event names its message. Reasons are fixed phrases (they go to the audit log), never message text.
+Runs in-process on its own worker thread with the configured model (shared/model_adapter). Stateless: the message
+key is passed through so each event names its message. Reasons are fixed phrases (they go to the audit log), never
+message text.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import logging
 import os
 import re
 from concurrent.futures import Executor, ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from zalo_order_assistant.events import (
@@ -28,6 +29,7 @@ from zalo_order_assistant.order_extractor.llm import IGNORE_REASONS, Llm, LlmInv
 from zalo_order_assistant.order_extractor.op_words import check_op
 from zalo_order_assistant.order_extractor.validate import Rejected, parse_model_date, validate
 from zalo_order_assistant.ports import Mediator
+from zalo_order_assistant.shared.model_adapter import CLOUDFLARE, OLLAMA, ModelSettings, check_provider
 
 log = logging.getLogger(__name__)
 
@@ -42,20 +44,50 @@ REPLY_WORDS = re.compile(r"record_order|ignore_message|multipleorders", re.IGNOR
 INJECTION = "injection"
 
 
+DEFAULT_CLOUDFLARE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"  # a starting point, to be confirmed (task 15)
+
+
 @dataclass(frozen=True)
 class ExtractorConfig:
+    provider: str = OLLAMA
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b-instruct"
+    cloudflare_model: str = DEFAULT_CLOUDFLARE_MODEL
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = field(default="", repr=False)
     timeout_seconds: float = 20.0
     max_days_ahead: int = 31
+
+    def __post_init__(self) -> None:
+        check_provider(self.provider, self.cloudflare_account_id, self.cloudflare_api_token)
+
+    @property
+    def model(self) -> str:
+        """The model of the chosen provider."""
+        return self.cloudflare_model if self.provider == CLOUDFLARE else self.ollama_model
+
+    @property
+    def model_settings(self) -> ModelSettings:
+        return ModelSettings(
+            self.provider,
+            self.model,
+            self.timeout_seconds,
+            self.ollama_url,
+            self.cloudflare_account_id,
+            self.cloudflare_api_token,
+        )
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> ExtractorConfig:
         e = os.environ if env is None else env
         d = cls()
         return cls(
+            provider=(e.get("LLM_PROVIDER") or d.provider).strip().lower(),
             ollama_url=e.get("OLLAMA_URL") or d.ollama_url,
             ollama_model=e.get("OLLAMA_MODEL") or d.ollama_model,
+            cloudflare_model=e.get("CLOUDFLARE_MODEL") or d.cloudflare_model,
+            cloudflare_account_id=(e.get("CLOUDFLARE_ACCOUNT_ID") or "").strip(),
+            cloudflare_api_token=(e.get("CLOUDFLARE_API_TOKEN") or "").strip(),
             timeout_seconds=float(e.get("LLM_TIMEOUT_SECONDS") or d.timeout_seconds),
             max_days_ahead=int(e.get("MAX_DAYS_AHEAD") or d.max_days_ahead),
         )

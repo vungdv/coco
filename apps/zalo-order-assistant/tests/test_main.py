@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, log_startup, setup_logging
-from zalo_order_assistant.shared.model_adapter import CloudflareChatModel
+from zalo_order_assistant.shared.model_adapter import CloudflareChatModel, OllamaChatModel
 from zalo_order_assistant.zalo_reader import ZaloReader
 
 ENV = {"SUPABASE_URL": "http://127.0.0.1:9/", "SUPABASE_API_KEY": "sk-live-VERY-SECRET"}
@@ -180,3 +180,94 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tm
 def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
     app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
     assert isinstance(app.extractor._llm.model, CloudflareChatModel)
+
+
+VOICE_ON = {"VOICE_COMMANDS": "1"}
+
+
+@pytest.fixture
+def voice_model(monkeypatch):
+    """Captures the ChatModel that main passes to the voice wiring (the seam between main.py and wiring.py)."""
+    seen = []
+
+    def fake(_config, _publisher, model, on_status=None):
+        seen.append(model)
+
+    monkeypatch.setattr("zalo_order_assistant.main.create_voice_worker", fake)
+    return seen
+
+
+def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses(tmp_path, voice_model):  # 9.2
+    c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV, **VOICE_ON))
+    assert (c.extractor.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
+    app = build(c, reader_factory=lambda _m: ReplaySource())
+    assert isinstance(app.extractor._llm.model, CloudflareChatModel)
+    assert isinstance(voice_model[0], OllamaChatModel)
+
+
+def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path, voice_model):  # 9.1
+    c = Config.from_env(
+        env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON)
+    )
+    app = build(c, reader_factory=lambda _m: ReplaySource())
+    assert isinstance(app.extractor._llm.model, OllamaChatModel)
+    assert isinstance(voice_model[0], CloudflareChatModel)
+
+
+def test_given_voice_models_then_voice_settings_win_over_zalo_ones(tmp_path):
+    c = Config.from_env(
+        env(
+            tmp_path,
+            **CLOUDFLARE_ENV,
+            **VOICE_ON,
+            VOICE_LLM_PROVIDER="cloudflare",
+            VOICE_CLOUDFLARE_MODEL="@cf/v",
+            CLOUDFLARE_MODEL="@cf/z",
+            VOICE_OLLAMA_MODEL="v7",
+            OLLAMA_MODEL="z7",
+            VOICE_LLM_TIMEOUT_SECONDS="9",
+        )
+    )
+    assert (c.voice.model, c.extractor.model, c.voice.llm_timeout_seconds) == ("@cf/v", "@cf/z", 9.0)
+
+
+def test_given_voice_on_and_an_unknown_voice_provider_then_start_fails_naming_the_setting(tmp_path):  # voice 9.3
+    with pytest.raises(ValueError, match="VOICE_LLM_PROVIDER"):
+        Config.from_env(env(tmp_path, **VOICE_ON, VOICE_LLM_PROVIDER="openai"))
+
+
+@pytest.mark.parametrize("missing", ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])
+def test_given_voice_hosted_without_credentials_then_start_fails_naming_it(tmp_path, missing):  # voice 9.3
+    with pytest.raises(ValueError, match=missing):
+        Config.from_env(env(tmp_path, **VOICE_ON, VOICE_LLM_PROVIDER="cloudflare", **(CLOUDFLARE_ENV | {missing: ""})))
+
+
+def test_given_voice_off_then_the_voice_settings_are_not_read(tmp_path):  # voice 9.3
+    c = Config.from_env(env(tmp_path, VOICE_COMMANDS="0", VOICE_LLM_PROVIDER="openai"))
+    assert not c.voice.enabled
+
+
+def test_given_voice_hosted_then_its_token_is_redacted_and_hidden_from_repr(tmp_path):  # voice 9.7
+    c = Config.from_env(
+        env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"})
+    )
+    assert c.voice.cloudflare_api_token in c.secrets and "cf-TOKEN-1234" not in repr(c)
+    assert len(c.secrets) == len(set(c.secrets))
+    out = io.StringIO()
+    setup_logging(c.secrets, stream=out)
+    logging.getLogger("x").error("boom %s", "cf-TOKEN-1234")
+    assert "cf-TOKEN-1234" not in out.getvalue()
+
+
+def test_given_voice_hosted_then_startup_log_shows_voice_provider_and_model_only(tmp_path, caplog):  # voice 9.8
+    c = Config.from_env(env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON, **CLOUDFLARE_ENV))
+    with caplog.at_level(logging.INFO):
+        log_startup(c)
+    assert f"voice provider=cloudflare model={c.voice.model}" in caplog.text
+    assert "cf-TOKEN-1234" not in caplog.text and "acct-1" not in caplog.text
+
+
+def test_given_voice_off_then_startup_log_has_no_voice_provider_line(tmp_path, caplog):
+    with caplog.at_level(logging.INFO):
+        log_startup(Config.from_env(env(tmp_path)))
+    assert "voice provider=" not in caplog.text

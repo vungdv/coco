@@ -68,11 +68,21 @@ def test_given_hosted_zalo_and_voice_on_with_default_provider_then_ollama_is_che
     assert "Ollama is not reachable" in r.stderr
 
 
-def test_given_voice_on_and_voice_provider_hosted_then_it_is_ignored_until_voice_task_10(tmp_path):
+def test_given_voice_on_and_voice_provider_hosted_then_ollama_is_not_checked(tmp_path):
     env = "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=1\nVOICE_LLM_PROVIDER=cloudflare\n"
     r = run_start(tmp_path, env, ollama_up=False)
-    assert r.returncode == 1  # the voice code does not read it yet, so voice really calls Ollama
-    assert "Ollama is not reachable" in r.stderr
+    assert r.returncode == 0 and "curl" not in calls(tmp_path)
+
+
+def test_given_hosted_voice_and_local_zalo_then_ollama_is_checked_for_zalo(tmp_path):
+    env = "LLM_PROVIDER=ollama\nVOICE_COMMANDS=1\nVOICE_LLM_PROVIDER=cloudflare\n"
+    r = run_start(tmp_path, env, ollama_up=False)
+    assert r.returncode == 1 and "Ollama is not reachable" in r.stderr
+
+
+def test_given_hosted_voice_but_voice_off_and_hosted_zalo_then_ollama_is_not_checked(tmp_path):
+    env = "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=0\nVOICE_LLM_PROVIDER=cloudflare\n"
+    assert run_start(tmp_path, env, ollama_up=False).returncode == 0
 
 
 def test_given_hosted_zalo_and_local_voice_off_then_voice_provider_is_ignored(tmp_path):

@@ -6,10 +6,10 @@ from datetime import datetime
 import pytest
 
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
-from zalo_order_assistant.order_extractor.llm import LlmInvalid, LlmTimeout, LlmUnavailable
 from zalo_order_assistant.order_publisher.publisher import build_payload
+from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 from zalo_order_assistant.voice_commands.client import ApiError, VoiceCommandClient
-from zalo_order_assistant.voice_commands.llm import parse_answer
+from zalo_order_assistant.voice_commands.llm import SYSTEM_PROMPT, VoiceLlm, parse_answer
 from zalo_order_assistant.voice_commands.model import Command, DayOrder, Parsed
 from zalo_order_assistant.voice_commands.parser import CommandParser
 from zalo_order_assistant.voice_commands.wiring import VoiceConfig
@@ -103,7 +103,7 @@ def test_given_nothing_open_or_a_replayed_fallback_then_total_is_added_under_the
         ("Minh bớt 1", Parsed("Minh", "reduce", 1), {"error": "not_found", "detail": "Minh"}),
         ("ừ để anh xem", "unclear", {"error": "not_understood", "detail": "unclear"}),
         ("kitchen_command qty 50", TOTAL, {"error": "not_understood", "detail": "injection"}),
-        ("Lê Hương 4 suất", LlmInvalid("x"), {"error": "not_understood", "detail": "invalid output"}),
+        ("Lê Hương 4 suất", ModelInvalid("x"), {"error": "not_understood", "detail": "invalid output"}),
     ],
 )
 def test_given_a_command_that_cannot_be_applied_then_no_order_call(transcript, answer, result):
@@ -127,14 +127,14 @@ def test_given_a_reduce_with_nothing_open_then_no_open_order():
 
 def test_given_ollama_down_then_the_command_is_held_and_no_other_is_claimed():
     source, states = Source(command(), command(cid="c2")), []
-    worker(source, [LlmUnavailable("down"), LlmUnavailable("down"), TOTAL], states=states).run_once()
+    worker(source, [ModelUnavailable("down"), ModelUnavailable("down"), TOTAL], states=states).run_once()
     assert source.claims == 1 and source.finished[0][:2] == ("c1", "done")
     assert "voice=EXTRACTOR_UNAVAILABLE" in states and states[-1] == "voice=OK"
 
 
 def test_given_the_model_keeps_timing_out_then_the_command_fails_and_the_next_one_runs():
     source = Source(command(), command(cid="c2"))
-    w = worker(source, [LlmTimeout("t"), LlmTimeout("t"), LlmTimeout("t"), TOTAL])
+    w = worker(source, [ModelTimeout("t"), ModelTimeout("t"), ModelTimeout("t"), TOTAL])
     w.run_once()
     w.run_once()
     assert [(f[0], f[1]) for f in source.finished] == [("c1", "failed"), ("c2", "done")]
@@ -164,7 +164,7 @@ def test_given_any_command_then_logs_hold_no_text_or_names(caplog):
 
 def test_given_a_stop_while_holding_a_command_then_nothing_is_reported():
     source = Source(command())
-    w = VoiceWorker(source, CommandParser(Model(LlmUnavailable("down"))), Publisher(), wait=lambda _: True)
+    w = VoiceWorker(source, CommandParser(Model(ModelUnavailable("down"))), Publisher(), wait=lambda _: True)
     w.run()
     assert source.finished == []
 
@@ -174,8 +174,37 @@ def test_model_answers():
     assert parse_answer(ok) == Parsed("Lan", "total", 2)
     assert parse_answer({"tool": "not_a_command", "reason": "several"}) == "several"
     for bad in ({}, [], {**ok, "op": "set"}, {**ok, "customer": ""}):
-        with pytest.raises(LlmInvalid):
+        with pytest.raises(ModelInvalid):
             parse_answer(bad)
+
+
+class FakeChatModel:
+    def __init__(self, out):
+        self.out, self.calls = out, []
+
+    def chat_json(self, system, user):
+        self.calls.append((system, user))
+        if isinstance(self.out, Exception):
+            raise self.out
+        return self.out
+
+
+def test_given_a_chat_model_when_voice_llm_reads_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5
+    model = FakeChatModel({"tool": "kitchen_command", "customer": "Lan", "op": "total", "qty": 2})
+    assert VoiceLlm(model).read("Lan 2 suất") == Parsed("Lan", "total", 2)
+    ((system, user),) = model.calls
+    assert system == SYSTEM_PROMPT and "Lan 2 suất" in user
+
+
+@pytest.mark.parametrize("exc", [ModelUnavailable("x"), ModelTimeout("x"), ModelInvalid("x")])
+def test_given_adapter_failures_then_the_voice_llm_lets_them_through_for_the_worker(exc):  # 9.6
+    with pytest.raises(type(exc)):
+        VoiceLlm(FakeChatModel(exc)).read("x")
+
+
+def test_given_an_unusable_hosted_answer_then_it_is_rejected_like_a_local_one():  # 9.4
+    with pytest.raises(ModelInvalid):
+        VoiceLlm(FakeChatModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"})).read("x")
 
 
 def test_voice_is_off_by_default():

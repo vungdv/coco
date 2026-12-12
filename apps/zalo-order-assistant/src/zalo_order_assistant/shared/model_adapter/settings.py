@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 OLLAMA = "ollama"
 CLOUDFLARE = "cloudflare"
 PROVIDERS = (OLLAMA, CLOUDFLARE)
+DEFAULT_CLOUDFLARE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"  # a starting point, to be confirmed (task 15)
 
 
 def check_provider(provider: str, account_id: str, token: str, setting: str = "LLM_PROVIDER") -> str:

@@ -21,13 +21,13 @@ env_value() {
 uses_local() { case "$(echo "${1:-ollama}" | tr '[:upper:]' '[:lower:]')" in ollama) return 0 ;; *) return 1 ;; esac; }
 
 zalo_provider=$(env_value LLM_PROVIDER)
+voice_provider=$(env_value VOICE_LLM_PROVIDER)
 voice_on=$(echo "$(env_value VOICE_COMMANDS)" | tr '[:upper:]' '[:lower:]')
 need_local=no
 uses_local "$zalo_provider" && need_local=yes
 case "$voice_on" in
   1 | true | yes | on)
-    # Voice always uses Ollama until voice-commands task 10 makes the code read VOICE_LLM_PROVIDER; ignore it here.
-    need_local=yes
+    uses_local "$voice_provider" && need_local=yes # voice is local unless VOICE_LLM_PROVIDER says otherwise
     ;;
 esac
 

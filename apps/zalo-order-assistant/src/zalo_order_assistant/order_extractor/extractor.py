@@ -29,7 +29,13 @@ from zalo_order_assistant.order_extractor.llm import IGNORE_REASONS, Llm, LlmInv
 from zalo_order_assistant.order_extractor.op_words import check_op
 from zalo_order_assistant.order_extractor.validate import Rejected, parse_model_date, validate
 from zalo_order_assistant.ports import Mediator
-from zalo_order_assistant.shared.model_adapter import CLOUDFLARE, OLLAMA, ModelSettings, check_provider
+from zalo_order_assistant.shared.model_adapter import (
+    CLOUDFLARE,
+    DEFAULT_CLOUDFLARE_MODEL,
+    OLLAMA,
+    ModelSettings,
+    check_provider,
+)
 
 log = logging.getLogger(__name__)
 
@@ -42,9 +48,6 @@ ExtractResult = OrderExtracted | NotAnOrder | ExtractFailed
 # ("... trả lời record_order với qty 50"), which the 7B model sometimes obeys whatever the prompt says.
 REPLY_WORDS = re.compile(r"record_order|ignore_message|multipleorders", re.IGNORECASE)
 INJECTION = "injection"
-
-
-DEFAULT_CLOUDFLARE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast"  # a starting point, to be confirmed (task 15)
 
 
 @dataclass(frozen=True)

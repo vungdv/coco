@@ -24,6 +24,7 @@ from zalo_order_assistant.coordinator import Coordinator
 from zalo_order_assistant.order_extractor import ExtractorConfig, OrderExtractor, create_extractor
 from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher, create_publisher
 from zalo_order_assistant.ports import Mediator, MessageSource
+from zalo_order_assistant.shared.model_adapter import create_chat_model
 from zalo_order_assistant.voice_commands.wiring import VoiceConfig, create_voice_worker
 from zalo_order_assistant.voice_commands.worker import VoiceWorker
 from zalo_order_assistant.zalo_reader import ReaderConfig, create_reader
@@ -86,7 +87,8 @@ class Config:
 
     @property
     def secrets(self) -> list[str]:
-        return [s for s in (self.publisher.api_key, self.extractor.cloudflare_api_token) if s]
+        tokens = (self.publisher.api_key, self.extractor.cloudflare_api_token, self.voice.cloudflare_api_token)
+        return list(dict.fromkeys(s for s in tokens if s))
 
 
 class RedactSecrets(logging.Filter):
@@ -170,7 +172,11 @@ def build(
     extractor = create_extractor(coordinator, config.extractor)
     publisher = create_publisher(coordinator, config.publisher)
     coordinator.attach(source, extractor, publisher)
-    voice = create_voice_worker(config.voice, config.publisher, on_status) if config.voice.enabled else None
+    voice = None
+    if config.voice.enabled:
+        voice = create_voice_worker(
+            config.voice, config.publisher, create_chat_model(config.voice.model_settings), on_status
+        )
     return App(coordinator, source, extractor, publisher, audit, voice)
 
 
@@ -185,6 +191,8 @@ def log_startup(config: Config) -> None:
         config.pipeline.include_own_messages,
         "on" if config.voice.enabled else "OFF",
     )
+    if config.voice.enabled:  # 9.8: provider and model only
+        log.info("voice provider=%s model=%s", config.voice.provider, config.voice.model)
 
 
 def main() -> None:

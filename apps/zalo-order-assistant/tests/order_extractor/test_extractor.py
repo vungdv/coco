@@ -565,14 +565,6 @@ def test_given_the_facade_names_then_they_are_the_adapter_kinds():
     assert (LlmUnavailable, LlmTimeout, LlmInvalid) == (ModelUnavailable, ModelTimeout, ModelInvalid)
 
 
-def test_given_the_facade_chat_json_then_it_asks_the_local_client():  # voice parser keeps working (ADR-0018)
-    from zalo_order_assistant.order_extractor.llm import chat_json
-
-    s = Session(content('{"tool": "x"}'))
-    assert chat_json(s, "http://o", "qwen", 5, "sys", "usr") == {"tool": "x"}  # type: ignore[arg-type]
-    assert s.sent["model"] == "qwen"
-
-
 def test_config_provider_defaults_and_validation():  # 9.2-9.4
     assert ExtractorConfig.from_env({}).provider == "ollama"
     hosted = ExtractorConfig.from_env(

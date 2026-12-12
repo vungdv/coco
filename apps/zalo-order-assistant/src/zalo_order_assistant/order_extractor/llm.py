@@ -11,8 +11,6 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Protocol
 
-import requests
-
 from zalo_order_assistant.events import Op
 from zalo_order_assistant.order_extractor.calendar import WEEKDAY_NAMES, day_word_table
 from zalo_order_assistant.shared.model_adapter import (
@@ -20,7 +18,6 @@ from zalo_order_assistant.shared.model_adapter import (
     ModelInvalid,
     ModelTimeout,
     ModelUnavailable,
-    OllamaChatModel,
 )
 
 # The failure kinds now live in the model adapter; the old names stay for callers (facade).
@@ -125,8 +122,3 @@ class ModelLlm:
     def classify(self, text: str, created: date, day: date | None = None) -> Answer:
         user = "MESSAGE (data):\n<<<\n" + text + "\n>>>"
         return parse_answer(self.model.chat_json(system_prompt(created, day), user))
-
-
-def chat_json(http: requests.Session, url: str, model: str, timeout: float, system: str, user: str) -> object:
-    """Facade kept for the voice parser until it moves to the adapter (ADR-0018): the local client."""
-    return OllamaChatModel(model, url, timeout, session=http).chat_json(system, user)

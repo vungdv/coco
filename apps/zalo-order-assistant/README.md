@@ -90,6 +90,8 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_MODEL` | empty, empty, see [LLM routing](../../docs/architecture/llm-routing.md#2-providers) | Hosted model, read only when `LLM_PROVIDER=cloudflare`. The token is secret and never logged. |
 | `LLM_TIMEOUT_SECONDS` | `20` | Per message. |
+| `VOICE_LLM_PROVIDER` | `ollama` | Where the chef's spoken commands are understood, separately from `LLM_PROVIDER`: `ollama` (this computer, whatever `LLM_PROVIDER` is) or `cloudflare` (hosted; sends the transcript to Cloudflare, so tell your customers first). Read only while `VOICE_COMMANDS=1`; a wrong value, or a hosted choice without the Cloudflare account or token, stops the start and names the setting. |
+| `VOICE_OLLAMA_MODEL`, `VOICE_CLOUDFLARE_MODEL`, `VOICE_LLM_TIMEOUT_SECONDS` | `OLLAMA_MODEL`, `CLOUDFLARE_MODEL`, `15` | Voice's own model and per-command timeout. The Cloudflare account and token are shared with Zalo. |
 | `MAX_ATTEMPTS` | `5` | Tries for a message that keeps timing out, before it is given up and noted. |
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
@@ -185,7 +187,7 @@ If step 1 shows `scope=search candidates=0`, open the search results in Chrome D
 
 The chef can hold the talk button in the kitchen app and say what to change. This tool reads those commands and applies them. Design: [voice-commands](../../docs/specs/voice-commands/2.design.md).
 
-**Turn it on:** deploy the app's Voice Command API first (`supabase/functions/voice-commands` in this repo), then set `VOICE_COMMANDS=1` in `.env` and restart. It uses the same `SUPABASE_URL`, `SUPABASE_API_KEY` and local model as the Zalo reading (voice stays on the local model even if Zalo messages are hosted). Only then turn on the button in the app (`VITE_VOICE=1`).
+**Turn it on:** deploy the app's Voice Command API first (`supabase/functions/voice-commands` in this repo), then set `VOICE_COMMANDS=1` in `.env` and restart. It uses the same `SUPABASE_URL`, `SUPABASE_API_KEY` and local model as the Zalo reading. Voice uses the local model unless you set `VOICE_LLM_PROVIDER=cloudflare` (section 4), even if Zalo messages are hosted. A hosted voice model is not measured yet (voice-commands task 10), so check it with `scripts/check_voice.py` first. Only then turn on the button in the app (`VITE_VOICE=1`).
 
 | The chef says | What happens |
 |---|---|
@@ -209,7 +211,7 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | Sign | Meaning |
 |---|---|
 | The app shows "Trợ lý chưa nhận" | This tool is not running, or `VOICE_COMMANDS` is not `1` |
-| `[status] voice=EXTRACTOR_UNAVAILABLE` | Ollama is stopped or the model is missing (voice is always local until voice-commands task 10) |
+| `[status] voice=EXTRACTOR_UNAVAILABLE` | Voice's model cannot be reached: with `VOICE_LLM_PROVIDER=ollama` (the default) Ollama is stopped or the model is missing; with `cloudflare`, see the hosted row above |
 | `[status] voice=PUBLISHER_UNAUTHORIZED` | Wrong or revoked `SUPABASE_API_KEY` |
 | `[status] voice=PUBLISHER_UNAVAILABLE` | Supabase unreachable, or the function is not deployed |
 

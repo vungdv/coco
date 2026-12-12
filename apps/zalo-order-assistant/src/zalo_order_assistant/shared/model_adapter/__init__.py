@@ -7,6 +7,7 @@ from zalo_order_assistant.shared.model_adapter.port import ChatModel
 from zalo_order_assistant.shared.model_adapter.router import create_chat_model
 from zalo_order_assistant.shared.model_adapter.settings import (
     CLOUDFLARE,
+    DEFAULT_CLOUDFLARE_MODEL,
     OLLAMA,
     PROVIDERS,
     ModelSettings,
@@ -15,6 +16,7 @@ from zalo_order_assistant.shared.model_adapter.settings import (
 
 __all__ = [
     "CLOUDFLARE",
+    "DEFAULT_CLOUDFLARE_MODEL",
     "OLLAMA",
     "PROVIDERS",
     "ChatModel",

@@ -1,4 +1,4 @@
-"""The local model reads one chef command: who, what and how many (spec v3 §4.1, §4.2).
+"""The model reads one chef command: who, what and how many (spec v3 §4.1, §4.2).
 
 It never sees the day's customer list (V4): matching is done in code, so a misheard name cannot be "corrected" to
 the wrong person.
@@ -6,9 +6,7 @@ the wrong person.
 
 from __future__ import annotations
 
-import requests
-
-from zalo_order_assistant.order_extractor.llm import LlmInvalid, chat_json
+from zalo_order_assistant.shared.model_adapter import ChatModel, ModelInvalid
 from zalo_order_assistant.voice_commands.checks import OPS
 from zalo_order_assistant.voice_commands.model import Parsed
 
@@ -56,18 +54,19 @@ def parse_answer(obj: object) -> Parsed | str:
         reason = obj.get("reason")
         return reason if reason in REASONS else "unclear"
     if not isinstance(obj, dict) or obj.get("tool") != "kitchen_command":
-        raise LlmInvalid("unknown tool")
+        raise ModelInvalid("unknown tool")
     customer, op = obj.get("customer"), obj.get("op")
     if not isinstance(customer, str) or not customer.strip() or op not in OPS:
-        raise LlmInvalid("bad command")
+        raise ModelInvalid("bad command")
     return Parsed(customer.strip(), op, obj.get("qty"))
 
 
 class VoiceLlm:
-    def __init__(self, model: str, url: str, timeout: float, session: requests.Session | None = None) -> None:
-        self.model, self.url, self.timeout = model, url.rstrip("/"), timeout
-        self.http = session or requests.Session()
+    """Builds the prompt, asks a ChatModel, parses the answer. Knows no provider."""
+
+    def __init__(self, model: ChatModel) -> None:
+        self.model = model
 
     def read(self, transcript: str) -> Parsed | str:
         user = "COMMAND (data):\n<<<\n" + transcript + "\n>>>"
-        return parse_answer(chat_json(self.http, self.url, self.model, self.timeout, SYSTEM_PROMPT, user))
+        return parse_answer(self.model.chat_json(SYSTEM_PROMPT, user))

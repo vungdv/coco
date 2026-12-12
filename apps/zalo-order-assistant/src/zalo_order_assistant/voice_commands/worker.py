@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import TypeVar
 
 from zalo_order_assistant.events import FailureKind, Op, Order, OrderNotApplied, OrderPublished, PublishFailed
-from zalo_order_assistant.order_extractor.llm import LlmTimeout, LlmUnavailable
+from zalo_order_assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
 from zalo_order_assistant.voice_commands.apply import add_instead, done, plan
 from zalo_order_assistant.voice_commands.client import ApiError
 from zalo_order_assistant.voice_commands.model import Command, Failed
@@ -126,11 +126,11 @@ class VoiceWorker:
         while True:
             try:
                 return self._parser.parse(command)
-            except LlmUnavailable:
+            except ModelUnavailable:
                 self._set_state("EXTRACTOR_UNAVAILABLE")
                 unavailable += 1
                 self._back_off(unavailable)
-            except LlmTimeout:
+            except ModelTimeout:
                 attempts += 1
                 if attempts >= self._cfg.max_attempts:
                     return Failed("assistant_error", "model timeout")

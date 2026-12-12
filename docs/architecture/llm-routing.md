@@ -99,7 +99,6 @@ Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass 
 | No hosted-model report for either use | Accuracy, latency against the timeouts, cost and quota are unknown | zalo-intake task 15, voice-commands task 10, [R-9](risks.md) |
 | The hosted endpoint and JSON mode for the chosen model are unconfirmed | The contract in §2 may need changing | zalo-intake task 15 |
 | Voice latency during a Zalo backfill is not measured | Both uses share one local model, so a command can wait behind a backfill | voice-commands task 7, [R-5](risks.md) |
-| The voice worker still imports the Ollama client of the extractor | The adapter does not serve it until it moves | [TD-2](risks.md), voice-commands task 10 |
 | Fixture sets are synthetic and small (105 messages, 81 commands) | A real chat may differ; 100 % on 105 is not a promise | Add real, anonymised cases as they appear |
 | No run-time comparison of providers | Owner switches by trial, on the fixture set | Non-goal (zalo-intake story 9) |
 | Hosted use sends customers' text to a third party abroad | Duties as in [R-8](risks.md); the owner's notice to customers | [R-9](risks.md), [Q-SEC-9](quality/security.md) |

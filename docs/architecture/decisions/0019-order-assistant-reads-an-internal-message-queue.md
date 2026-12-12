@@ -20,7 +20,7 @@ The pictures do not match how the code runs. The voice components diagram shows 
 
 - **Simplicity**: one way in for every input, and one component that turns an input into an order line. The components diagram shows the run order: each arrow is one call (AGENTS.md P1, walkable architecture).
 - **Channels are adapters**: a channel knows how to read its source and how to answer it, and nothing about orders. A new channel adds an adapter and an intent, and changes nothing in the Order Assistant.
-- **Standard envelope**: every input is a CloudEvent (AGENTS.md P1.2). Its `source` and `id` give the idempotency key from the channel all the way to the ledger.
+- **Standard envelope**: every input is a CloudEvent (AGENTS.md P1.2). The channel named in its `source`, with its `id`, gives the idempotency key from the channel all the way to the ledger.
 - **Nothing lost, nothing done twice**: an input survives a crash or a restart. A replayed input writes no second line.
 - **Discipline in data, not in code paths**: what an input may do is decided by code from the event's `source`, which says which channel put it. The model never decides it.
 - **No unchecked write**: order lines are immutable ([ADR-0003](0003-orders-as-an-append-only-ledger.md)). A wrong line can be traced, but not undone, so every write is checked before it is sent.
@@ -99,7 +99,7 @@ flowchart LR
 | Part | Does | Never does |
 |---|---|---|
 | Channel | Reads its source, wraps each input as a CloudEvent and puts it in the queue. Takes the outcome back and answers its source: Zalo records it (the Assistant never sends on Zalo, [ADR-0011](0011-read-zalo-through-zalo-web.md)), voice acks it with `PATCH` ([ADR-0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md)). Then closes the event. | Understand text, call the model or the Order API |
-| Message queue | Stores events durably, removes duplicates by `(source, id)`, hands them out one at a time in a fixed order, holds a retried event until its delay ends, dead-letters an event after its last attempt, and routes each outcome back to the channel that put the event. | Read `data`, decide anything about orders |
+| Message queue | Stores events durably, removes duplicates by `(channel, id)`, hands them out one at a time in a fixed order, holds a retried event until its delay ends, dead-letters an event after its last attempt, and routes each outcome back to the channel that put the event. | Read `data`, decide anything about orders |
 | Order Assistant | Takes one event at a time, picks the intent from the event's source, runs the agent, checks the proposal, writes the one line and settles the event. Owns the trace, the status line and one named retry policy for every outbound call. | Read a source, answer a source, choose its own intent |
 
 ### The message queue
@@ -114,11 +114,11 @@ flowchart LR
 | `time` | When the customer sent it | When the chef spoke it |
 | `subject` | `zalo:<sender_id>` | None |
 | `traceparent` | A new trace, started when the message is read | The trace of the claim |
-| `data` | Text, sender name | Transcript, the board's date, the day's orders from the claim |
+| `data` | Text, sender name, whether it is the shop's own message | Transcript, the board's date, the day's orders from the claim |
 
-`(source, id)` is unique in the queue, so the queue's duplicate check replaces the `AckedStore`. The same pair becomes the Order API's idempotency key `(source, external_id)`.
+**The key.** The channel is the channel part of `source`: `zalo` or `voice`. `(channel, id)` is unique in the queue, so the queue's duplicate check replaces the `AckedStore`. The same pair is the Order API's idempotency key `(source, external_id)`, with the same values as today: `source` is `zalo` or `voice`, never the full path. So the board's mic icon and `claim_voice_command`, which both look for `source = 'voice'`, keep working, and today's `AckedStore` keys move into the queue as `('zalo', key)` without a second line being written.
 
-**One lane.** The queue has one lane, and the Order Assistant has one worker that takes one event at a time. Today's volume is a few hundred messages a day, so one worker is enough. The order is fixed: a waiting voice event is taken before any Zalo event, and otherwise the oldest event goes first. Voice comes first because the chef is waiting at the board and the command's 2-minute lease is running. Within one channel the oldest event always goes first, so a Zalo "add 2" is handled before the "reduce 1" that follows it. When events from the two channels touch the same customer, the ledger's conditional ops decide (discipline 6).
+**One lane.** The queue has one lane, and the Order Assistant has one worker that takes one event at a time. Today's volume is a few hundred messages a day, so one worker is enough. The order is fixed: a waiting voice event is taken before any Zalo event, and otherwise the oldest event goes first. Voice comes first because the chef is waiting at the board and the command's 2-minute lease is running. Within one channel the oldest event always goes first, so a Zalo "add 2" is handled before the "reduce 1" that follows it. This holds through retries too: `take` hands out only the oldest open event of each channel, so while that event waits for its retry delay, the later events of its channel wait behind it. Events of the other channel go on. When events from the two channels touch the same customer, the ledger's conditional ops decide (discipline 6).
 
 When the volume grows, or the take-to-settle latency shows events waiting too long, the lane can be split into one lane per channel, each with its own worker. The queue would pick the lane from the channel part of the event's `source` (`/channels/zalo/…`, `/channels/voice/…`). Channels and intents would not change. That is a later decision.
 
@@ -134,15 +134,17 @@ stateDiagram-v2
   closed --> [*]
 ```
 
-- **put** is idempotent. A duplicate returns the stored event. The channel then decides what to do: Zalo ignores it. Voice acks the stored outcome again, because the Voice Command API hands a command out again when its earlier ack never arrived.
-- **take** marks the event `processing`. When the process starts, every `processing` event goes back to `queued`. There is one consumer process, so no lease is needed.
-- **release** puts the event back with a "not before" time, like a visibility timeout. This is how the Order Assistant's retry policy waits without sleeping.
-- **settle** stores the outcome: `done`, `not_an_order`, `not_applied` or `failed`, with a reason code. The outcome replaces today's audit log (FR-8). A dead-lettered event is one settled as `failed` with `retry_cap`.
-- **close** is called by the channel after it has answered its source. If a voice ack fails, the channel does not close the event: it stays `settled` and the channel retries the ack. When an event closes, its `data` is erased. The key, the type, the outcome and the reason stay, so a re-read message is still recognised (NFR-3, least data).
+- **put** is idempotent. A duplicate returns the stored event. The channel then decides what to do: Zalo ignores it. Voice acks the stored outcome again, because the Voice Command API hands a command out again when its earlier ack never arrived. If the stored event has no outcome yet, the voice channel acks nothing and waits for the outcome.
+- **take** marks the event `processing` and counts one attempt. There is one consumer process, so no lease is needed. When the process starts, a `processing` event was cut off by a crash. It goes back to `queued` if it has attempts left, and is dead-lettered if it has none. So an input that crashes the process stops after `MAX_ATTEMPTS` starts and does not block the queue.
+- **release** puts the event back with a "not before" time, like a visibility timeout. This is how the Order Assistant's retry policy waits without sleeping. The event keeps its place at the head of its channel.
+- **settle** stores the outcome: `done`, `not_an_order`, `not_applied`, `skipped` or `failed`, with a reason code. The outcome replaces today's audit log ([zalo-intake 7.1, 7.2](../../specs/zalo-intake/1.requirements.md)). Its "given up" status is an event settled as `failed` with `retry_cap`, which is how an event is dead-lettered.
+- **close** is called by the channel after it has answered its source. If a voice ack fails, the channel does not close the event: it stays `settled` and the channel retries the ack. When the process starts, the queue hands every `settled` event that is not closed to its channel's outcome handler again, so a crash between `settle` and `close` is finished on the next start. The voice channel then acks again, and treats `409` (the command is no longer `processing`) as already answered and closes the event. When an event closes, its `data` is erased. The key, the type, the outcome and the reason stay, so a re-read message is still recognised and saves nothing new ([zalo-intake 6.2](../../specs/zalo-intake/1.requirements.md)) while its text is gone (least data).
 
-**Back-pressure.** Each channel has a limit on the events it may have in the queue that are not closed. The voice channel may have one, so it claims a new command only after the last one has closed. Together with voice going first, a command never waits locally while its 2-minute lease runs out. The Zalo channel has no limit, because Zalo Web keeps the messages anyway.
+**Back-pressure.** Each channel has a limit on the events it may have in the queue that are not closed. The voice channel may have one, so it claims a new command only after the last one has closed. Together with voice going first, a command does not sit in the local queue while other work runs.
 
-**Failures** keep today's three kinds. A systemic failure, such as the model or the Order API being down, holds the queue and retries without limit. The queue's state is shown on the status line. A per-message failure is released with backoff up to `MAX_ATTEMPTS` and then dead-lettered. A permanent failure is settled as `failed` at once. A voice ack that keeps failing, for example because Supabase cannot be reached, is a systemic failure of the voice channel. The event stays `settled`, so the voice channel is at its limit and claims no new command. Zalo events go on being handled. The channel retries the ack without limit under the same named retry policy, and the status line shows that the voice channel is waiting for an ack.
+**The voice deadline.** Retries could still outlast the lease: 5 attempts of up to 15 s with backoff is about 105 s, plus up to 20 s behind a Zalo event. So each voice event has a deadline of 90 s from its claim, under the 2-minute lease. When the deadline passes, the worker stops retrying and settles the event `failed` with `deadline`, whatever the kind of failure, and the chef sees the command fail and can say it again. A systemic failure therefore holds voice events only until their deadline. The Zalo channel has no limit, because Zalo Web keeps the messages anyway.
+
+**Failures** keep today's three kinds. A systemic failure, such as the model or the Order API being down, holds the queue and retries without limit, except that a voice event stops at its deadline. The queue's state is shown on the status line. A per-message failure is released with backoff up to `MAX_ATTEMPTS` and then dead-lettered. A permanent failure is settled as `failed` at once. A voice ack that keeps failing, for example because Supabase cannot be reached, is a systemic failure of the voice channel. The event stays `settled`, so the voice channel is at its limit and claims no new command. Zalo events go on being handled. The channel retries the ack without limit under the same named retry policy, and the status line shows that the voice channel is waiting for an ack.
 
 ### Inside the Order Assistant
 
@@ -188,6 +190,8 @@ flowchart LR
 | Intent | Data that sets the agent's discipline for one channel (below). | Hold code paths |
 | Proposal checks | The checks of today's `checks.py`, `op_words.py`, `validate.py` and `names.py`, chosen by the intent. | Call the model |
 
+**How the intent guards a write.** A Zalo message can cancel, reduce or change only its sender's own order. The customer of the line is the event's `subject`, which the Zalo channel sets from the sender's Zalo id. The worker binds it before the agent runs. The `zalo` intent's proposal has no customer field, and `my_open_orders()` takes no arguments. So a message that names someone else, or tells the model to act for someone else, cannot move the line to another customer. The ledger then applies the cancel only to an open order of that customer (discipline 6). A message with no `subject`, such as the shop's own, has no sender to guard, so it may only add and gets no read tools (see the intent table).
+
 ### Intents
 
 An intent is a named, versioned record. Code chooses it from the event's `source`, which the channel sets: an event from `/channels/zalo/…` gets the `zalo` intent, and one from `/channels/voice/…` gets the `voice` intent. For now the `type` plays no part in the choice. The text in `data` and the model's answer cannot choose or change it.
@@ -195,10 +199,13 @@ An intent is a named, versioned record. Code chooses it from the event's `source
 | Field | `zalo` (source `/channels/zalo/…`) | `voice` (source `/channels/voice/…`) |
 |---|---|---|
 | Who sent it, trust | A customer; untrusted | Staff; trusted |
-| Customer | The event's `subject` (`zalo:<sender_id>`) | A spoken name, matched by code against the day's orders |
+| Customer | The event's `subject` (`zalo:<sender_id>`). With no `subject`, the sender name in `data` | A spoken name, matched by code against the day's orders |
+| Skipped by code, before the model | A sender with no name, and the shop's own messages when they are excluded: settled `skipped` | None |
+| With no `subject` | May only add, for the sender name, and gets no read tools. Any other op is settled `not_applied` with `no_sender_id` | Not used |
 | Day | Day words in the text, resolved by code | The board's date; day words must agree |
 | Ops it may propose | add, reduce, set, cancel, note | add, reduce, set (total), cancel, delete |
-| Read tools | `my_open_orders()`, the sender's own orders only | `day_orders()`, the day's orders from `data` |
+| Proposal fields | op, quantity, day, note. No customer: the worker sets it from `subject` | op, quantity, day, the spoken name. Code matches the name |
+| Read tools | `my_open_orders()`: the sender's own open orders, as day, quantity and delivered. No names or ids | `order_of(spoken_name)`: code matches the name with `names.py` against the day's orders in `data`, and returns only that customer's quantity and delivered, or `no_match` or `ambiguous`. Never the list of customers |
 | Proposal checks | Reply words, op word, number, day | Reply words, op word, number, name words, day |
 | Fallback | None | `set` with no open order → `add`, same key |
 | Limits | 1 step (today's one answer) until the spike passes; 20 s | 1 step until the spike passes; 15 s |
@@ -211,17 +218,19 @@ An intent is a named, versioned record. Code chooses it from the event's `source
 2. **Code picks the intent.** It picks from the event's source alone. A new channel is a new source and a new intent.
 3. **Tools only read, and only in scope.** The model gets the intent's read tools and nothing else. Each tool limits its own data, so an injected instruction cannot widen it.
 4. **A write is a proposal.** The agent never calls the Order API. The worker runs the intent's proposal checks first, and sends the line only if they pass. A failed check is a reject with a reason code, never a guess (as in ADR-0009).
-5. **One write per event.** The idempotency key is the event's `(source, id)`. Only the intent's own fallback reuses that key. If the event is replayed and the model proposes something else, the ledger answers `idempotency_conflict` and keeps the first line. The event is then settled with the stored line.
+5. **One write per event.** The idempotency key is the event's `(channel, id)`. Only the intent's own fallback reuses that key. If the event is replayed and the model proposes something else, the ledger answers `idempotency_conflict` and keeps the first line. The event is then settled with the stored line.
 6. **The ledger decides.** What the agent read is a hint. The line still uses the ledger's conditional ops (`set` and `reduce` answer `409 no_open_order`), so a change made after the read, for example by an event from the other channel, cannot corrupt anything.
 7. **Every loop has limits.** When the steps or the deadline run out, the result is `Reject(assistant_error)`.
-8. **Every decision is recorded.** The log line carries the event type, the intent and its version, the names of the tools called, the proposal's op, the check result, the outcome and the `trace_id`. It never carries the text or a name (Q-SEC-3). The queue exports its depth per channel, the age of its oldest event, the number of dead-lettered events, and the age of the oldest `settled` event that is not closed. The Order Assistant exports, per intent and version: events by outcome and reason code, the steps used per event, the events that hit their step or deadline limit, model calls per event, and a latency histogram from take to settle. Metrics go out over OTLP, like the traces.
+8. **Every decision is recorded.** The log line carries the event type, the intent and its version, the names of the tools called, the proposal's op, the check result, the outcome and the `trace_id`. It never carries the text or a name ([Q-SEC-4](../quality/security.md)). The queue exports its depth per channel, the age of its oldest event, the number of dead-lettered events, and the age of the oldest `settled` event that is not closed. The Order Assistant exports, per intent and version: events by outcome and reason code, the steps used per event, the events that hit their step or deadline limit, model calls per event, and a latency histogram from take to settle. Metrics go out over OTLP, like the traces.
 9. **Accuracy is measured per intent.** The pass bar holds before an intent or a model change goes live.
 
 ### Contracts this needs
 
 - **The internal queue port**: `put`, `take`, `release`, `settle`, `close`, and an outcome handler per channel. Channels and the Order Assistant import only this port and the event types. Contract tests run the same suite against the SQLite queue and an in-memory fake.
 - **A read contract from the order ledger** for `my_open_orders()`, such as `GET /orders?customer_id=&delivery_date=`. The Order API has only `POST /orders` today. This is its own change in the order-ledger context (AGENTS.md P2.2). Until it exists, the `zalo` intent has no read tools.
-- `day_orders()` uses the orders that the Voice Command API's claim already returns, so it needs no new contract.
+- `order_of(spoken_name)` uses the orders that the Voice Command API's claim already returns, so it needs no new contract.
+
+**What the model may see.** The tools return no customer names, ids or lists, so [Q-SEC-9](../quality/security.md) holds unchanged on a hosted model: 0 sender names or ids in a Zalo request, 0 customer lists in a voice request. The voice design's rule that the model never sees the day's customer list also holds: `order_of` takes the name the chef already spoke, and code, not the model, matches it to a customer.
 
 ### Order of migration
 

@@ -27,6 +27,7 @@ export function validate(b: Record<string, unknown>) {
   else if (op === 'note' && !(b.message as string | undefined)?.trim()) f.message = 'required for note' // E15
   if (b.external_id !== undefined && b.external_id !== null && typeof b.external_id !== 'string') f.external_id = 'must be a string'
   if (b.source !== undefined && (typeof b.source !== 'string' || !b.source)) f.source = 'must be a non-empty string'
+  if (b.next_open_order !== undefined && typeof b.next_open_order !== 'boolean') f.next_open_order = 'must be a boolean'
   if (b.placed_at !== undefined && (typeof b.placed_at !== 'string' || !DATE_TIME.test(b.placed_at) ||
       Number.isNaN(Date.parse(b.placed_at)))) f.placed_at = 'must be an RFC 3339 date-time with offset'
   return f

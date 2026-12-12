@@ -73,3 +73,7 @@ Deno.test('Given a note over 2000 characters, Then a message error (E15)', () =>
   assertEquals(validate({ ...note, message: 'a'.repeat(2000) }), {})
   assertEquals(Object.keys(validate({ ...note, message: 'a'.repeat(2001) })), ['message'])
 })
+Deno.test('Given next_open_order that is not a boolean, Then a next_open_order error (order-ledger 9.1)', () => {
+  assertEquals(validate({ ...note, message: 'x', next_open_order: true }), {})
+  assertEquals(Object.keys(validate({ ...note, message: 'x', next_open_order: 'yes' })), ['next_open_order'])
+})

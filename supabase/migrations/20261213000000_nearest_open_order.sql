@@ -1,9 +1,11 @@
--- order-ledger task 8 (requirements 9.1, 9.2): a reduce, set or cancel for a day on which the customer has no open
--- order goes to the customer's nearest open order after that day, in the same restaurant; the answer's order carries
--- that order's delivery_date. With none on or after that day, the answer stays no_open_order. delete and note are
--- unchanged: they still need an open order on the day named.
--- Same signature and grants as before, so every caller keeps working; only the body changes. A replay of a line that
--- went to a later day is still a replay (the stored order is on a later day than the one asked for).
+-- order-ledger task 8 (requirements 9.1, 9.2): when the caller opts in (p_nearest_open), a reduce, set or cancel for a
+-- day on which the customer has no open order goes to the customer's nearest open order after that day, in the same
+-- restaurant; the answer's order carries that order's delivery_date. With none on or after that day, the answer stays
+-- no_open_order. delete and note are never redirected. Without the opt-in the behaviour is unchanged, so the voice
+-- commands keep their no_open_order answer (voice-commands 3.2, 4.6); the Zalo publisher opts in (zalo-intake 4.8).
+-- A new trailing argument changes the signature, so the old function is dropped and the grants set again.
+-- A replay of a line that went to a later day is still a replay (the stored order is on a later day than asked).
+drop function public.place_order_line(date, text, int, text, text, text, text, text, timestamptz, uuid, uuid);
 create or replace function public.place_order_line(
   p_delivery_date date,
   p_op text default 'add',
@@ -15,7 +17,8 @@ create or replace function public.place_order_line(
   p_message text default '',
   p_placed_at timestamptz default null,
   p_created_by uuid default null,
-  p_restaurant_id uuid default null -- required: the defaults before it force a default here; null is refused
+  p_restaurant_id uuid default null, -- required: the defaults before it force a default here; null is refused
+  p_nearest_open boolean default false -- 9.1: reduce, set, cancel with no open order that day go to the next open one
 ) returns jsonb language plpgsql security definer set search_path = public as $$
 declare
   v_customer_id text := coalesce(nullif(trim(p_customer_id), ''), lower(nullif(trim(p_customer_name), '')));
@@ -35,9 +38,31 @@ begin
           or p_op = 'note' and p_quantity is null and p_message ~ '\S', false) then
     raise exception 'invalid op/quantity: % %', p_op, p_quantity using errcode = '22023'; end if;
 
-  -- Serialise one customer-day of one restaurant (order-ledger 2.5) and one idempotency key.
-  perform pg_advisory_xact_lock(hashtext(p_restaurant_id || '|' || v_customer_id || '|' || p_delivery_date));
-  if p_external_id is not null then
+  -- Lock order, for every caller: the requested day, then (9.1) later days in ascending order, then the idempotency
+  -- key. The key is last because add_order and apply_order_command take the day first and reach the key from there.
+  perform pg_advisory_xact_lock(hashtext(p_restaurant_id || '|' || v_customer_id || '|' || p_delivery_date)); -- 2.5
+
+  select * into v_order from orders
+  where restaurant_id = p_restaurant_id and customer_id = v_customer_id and delivery_date = p_delivery_date
+    and not delivered and deleted_at is null;
+  if not found and p_nearest_open and p_op in ('reduce', 'set', 'cancel') then
+    -- 9.1: nothing open that day, so look for the customer's nearest open order after it. Each later day's lock is
+    -- taken in ascending day order (never back), and the order is read again under the lock: one delivered or
+    -- deleted meanwhile is skipped. Nothing found leaves v_order unset: the replay check and 9.2 answer below.
+    loop
+      select * into v_next from orders
+      where restaurant_id = p_restaurant_id and customer_id = v_customer_id and delivery_date > v_day
+        and not delivered and deleted_at is null
+      order by delivery_date limit 1;
+      exit when not found;
+      perform pg_advisory_xact_lock(hashtext(p_restaurant_id || '|' || v_customer_id || '|' || v_next.delivery_date));
+      select * into v_order from orders where id = v_next.id and not delivered and deleted_at is null;
+      exit when found;
+      v_day := v_next.delivery_date;
+    end loop;
+  end if;
+
+  if p_external_id is not null then -- one idempotency key at a time
     perform pg_advisory_xact_lock(hashtext(p_restaurant_id || '|' || p_source || '|' || p_external_id));
     select * into v_line from order_lines
     where restaurant_id = p_restaurant_id and source = p_source and external_id = p_external_id;
@@ -46,40 +71,19 @@ begin
       return jsonb_build_object(
         'status', case when v_line.op = p_op and v_line.requested_quantity is not distinct from p_quantity
           and v_line.message = coalesce(p_message, '') and (v_order.delivery_date = p_delivery_date
-          or p_op in ('reduce', 'set', 'cancel') and v_order.delivery_date > p_delivery_date) -- 9.1: it went to a later day
+          or p_nearest_open and p_op in ('reduce', 'set', 'cancel') and v_order.delivery_date > p_delivery_date) -- 9.1
           and v_order.customer_id = v_customer_id and (p_placed_at is null or v_line.placed_at = p_placed_at)
           then 'replayed' else 'conflict' end,
         'order', order_json(v_order.id), 'line', to_jsonb(v_line) - 'restaurant_id');
     end if;
   end if;
 
-  select * into v_order from orders
-  where restaurant_id = p_restaurant_id and customer_id = v_customer_id and delivery_date = p_delivery_date
-    and not delivered and deleted_at is null;
-  if not found then
-    if p_op in ('reduce', 'set', 'cancel') then
-      -- 9.1: nothing open that day, so the change goes to the customer's nearest open order after it. Each later day's
-      -- lock is taken in ascending day order (never back), so two such changes can't wait on each other, and the order
-      -- is read again under the lock: one delivered or deleted meanwhile is skipped.
-      loop
-        select * into v_next from orders
-        where restaurant_id = p_restaurant_id and customer_id = v_customer_id and delivery_date > v_day
-          and not delivered and deleted_at is null
-        order by delivery_date limit 1;
-        if not found then -- 9.2: nothing open on or after that day
-          return jsonb_build_object('status', 'no_open_order', 'order', null, 'line', null);
-        end if;
-        perform pg_advisory_xact_lock(hashtext(p_restaurant_id || '|' || v_customer_id || '|' || v_next.delivery_date));
-        select * into v_order from orders where id = v_next.id and not delivered and deleted_at is null;
-        exit when found;
-        v_day := v_next.delivery_date;
-      end loop;
-    elsif p_op <> 'add' then -- 2.4: nothing open to adjust (delete, note)
+  if v_order.id is null then
+    if p_op <> 'add' then -- 2.4, 9.2: nothing open to adjust
       return jsonb_build_object('status', 'no_open_order', 'order', null, 'line', null);
-    else
-      insert into orders (restaurant_id, customer_id, customer_name, delivery_date) -- 1.3: also after a delivered order
-      values (p_restaurant_id, v_customer_id, trim(p_customer_name), p_delivery_date) returning * into v_order;
     end if;
+    insert into orders (restaurant_id, customer_id, customer_name, delivery_date) -- 1.3: also after a delivered order
+    values (p_restaurant_id, v_customer_id, trim(p_customer_name), p_delivery_date) returning * into v_order;
   end if;
   if nullif(trim(p_customer_name), '') is not null and v_order.customer_name <> trim(p_customer_name) then
     update orders set customer_name = trim(p_customer_name) where id = v_order.id; -- 5.4: latest name seen
@@ -104,3 +108,7 @@ begin
   end if;
   return jsonb_build_object('status', 'created', 'order', order_json(v_order.id), 'line', to_jsonb(v_line) - 'restaurant_id');
 end $$;
+revoke all on function public.place_order_line(date, text, int, text, text, text, text, text, timestamptz, uuid, uuid, boolean)
+  from public, anon, authenticated;
+grant execute on function public.place_order_line(date, text, int, text, text, text, text, text, timestamptz, uuid, uuid, boolean)
+  to service_role;

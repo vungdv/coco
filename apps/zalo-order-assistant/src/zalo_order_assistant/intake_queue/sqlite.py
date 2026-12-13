@@ -66,9 +66,14 @@ CREATE VIEW audit AS
   FROM events WHERE status IS NOT NULL AND status <> 'done';
 """
 
+# Slice 2: the outcome's answer for the source (voice: the PATCH `result`), as JSON; erased on close.
+_V2 = """
+ALTER TABLE events ADD COLUMN result TEXT;
+"""
+
 # Forward-only migrations: entry i takes the file from `user_version` i to i + 1. A shipped entry is never edited;
 # a schema change appends one (AGENTS.md, Principle 1.4).
-MIGRATIONS: tuple[str, ...] = (_V1,)
+MIGRATIONS: tuple[str, ...] = (_V1, _V2)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -78,7 +83,7 @@ class SchemaVersionError(RuntimeError):
 
 _COLUMNS = (
     "seq, channel, id, source, type, time, subject, traceparent, data, state, attempts, line, sent, status, "
-    "reason, order_id"
+    "reason, order_id, result"
 )
 
 
@@ -159,6 +164,7 @@ class SqliteIntakeQueue:
             status,
             reason,
             order_id,
+            result,
         ) = row
         event = IntakeEvent(
             id=id_,
@@ -169,7 +175,8 @@ class SqliteIntakeQueue:
             traceparent=traceparent,
             data=json.loads(data) if data is not None else None,
         )
-        outcome = Outcome(status, reason or "", order_id) if status is not None else None
+        answer = json.loads(result) if result is not None else None
+        outcome = Outcome(status, reason or "", order_id, answer) if status is not None else None
         return Record(
             event, State(state), attempts, json.loads(line) if line is not None else None, bool(sent), outcome
         )
@@ -221,7 +228,7 @@ class SqliteIntakeQueue:
             row = self._row(self._db, channel, id)
         return self._record(row) if row else None
 
-    def take(self) -> Record | None:
+    def take(self, channel: str | None = None) -> Record | None:
         with self._tx() as db:
             rows = db.execute(
                 "SELECT e.channel, e.seq, e.state, e.not_before FROM events e"
@@ -229,7 +236,7 @@ class SqliteIntakeQueue:
                 "       GROUP BY channel) h ON e.seq = h.seq"
             ).fetchall()
             head = choose_head([Head(c, s, State(st), nb) for c, s, st, nb in rows], self._clock())
-            if head is None:
+            if head is None or (channel is not None and head.channel != channel):
                 return None
             db.execute("UPDATE events SET state = 'processing' WHERE seq = ?", (head.seq,))
             row = db.execute(f"SELECT {_COLUMNS} FROM events WHERE seq = ?", (head.seq,)).fetchone()
@@ -267,9 +274,17 @@ class SqliteIntakeQueue:
         with self._tx() as db:
             self._require(db, channel, id, State.PROCESSING)
             db.execute(
-                "UPDATE events SET state = 'settled', status = ?, reason = ?, order_id = ?, settled_at = ?"
+                "UPDATE events SET state = 'settled', status = ?, reason = ?, order_id = ?, result = ?, settled_at = ?"
                 " WHERE channel = ? AND id = ?",
-                (outcome.status, outcome.reason, outcome.order_id, self._clock(), channel, id),
+                (
+                    outcome.status,
+                    outcome.reason,
+                    outcome.order_id,
+                    json.dumps(outcome.result, ensure_ascii=False) if outcome.result is not None else None,
+                    self._clock(),
+                    channel,
+                    id,
+                ),
             )
             rec = self._record(self._row(db, channel, id))  # type: ignore[arg-type]
         self._handoff([rec])
@@ -280,7 +295,7 @@ class SqliteIntakeQueue:
             if row[9] == State.CLOSED:
                 return
             db.execute(
-                "UPDATE events SET state = 'closed', data = NULL, line = NULL, closed_at = ?"
+                "UPDATE events SET state = 'closed', data = NULL, line = NULL, result = NULL, closed_at = ?"
                 " WHERE channel = ? AND id = ?",
                 (self._clock(), channel, id),
             )

@@ -10,7 +10,7 @@ States: queued -> processing (take) -> queued (release) | settled (settle, or re
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
@@ -39,6 +39,9 @@ class Outcome:
     status: str  # done, not_an_order, not_applied, skipped, failed, retry_cap
     reason: str = ""  # a fixed reason code, never text or a name
     order_id: str | None = None
+    # The answer for the channel's source, as JSON (voice: the PATCH `result`). It may hold names, so it is never
+    # logged, and `close` erases it with `data`.
+    result: Any = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -105,12 +108,15 @@ class IntakeQueue(Protocol):
 
     def get(self, channel: str, id: str) -> Record | None: ...
 
-    def take(self) -> Record | None:
+    def take(self, channel: str | None = None) -> Record | None:
         """Mark the next event `processing` and return it, or None when nothing is due.
 
         The oldest open event of each channel is that channel's head; later events of a channel wait behind it,
         through its retries too. A voice head goes first, and while it is not due nothing is taken. Otherwise the
-        due head that was put first is taken."""
+        due head that was put first is taken.
+
+        With `channel`, the same event is chosen, and it is taken only if it is of that channel: each consumer takes
+        only its own, and the order of the one lane does not change (order-intake slice 2, until slice 4)."""
         ...
 
     def mark_sent(self, channel: str, id: str, line: Any) -> None:
@@ -128,8 +134,8 @@ class IntakeQueue(Protocol):
         ...
 
     def close(self, channel: str, id: str) -> None:
-        """The channel answered its source: erase `data` and the line, keep the envelope and the outcome.
-        Idempotent on a closed event."""
+        """The channel answered its source: erase `data`, the line and the outcome's `result`; keep the envelope and
+        the rest of the outcome. Idempotent on a closed event."""
         ...
 
     def subscribe(self, channel: str, handler: OutcomeHandler) -> None: ...

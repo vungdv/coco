@@ -51,7 +51,7 @@ Each time something changes, the console prints a line like:
 
 - `reader` is what the Zalo side is doing (table below).
 - `pipeline` is whether orders can be saved (table below).
-- `queued` is the number of messages read but not yet handled, the one in progress included. It is read from `data/intake.db`, so after a restart it still counts what was waiting.
+- `queued` is the number of Zalo messages read but not yet handled, the one in progress included. It is read from `data/intake.db`, so after a restart it still counts what was waiting. Chef voice commands are not counted here; they have their own `voice=` state (Chef voice commands, below).
 
 ## 3. What it does with each message
 
@@ -218,6 +218,11 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | `[status] voice=EXTRACTOR_UNAVAILABLE` | Voice's model cannot be reached: with `VOICE_LLM_PROVIDER=ollama` (the default) Ollama is stopped or the model is missing; with `cloudflare`, see the hosted row above |
 | `[status] voice=PUBLISHER_UNAUTHORIZED` | Wrong or revoked `SUPABASE_API_KEY` |
 | `[status] voice=PUBLISHER_UNAVAILABLE` | Supabase unreachable, or the function is not deployed |
+
+| The app shows "Chưa rõ đã ghi chưa — kiểm tra đơn" (`result_unknown`) | The command was sent to Supabase but no answer came back (Supabase slow or unreachable, or the assistant stopped at that moment). It may or may not have been saved: look at the customer's order on the board and say it again only if it did not change |
+| The app shows "Không thực hiện được lệnh" after about two minutes | The model or Supabase stayed down for the whole command; nothing was sent. Say it again once `[status] voice=` is back to normal |
+
+Each command the tool claims waits in `data/intake.db` (channel `voice`) until the app has its answer, so stopping with Ctrl+C or a crash loses none: the next start finishes it, or answers `result_unknown` if it had already been sent. The tool holds at most one voice command at a time, and a voice command goes before the next Zalo message. A command that cannot finish ends about 105 seconds after it was claimed, inside the app's 2-minute limit. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer.
 
 Logs show the command id, action and outcome, never what was said or who it was about.
 

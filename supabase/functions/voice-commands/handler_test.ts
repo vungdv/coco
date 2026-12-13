@@ -36,6 +36,16 @@ Deno.test('Given a processing command, When PATCHed done or failed, Then 200 and
   }
 })
 
+Deno.test('Given a line sent with no answer back, When PATCHed failed result_unknown, Then 200 and it is stored so the board can say "check the order"', async () => {
+  let stored: unknown
+  const body = { status: 'failed', result: { error: 'result_unknown', detail: 'deadline' } }
+  const r = await handle(patch(body), store({ finish: (_id, _status, result) => {
+    stored = result
+    return Promise.resolve({ id: ID })
+  } }))
+  assertEquals([r.status, stored], [200, body.result])
+})
+
 // Edge cases and errors
 Deno.test('Given the full gateway path, Then routing still works', async () => {
   const r = await handle(new Request('http://x/functions/v1/voice-commands/claim', { method: 'POST' }), store())

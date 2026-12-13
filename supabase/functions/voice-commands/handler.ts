@@ -8,7 +8,10 @@ export interface CommandStore {
   finish(id: string, status: 'done' | 'failed', result: Record<string, unknown>): Promise<unknown | null>
 }
 
-export const ERRORS = ['not_understood', 'not_found', 'ambiguous', 'no_open_order', 'order_api_error', 'assistant_error']
+// result_unknown (order-intake slice 2): a line was sent and no answer came back, so it may be stored.
+export const ERRORS = [
+  'not_understood', 'not_found', 'ambiguous', 'no_open_order', 'order_api_error', 'assistant_error', 'result_unknown',
+]
 const OPS = ['add', 'reduce', 'set', 'cancel', 'delete']
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 

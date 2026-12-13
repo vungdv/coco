@@ -11,6 +11,7 @@ const ERRORS: Record<string, MessageKey> = {
   no_open_order: 'voice.err.noOpenOrder',
   order_api_error: 'voice.err.failed',
   assistant_error: 'voice.err.failed',
+  result_unknown: 'voice.err.resultUnknown', // the line may be stored: check, do not repeat blindly
 }
 
 export function resultText(c: Tracked, view: View, say: Say): { title: string; detail: string } {

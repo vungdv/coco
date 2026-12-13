@@ -204,3 +204,32 @@ def test_given_an_acked_store_without_an_audit_log_then_every_key_is_done(tmp_pa
     q = InMemoryIntakeQueue()
     assert import_legacy_stores(q, acked, tmp_path / "missing.db") == 3
     assert q.get("zalo", "g1/1765593060000_43").outcome == Outcome("done")
+
+
+def test_given_old_stores_in_a_folder_with_a_space_hash_and_question_mark_then_they_are_imported(tmp_path):
+    """Risk: a shop folder name with URI characters makes the read-only open fail, and the Assistant cannot start."""
+    folder = tmp_path / "Bếp shop #1 ?old"
+    folder.mkdir()
+    acked, audit = old_stores(folder)
+    q = InMemoryIntakeQueue()
+    assert import_legacy_stores(q, acked, audit) == 3
+    assert q.get("zalo", "g1/1765593060000_43").outcome == Outcome("not_an_order", "model: receipt")
+
+
+def test_given_an_audit_row_with_a_time_without_offset_then_that_key_is_skipped_with_a_log_line(tmp_path, caplog):
+    """Risk: one malformed row of the old audit log stops the Assistant from starting (order-intake 1.2)."""
+    acked, audit = old_stores(tmp_path)
+    db = sqlite3.connect(audit)
+    db.execute(
+        "INSERT INTO audit (key, sent_at, reason, status, recorded_at) VALUES (?, ?, ?, ?, ?)",
+        ("g1/1765593000000_42", "2026-12-13T09:30:00", "receipt", "not_an_order", "2026-12-13T02:30:05+00:00"),
+    )
+    db.commit()
+    db.close()
+    q = InMemoryIntakeQueue()
+    with caplog.at_level("WARNING"):
+        assert import_legacy_stores(q, acked, audit) == 2
+    assert q.get("zalo", "g1/1765593000000_42") is None
+    assert q.get("zalo", "g1/1765593060000_43").outcome == Outcome("not_an_order", "model: receipt")
+    assert "legacy_row_skipped reason=malformed_audit_row" in caplog.text
+    assert "1765593000000" not in caplog.text  # the log line carries no key

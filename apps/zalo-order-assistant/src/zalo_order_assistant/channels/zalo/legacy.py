@@ -3,7 +3,10 @@
 Each acked key becomes a closed `('zalo', key)` event, so a re-read message is a duplicate and writes nothing
 (order-intake 1.2). Its outcome is the key's latest audit row (status, reason, created time, recorded time) when it
 has one, and `done` when it has none: then an order was saved, and the created time is read from the key. Audit rows
-whose key was never acked are left out: that message is read and handled again, as before.
+whose key was never acked are left out: that message is read and handled again, as before. So are keys that are not
+Zalo message keys and keys whose latest audit row cannot be read (a time without its offset, say): each is logged
+without the key. Such a message is handled again; if its line was already sent, the Order API's idempotency key
+makes the second send a replay, not a second line.
 
 Read only: the old files are not changed. Safe to run at every start; keys already in the queue are skipped.
 """
@@ -34,7 +37,8 @@ def _time_from_key(key: str) -> datetime | None:
 
 
 def _read(path: Path, sql: str) -> list[tuple]:
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    # as_uri() percent-encodes the path, so a space, '#' or '?' in it cannot break the URI.
+    db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
     try:
         return db.execute(sql).fetchall()
     except sqlite3.OperationalError:  # no such table: nothing to move
@@ -62,8 +66,13 @@ def legacy_items(acked_path: Path, audit_path: Path) -> Iterator[Closed]:
             continue
         if key in audit:
             sent_at, reason, status, recorded_at = audit[key]
-            event = IntakeEvent(id=key, source=source, type=MESSAGE_V1, time=datetime.fromisoformat(sent_at))
-            yield Closed(event, Outcome(status, reason), datetime.fromisoformat(recorded_at))
+            try:
+                event = IntakeEvent(id=key, source=source, type=MESSAGE_V1, time=datetime.fromisoformat(sent_at))
+                item = Closed(event, Outcome(status, reason), datetime.fromisoformat(recorded_at))
+            except (TypeError, ValueError):  # e.g. a time without its offset: skip the row, start anyway
+                log.warning("legacy_row_skipped reason=malformed_audit_row")
+                continue
+            yield item
         else:
             yield Closed(IntakeEvent(id=key, source=source, type=MESSAGE_V1, time=_time_from_key(key)), Outcome(DONE))
 

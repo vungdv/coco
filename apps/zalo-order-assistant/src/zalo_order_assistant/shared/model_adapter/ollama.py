@@ -14,7 +14,7 @@ class OllamaChatModel:
         self.model, self.url, self.timeout = model, url.rstrip("/"), timeout
         self.http = session or requests.Session()
 
-    def chat_json(self, system: str, user: str) -> object:
+    def chat_json(self, system: str, user: str, *, timeout: float | None = None) -> object:
         try:
             r = self.http.post(
                 f"{self.url}/api/chat",
@@ -26,7 +26,7 @@ class OllamaChatModel:
                     "options": {"temperature": 0},
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 },
-                timeout=self.timeout,
+                timeout=self.timeout if timeout is None else min(self.timeout, timeout),
             )
         except requests.ConnectionError as e:  # also ConnectTimeout: Ollama is not there at all
             raise ModelUnavailable(type(e).__name__) from e

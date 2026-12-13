@@ -7,6 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from zalo_order_assistant.events import Event
+from zalo_order_assistant.intake_queue.port import IntakeQueue
 from zalo_order_assistant.order_publisher.publisher import PublisherConfig, SupabaseOrderPublisher
 from zalo_order_assistant.shared.model_adapter import (
     CLOUDFLARE,
@@ -89,12 +90,19 @@ class _NoEvents:
 
 
 def create_voice_worker(
-    config: VoiceConfig, publisher: PublisherConfig, model: ChatModel, on_status: Callable[[str], None] | None = None
+    config: VoiceConfig,
+    publisher: PublisherConfig,
+    model: ChatModel,
+    on_status: Callable[[str], None] | None = None,
+    queue: IntakeQueue | None = None,
 ) -> VoiceWorker:
+    """The voice lane on the shared intake queue (order-intake slice 2). Build it before `recover()`, so the voice
+    channel has subscribed when settled commands are handed back."""
     return VoiceWorker(
         VoiceCommandClient(publisher.supabase_url, publisher.api_key, publisher.timeout_seconds),
         CommandParser(VoiceLlm(model)),
         SupabaseOrderPublisher(_NoEvents(), publisher),
         WorkerConfig(config.poll_seconds, config.max_attempts, config.max_backoff_seconds),
         on_status=on_status,
+        queue=queue,
     )

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Voice Command API
-  version: 1.0.0
+  version: 1.1.0
   description: The Assistant claims the chef's spoken commands and reports what it did (docs/specs/voice-commands).
 servers:
   - url: /functions/v1
@@ -112,6 +112,10 @@ components:
           type: object
           required: [error]
           properties:
-            error: { enum: [not_understood, not_found, ambiguous, no_open_order, order_api_error, assistant_error] }
+            error:
+              enum: [not_understood, not_found, ambiguous, no_open_order, order_api_error, assistant_error, result_unknown]
+              description: >-
+                result_unknown (added in 1.1.0): the Assistant sent the order line and no answer came back before
+                its deadline, so the line may be stored; the chef checks the order.
             detail: { type: string }
             candidates: { type: array, items: { type: string } }

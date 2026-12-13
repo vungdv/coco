@@ -86,6 +86,17 @@ def test_given_hosted_model_when_chat_json_then_json_answer_and_request_shape():
     assert sent["messages"] == [{"role": "system", "content": "sys"}, {"role": "user", "content": "usr"}]
 
 
+@pytest.mark.parametrize("make", [local, hosted])
+def test_given_a_cap_below_the_configured_timeout_then_the_call_waits_at_most_the_cap(make):
+    """Risk: a voice command's model call runs past its deadline (order-intake 3.2). A cap above the configured
+    timeout never lengthens it."""
+    m = make(ollama_content('{"a": 1}') if make is local else cf_content('{"a": 1}'))
+    m.chat_json("sys", "usr", timeout=2.5)
+    assert m.http.timeout == 2.5
+    m.chat_json("sys", "usr", timeout=50)
+    assert m.http.timeout == 5
+
+
 # --- failure mapping (9.7-9.9) ------------------------------------------------------------------------------------
 
 COMMON = [

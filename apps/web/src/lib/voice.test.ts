@@ -113,6 +113,12 @@ describe('result wording (spec v3 §7)', () => {
     expect(resultText(c({ op: 'cancel', customer_name: 'Chị Mai', quantity: 0 }), 'done', say).title).toBe('Đã huỷ đơn Chị Mai')
     expect(resultText(c({ op: 'delete', customer_name: 'Chị Mai', quantity: 0 }), 'done', say).title).toBe('Đã xoá đơn Chị Mai')
   })
+  it('Given result_unknown, Then it asks the chef to check the order instead of saying it failed (order-intake 3.8)', () => {
+    const r = resultText(c({ error: 'result_unknown', detail: 'deadline' }), 'failed', say)
+    expect([r.title, r.detail]).toEqual(['Chưa rõ đã ghi chưa — kiểm tra đơn', '“Hương huỷ đơn”'])
+    expect(resultText(c({ error: 'result_unknown' }), 'failed', (k, p) => translate('en', k, p)).title)
+      .toBe('Not sure it was saved — check the order')
+  })
 })
 
 describe('speech (E1, W17)', () => {

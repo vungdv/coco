@@ -209,6 +209,91 @@ def test_given_nothing_was_put_then_take_returns_none(q):
     assert q.take() is None
 
 
+# --- take by channel (slice 2: one consumer per channel until slice 4) ------------------------------------------------
+
+
+def test_given_a_voice_event_due_when_the_zalo_consumer_takes_then_it_gets_nothing_and_voice_gets_its_own(q):
+    """Risk: the Zalo consumer takes a message while a voice command is due, and the chef waits (order-intake 3.3)."""
+    q.put(ev("z1"))
+    q.put(ev("v1", "voice"))
+    assert q.take("zalo") is None
+    assert q.take("voice").id == "v1"
+    assert q.get("zalo", "z1").state is State.QUEUED
+
+
+def test_given_a_voice_event_in_flight_then_the_zalo_consumer_waits_until_it_is_settled(q):
+    """Risk: a Zalo event starts while the one voice event is still being handled, breaking voice first (3.3)."""
+    q.put(ev("v1", "voice"))
+    q.put(ev("z1"))
+    q.take("voice")
+    assert q.take("zalo") is None
+    q.settle("voice", "v1", Outcome("done"))
+    assert q.take("zalo").id == "z1"
+
+
+def test_given_a_voice_event_waiting_for_its_retry_then_the_zalo_consumer_gets_nothing(rig, q):
+    """Risk: a Zalo event is taken while a voice command waits for its retry, using up its deadline (3.4)."""
+    q.put(ev("v1", "voice"))
+    q.put(ev("z1"))
+    q.take("voice")
+    q.release("voice", "v1", delay=5, count_attempt=False)
+    assert q.take("zalo") is None
+    rig.clock.t += 5
+    assert q.take("zalo") is None and q.take("voice").id == "v1"
+
+
+def test_given_a_zalo_event_in_flight_when_a_voice_event_arrives_then_the_voice_consumer_takes_it(q):
+    """Risk: voice waits for a Zalo event in flight although each channel has its own consumer (3.3)."""
+    q.put(ev("z1"))
+    assert q.take("zalo").id == "z1"
+    q.put(ev("v1", "voice"))
+    assert q.take("voice").id == "v1"
+
+
+def test_given_only_zalo_events_when_the_voice_consumer_takes_then_it_gets_nothing(q):
+    """Risk: the voice consumer takes a Zalo message it cannot handle."""
+    q.put(ev("z1"))
+    assert q.take("voice") is None
+    assert q.take("zalo").id == "z1"
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_given_voice_has_no_consumer_then_its_leftover_event_is_skipped_untouched_and_zalo_goes_on(rig, q, retry):
+    """Risk: voice is turned off while the file still holds a voice command, and Zalo intake stops silently behind
+    it (order-intake 3.10)."""
+    q.put(ev("v1", "voice"))
+    if retry:  # released for a retry by the run that had voice on
+        q.take("voice")
+        q.release("voice", "v1", delay=60, count_attempt=False)
+    q.put(ev("z1"))
+    q.put(ev("z2"))
+    assert q.take("zalo") is None  # without skip, the one lane holds Zalo behind voice
+    assert q.take("zalo", skip=("voice",)).id == "z1"
+    q.settle("zalo", "z1", Outcome("done"))
+    assert q.take("zalo", skip=("voice",)).id == "z2"
+    q.settle("zalo", "z2", Outcome("done"))
+    assert q.take(skip=("voice",)) is None  # nor is the voice event taken by a consumer of any channel
+    v = q.get("voice", "v1")
+    assert v.state is State.QUEUED and v.attempts == 0 and v.outcome is None  # kept as it was, for voice's return
+
+
+# --- the answer for the source ----------------------------------------------------------------------------------------
+
+
+def test_given_an_outcome_with_an_answer_then_its_channel_gets_it_and_closing_erases_it(rig, q):
+    """Risk: the chef's result is lost before the ack, or a customer's name stays on disk after the ack (3.6, 2.3)."""
+    answer = {"op": "set", "order_id": "o1", "customer_name": "Lê Hương", "quantity": 4, "delta": -3}
+    q.put(ev("v1", "voice"))
+    q.take("voice")
+    q.settle("voice", "v1", Outcome("done", "", "o1", answer))
+    assert rig.handed[-1].outcome.result == answer
+    q = rig.restart()
+    assert q.get("voice", "v1").outcome.result == answer  # kept until the ack, across a restart
+    q.close("voice", "v1")
+    assert q.get("voice", "v1").outcome == Outcome("done", "", "o1")
+    assert "Lê Hương" not in repr(Outcome("done", "", "o1", answer))  # never in a log line
+
+
 # --- attempts and dead letters --------------------------------------------------------------------------------------
 
 
@@ -416,6 +501,31 @@ def test_given_a_new_file_then_it_is_stamped_with_the_schema_version_and_reopeni
     q = SqliteIntakeQueue(path)
     assert q.get("zalo", "g1/1").state is State.QUEUED
     q.shutdown()
+
+
+def test_given_a_file_of_schema_1_when_opened_then_it_is_migrated_forward_and_keeps_its_events(tmp_path):
+    """Risk: the slice 2 upgrade loses the events waiting in a slice 1 file, or cannot store a voice answer (1.1)."""
+    import sqlite3
+
+    from zalo_order_assistant.intake_queue.sqlite import MIGRATIONS
+
+    path = tmp_path / "intake.db"
+    db = sqlite3.connect(path)
+    db.executescript(f"{MIGRATIONS[0]}\nPRAGMA user_version = 1;")
+    db.execute(
+        "INSERT INTO events (channel, id, source, type, time, data, state, put_at)"
+        " VALUES ('zalo', 'g1/1', '/channels/zalo/g1', 'intake.zalo.test.v1', ?, '{\"text\": \"x\"}', 'queued', 1)",
+        (T0.isoformat(),),
+    )
+    db.commit()
+    db.close()
+    q = SqliteIntakeQueue(path)
+    rec = q.take()
+    assert rec.id == "g1/1" and rec.event.data == {"text": "x"}
+    q.settle("zalo", "g1/1", Outcome("done", "", "o1", {"order_id": "o1"}))
+    assert q.get("zalo", "g1/1").outcome.result == {"order_id": "o1"}
+    q.shutdown()
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 2
 
 
 def test_given_a_file_from_a_newer_schema_when_opened_then_it_is_refused_and_left_unchanged(tmp_path):

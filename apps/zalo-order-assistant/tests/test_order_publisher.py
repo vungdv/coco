@@ -10,6 +10,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
+import requests
 
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, Order, OrderNotApplied, OrderPublished, PublishFailed
 from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher, build_payload
@@ -140,6 +141,26 @@ def test_failure_kinds(sb, status, kind):
 def test_network_error_is_systemic_without_status():
     e = publisher("http://127.0.0.1:9").publish_now(ORDER)  # nothing listens on the discard port
     assert isinstance(e, PublishFailed) and e.kind is FailureKind.SYSTEMIC and e.status is None
+
+
+def test_given_a_cap_below_the_configured_timeout_then_the_post_waits_at_most_the_cap():
+    """Risk: a voice command's POST runs past its deadline (order-intake 3.2); a larger cap never lengthens it."""
+
+    class Session:
+        def __init__(self):
+            self.timeouts = []
+
+        def post(self, url, json, headers, timeout):
+            self.timeouts.append(timeout)
+            raise requests.ConnectionError("down")
+
+    s = Session()
+    cfg = PublisherConfig("http://x", API_KEY, timeout_seconds=2)
+    p = SupabaseOrderPublisher(Recorder(), cfg, session=s)  # type: ignore[arg-type]
+    p.publish_now(ORDER, timeout=0.5)
+    p.publish_now(ORDER, timeout=9)
+    p.publish_now(ORDER)
+    assert s.timeouts == [0.5, 2, 2]
 
 
 def test_publish_reports_through_the_mediator(sb):

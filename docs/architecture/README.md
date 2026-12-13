@@ -100,7 +100,7 @@ end
 
 systemBoundary asstBox["apps/zalo-order-assistant"]:::hereGroup
   asst["`Zalo Order Assistant
-*Python: intake queue, Coordinator, voice worker*`"]:::here
+*Python: intake queue, Coordinator, voice lane*`"]:::here
 end
 
 systemBoundary outsideBox["Outside this repo"]:::outsideGroup
@@ -167,11 +167,11 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 - **Idempotency**: every line has `(source, external_id)`: the Zalo message key, the voice command id, or a staff command id made by the browser. A replay stores nothing; other content with the same key is a conflict.
 - **Time**: days are `Asia/Ho_Chi_Minh` dates; times are RFC 3339 with an offset; the Assistant resolves day words from the message's created date, never the clock.
 - **Errors**: HTTP APIs answer RFC 9457 Problem Details with an `error` code; staff RPCs answer a `status` in the body.
-- **Observability**: W3C Trace Context at every HTTP entrypoint and in the voice worker; one JSON log line per request; no content in logs ([Q-MNT-1](quality/maintainability.md), [Q-SEC-4](quality/security.md); gaps TD-5, TD-10).
+- **Observability**: W3C Trace Context at every HTTP entrypoint and in the voice lane (carried on each queued voice command); one JSON log line per request; no content in logs ([Q-MNT-1](quality/maintainability.md), [Q-SEC-4](quality/security.md); gaps TD-5, TD-10).
 - **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Assistant.
 - **Language**: the web UI in Vietnamese and English; order data never translated; Vietnamese matched with and without accents where the rules say so.
 - **Language model**: every use of a language model goes through one adapter and is routed per use to a local or a hosted provider; code checks every answer ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). Providers, models, contracts, prompts, accuracy reports and gaps: [LLM routing](llm-routing.md).
-- **Feature switches**: `VITE_VOICE` (talk bar and walk-in), `VOICE_COMMANDS` (the voice worker).
+- **Feature switches**: `VITE_VOICE` (talk bar and walk-in), `VOICE_COMMANDS` (the voice lane).
 
 ## 9. Architecture decisions
 

@@ -112,7 +112,7 @@ The order book and restaurants serve every activity. The order book stays one ca
 | Capability | Activity | Status |
 |---|---|---|
 | [zalo-intake](zalo-intake/1.requirements.md) | Order by chat | Built here, running at the shop. Notes sent on Zalo: planned. |
-| [order-intake](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here. Zalo messages go through it; the chef's spoken commands join it later, and then the Assistant has one way in for both. |
+| [order-intake](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here. Zalo messages go through it, and since slice 2 the chef's spoken commands too, each on its own channel; one Order Assistant reading both comes later. |
 | [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app and Assistant). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
 | [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (staff app). Shown with the talk bar. |
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (staff app). Live. |

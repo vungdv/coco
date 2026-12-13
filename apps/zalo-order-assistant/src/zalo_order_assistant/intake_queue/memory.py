@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -43,7 +43,8 @@ class _Row:
     settled_at: float | None = None
 
     def record(self) -> Record:
-        return Record(self.event, self.state, self.attempts, copy.deepcopy(self.line), self.sent, self.outcome)
+        outcome = copy.deepcopy(self.outcome)  # its `result` is stored, not shared with the caller
+        return Record(self.event, self.state, self.attempts, copy.deepcopy(self.line), self.sent, outcome)
 
 
 class InMemoryIntakeQueue:
@@ -71,7 +72,7 @@ class InMemoryIntakeQueue:
                 handler(rec)
 
     def _settle(self, row: _Row, outcome: Outcome) -> Record:
-        row.state, row.outcome, row.settled_at = State.SETTLED, outcome, self._clock()
+        row.state, row.outcome, row.settled_at = State.SETTLED, copy.deepcopy(outcome), self._clock()
         return row.record()
 
     def put(self, event: IntakeEvent) -> tuple[Record, bool]:
@@ -89,7 +90,7 @@ class InMemoryIntakeQueue:
             row = self._rows.get((channel, id))
             return row.record() if row else None
 
-    def take(self) -> Record | None:
+    def take(self, channel: str | None = None, *, skip: Collection[str] = ()) -> Record | None:
         with self._lock:
             heads: dict[str, _Row] = {}
             for row in sorted(self._rows.values(), key=lambda r: r.seq):
@@ -97,9 +98,9 @@ class InMemoryIntakeQueue:
                     heads.setdefault(row.event.channel, row)
             by_seq = {r.seq: r for r in heads.values()}
             head = choose_head(
-                [Head(r.event.channel, r.seq, r.state, r.not_before) for r in heads.values()], self._clock()
+                [Head(r.event.channel, r.seq, r.state, r.not_before) for r in heads.values()], self._clock(), skip
             )
-            if head is None:
+            if head is None or (channel is not None and head.channel != channel):
                 return None
             row = by_seq[head.seq]
             row.state = State.PROCESSING
@@ -132,6 +133,8 @@ class InMemoryIntakeQueue:
         with self._lock:
             row = self._require(channel, id, State.SETTLED, State.CLOSED)
             row.state, row.line, row.event = State.CLOSED, None, replace(row.event, data=None)
+            if row.outcome is not None:
+                row.outcome = replace(row.outcome, result=None)
 
     def subscribe(self, channel: str, handler: OutcomeHandler) -> None:
         self._handlers.setdefault(channel, []).append(handler)

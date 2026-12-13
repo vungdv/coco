@@ -141,7 +141,10 @@ class SupabaseOrderPublisher:
             event = PublishFailed(order.key, FailureKind.SYSTEMIC, None, type(exc).__name__)
         self._mediator.notify(event)
 
-    def publish_now(self, order: Order, traceparent: str | None = None) -> PublishResult:
+    def publish_now(
+        self, order: Order, traceparent: str | None = None, *, timeout: float | None = None
+    ) -> PublishResult:
+        """`timeout` caps this call below the configured one (a voice command's time left)."""
         headers = {"x-api-key": self._cfg.api_key}
         trace = ""
         if traceparent:
@@ -152,7 +155,7 @@ class SupabaseOrderPublisher:
                 f"{self._cfg.supabase_url}/functions/v1/orders",
                 json=build_payload(order),
                 headers=headers,
-                timeout=self._cfg.timeout_seconds,
+                timeout=self._cfg.timeout_seconds if timeout is None else min(self._cfg.timeout_seconds, timeout),
             )
         except requests.RequestException as exc:
             log.warning("order_publish_unreachable key=%s error_type=%s%s", order.key, type(exc).__name__, trace)

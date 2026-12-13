@@ -39,7 +39,7 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 
 The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the shop's phone.** The login is kept in `data/browser-profile`, so you only do this once. The assistant then opens the group chat itself and reads the last `BACKFILL_DAYS` days (default 3). Leave the window open; you can minimise it.
 
-Stop with **Ctrl+C**. Nothing is lost: a message that was being processed is picked up again on the next start.
+Stop with **Ctrl+C**. Nothing is lost: every message read waits in `data/intake.db` until it is handled, and a message that was being processed is picked up again on the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others.
 
 ### The status line
 
@@ -51,7 +51,7 @@ Each time something changes, the console prints a line like:
 
 - `reader` is what the Zalo side is doing (table below).
 - `pipeline` is whether orders can be saved (table below).
-- `queued` is the number of messages waiting to be processed.
+- `queued` is the number of messages read but not yet handled, the one in progress included. It is read from `data/intake.db`, so after a restart it still counts what was waiting.
 
 ## 3. What it does with each message
 
@@ -64,7 +64,7 @@ Each time something changes, the console prints a line like:
 | A cancellation ("hủy đơn", "mai không lấy nữa") | The order goes to 0 and shows as cancelled. |
 | Words about the meal that change no portions ("nhớ để ít cơm nhé", "cho ít cay") | Saved as a note on the customer's order for that day. With no open order that day it is not saved: noted as `not_applied`. |
 | A change when the customer has no open order that day (nothing ordered, or already delivered) | Nothing changes. Noted in the audit log as `not_applied`, and a WARNING `order_not_applied` is logged. |
-| The same message read again (restart, backfill) | Nothing new: the backend recognises the message key. |
+| The same message read again (restart, backfill) | Nothing new: `data/intake.db` already holds its message key, and the backend recognises the key too. |
 | Chat, questions, thanks, "đã nhận 2 phần" | Ignored, and noted in the audit log. |
 | A past day ("hôm qua", "hôm kia", "tuần trước") | Ignored, noted. |
 | Two different days in one message ("mai 2 phần, kia 1 phần") | Ignored, noted. Ask the customer to send one message per order. |
@@ -96,10 +96,12 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
-| `AUDIT_DB_PATH` | `./data/audit.db` | Audit log. |
+| `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled, and the record of every message handled (the audit log is a view in it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
-Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `STATE_DB_PATH` (default `./data/acked.db`), `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.
+Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.
+
+Older versions kept two other files, named by `STATE_DB_PATH` (default `./data/acked.db`) and `AUDIT_DB_PATH` (default `./data/audit.db`). At each start the assistant copies them into `data/intake.db` if they exist, and only reads them (section 7).
 
 ## 5. Runbook
 
@@ -130,10 +132,10 @@ While a pipeline problem lasts, the queue waits on the oldest message, so orders
 
 ## 6. Finding a message that made no order
 
-Every message that was read but produced no order is in the audit log with its Zalo message key, the time it was written, the reason and a status. The message text is not stored. Find the message in Zalo by its time.
+Every message that was read but produced no order is in the audit log with its Zalo message key, the time it was written, the reason and a status. The audit log is the `audit` view of `data/intake.db`, and it includes the rows of the old `data/audit.db` for every message the older version had finished. The message text is not kept once a message is handled. Find the message in Zalo by its time.
 
 ```bash
-sqlite3 -header -column data/audit.db \
+sqlite3 -header -column data/intake.db \
   "SELECT sent_at, status, reason, key FROM audit ORDER BY sent_at DESC LIMIT 30"
 ```
 
@@ -143,15 +145,17 @@ sqlite3 -header -column data/audit.db \
 | `not_applied` | A reduce, set or cancel with no open order for that customer and day (`no_open_order`): already delivered, never ordered, or the order is on another day. Check with the customer and fix it in the Supabase app. |
 | `skipped` | From the shop's own account, or the sender's name could not be read. |
 | `failed` | Supabase refused the order as invalid (`publisher 422`), the message key was already stored with other content (`publisher 409: idempotency_conflict`, after a crash and a different second answer; the first line stands), or the model answer was unusable. |
-| `retry_cap` | The model timed out `MAX_ATTEMPTS` times on this message. |
+| `retry_cap` | The model timed out `MAX_ATTEMPTS` times on this message, or (reason `interrupted`) the assistant crashed or lost power while handling it on its last try. |
 
 To add a missed order, create it in the Supabase app by hand.
 
 ## 7. Do not wipe `data/`
 
-`data/` holds the Zalo login (`browser-profile`), the list of messages already handled (`acked.db`) and the audit log (`audit.db`).
+`data/` holds the Zalo login (`browser-profile`) and `intake.db`: the messages waiting to be handled, the list of messages already handled, and the audit log. Older versions also left `acked.db` and `audit.db`; they are copied into `intake.db` at each start and are no longer written. Keep them as a backup, or delete them once `intake.db` exists.
 
-**Do not delete `data/` or `acked.db`.** If you do, every message of the last `BACKFILL_DAYS` days is read and sent again. Orders that staff **deleted** in the app would come back, and you would have to scan the QR code again. Back the folder up instead, if needed.
+**Do not delete `data/` or `intake.db`.** If you do, every message of the last `BACKFILL_DAYS` days is read and sent again. Orders that staff **deleted** in the app would come back, and you would have to scan the QR code again. Back the folder up instead, if needed.
+
+`intake.db` holds the text of each message until it is handled, like the Chrome profile holds the chat. The assistant creates it readable by your user account only. Do not copy it to a shared folder.
 
 ## 8. For developers
 

@@ -14,22 +14,22 @@ MODEL_WORDS = ("kitchen_command", "not_a_command")
 
 
 class Model(Protocol):
-    def read(self, transcript: str) -> Parsed | str: ...
+    def read(self, transcript: str, timeout: float | None = None) -> Parsed | str: ...
 
 
 class CommandParser:
     def __init__(self, model: Model) -> None:
         self._model = model
 
-    def parse(self, command: Command) -> Parsed | Failed:
-        """Raises ModelUnavailable or ModelTimeout: the caller retries those."""
+    def parse(self, command: Command, timeout: float | None = None) -> Parsed | Failed:
+        """Raises ModelUnavailable or ModelTimeout: the caller retries those. `timeout` caps the model call."""
         text = command.transcript.strip()
         if not text:
             return Failed(NOT_UNDERSTOOD, "empty")
         if REPLY_WORDS.search(text) or any(w in text.lower() for w in MODEL_WORDS):
             return Failed(NOT_UNDERSTOOD, "injection")
         try:
-            answer = self._model.read(text)
+            answer = self._model.read(text, timeout)
         except ModelInvalid:
             return Failed(NOT_UNDERSTOOD, "invalid output")
         if isinstance(answer, str):

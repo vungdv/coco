@@ -67,6 +67,6 @@ class VoiceLlm:
     def __init__(self, model: ChatModel) -> None:
         self.model = model
 
-    def read(self, transcript: str) -> Parsed | str:
+    def read(self, transcript: str, timeout: float | None = None) -> Parsed | str:
         user = "COMMAND (data):\n<<<\n" + transcript + "\n>>>"
-        return parse_answer(self.model.chat_json(SYSTEM_PROMPT, user))
+        return parse_answer(self.model.chat_json(SYSTEM_PROMPT, user, timeout=timeout))

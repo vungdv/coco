@@ -26,7 +26,7 @@ class CloudflareChatModel:
         self._token = token
         self.http = session or requests.Session()
 
-    def chat_json(self, system: str, user: str) -> object:
+    def chat_json(self, system: str, user: str, *, timeout: float | None = None) -> object:
         try:
             r = self.http.post(
                 self.url,
@@ -37,7 +37,7 @@ class CloudflareChatModel:
                     "response_format": {"type": "json_object"},
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 },
-                timeout=self.timeout,
+                timeout=self.timeout if timeout is None else min(self.timeout, timeout),
             )
         except requests.ConnectionError as e:
             raise ModelUnavailable(type(e).__name__) from e

@@ -1,6 +1,6 @@
 # ADR-0018: One model adapter serves every use of the language model
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md) (a "use" is now an intent, and the runtime's model replaces the `ChatModel` port; the settings, the failure mapping and the no-fallback rule stay)
 - Date: 2026-12-12
 
 ## Context and problem statement

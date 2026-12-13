@@ -1,6 +1,6 @@
 # ADR-0010: The Assistant is a mediator with three colleagues; voice runs its own worker
 
-- Status: Accepted
+- Status: Superseded by [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md) (a durable queue replaces the in-memory inbox, and one Order Assistant serves every channel)
 - Date: 2026-11-23 (from Assistant spec v1 §2.1, §2.2); extended 2026-11-28 (v3 V1)
 
 ## Context and problem statement

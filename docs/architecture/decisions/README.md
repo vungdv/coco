@@ -12,8 +12,8 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0006](0006-staff-app-uses-postgrest-and-rpcs.md) | The staff app reads through PostgREST and writes through staff RPCs | Accepted |
 | [0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md) | Spoken commands go through a queue and the Assistant | Accepted |
 | [0008](0008-speech-to-text-in-the-browser.md) | Speech to text runs in the browser | Accepted |
-| [0009](0009-local-language-model-checked-by-code.md) | A local language model understands messages; code checks every answer | Accepted |
-| [0010](0010-assistant-as-mediator-with-a-separate-voice-worker.md) | The Assistant is a mediator; voice runs its own worker | Accepted |
+| [0009](0009-local-language-model-checked-by-code.md) | A local language model understands messages; code checks every answer | Accepted; amended by 0017 and 0018; its "one answer, no tools" rule is superseded by 0019 only for an intent that passes the gates for tools |
+| [0010](0010-assistant-as-mediator-with-a-separate-voice-worker.md) | The Assistant is a mediator; voice runs its own worker | Superseded by 0019 |
 | [0011](0011-read-zalo-through-zalo-web.md) | Read the Zalo group through Zalo Web, read only | Accepted |
 | [0012](0012-monorepo.md) | One repository for the whole product | Accepted |
 | [0013](0013-living-specs-per-capability.md) | Living specs per capability replace versioned spec files | Accepted |
@@ -21,5 +21,5 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0015](0015-delete-is-separate-from-cancel.md) | Delete is a soft delete, separate from cancel | Accepted |
 | [0016](0016-multi-tenant-in-one-database.md) | Several restaurants share one database, separated by `restaurant_id` and Row Level Security | Accepted |
 | [0017](0017-order-extractor-model-is-configurable.md) | The order extractor's model is a setting: local Ollama or Cloudflare Workers AI | Accepted; its voice clause is superseded by 0018 |
-| [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted |
-| [0019](0019-order-assistant-reads-an-internal-message-queue.md) | One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it | Proposed |
+| [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted; amended by 0019 |
+| [0019](0019-order-assistant-reads-an-internal-message-queue.md) | One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it | Accepted |

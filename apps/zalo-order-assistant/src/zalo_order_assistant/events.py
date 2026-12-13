@@ -1,4 +1,5 @@
-"""Shared data types: the messages, orders and events passed between the Coordinator and its colleagues (spec §2.4).
+"""Shared data types: the messages, orders and events passed between the Coordinator, the Zalo channel and the
+colleagues (zalo-intake 2.design.md, order-intake 2.design.md).
 
 Data only, no logic. Every colleague and the Coordinator may import this module; nothing else is shared.
 """
@@ -134,6 +135,14 @@ class OrderNotApplied:
     reason: str
 
 
+# --- Channel -> Coordinator -----------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class EventQueued:
+    """A channel put a new event in the intake queue: the Coordinator takes the next one if it is idle."""
+
+
 # --- Coordinator internal -------------------------------------------------------------------------------------------
 
 
@@ -151,5 +160,6 @@ Event = (
     | OrderPublished
     | OrderNotApplied
     | PublishFailed
+    | EventQueued
     | RetryDue
 )

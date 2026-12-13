@@ -20,7 +20,12 @@ ENV = {"SUPABASE_URL": "http://127.0.0.1:9/", "SUPABASE_API_KEY": "sk-live-VERY-
 
 
 def env(tmp_path: Path, **extra) -> dict[str, str]:
-    return ENV | {"AUDIT_DB_PATH": str(tmp_path / "audit.db"), "STATE_DB_PATH": str(tmp_path / "acked.db")} | extra
+    paths = {
+        "AUDIT_DB_PATH": str(tmp_path / "audit.db"),
+        "STATE_DB_PATH": str(tmp_path / "acked.db"),
+        "QUEUE_DB_PATH": str(tmp_path / "intake.db"),
+    }
+    return ENV | paths | extra
 
 
 def test_defaults_match_the_spec(tmp_path):
@@ -38,6 +43,7 @@ def test_defaults_match_the_spec(tmp_path):
     )
     assert c.extractor.max_days_ahead == 31 and c.publisher.supabase_url == "http://127.0.0.1:9"
     assert "VERY-SECRET" not in repr(c)
+    assert PipelineConfig().queue_db_path == Path("./data/intake.db")
 
 
 def test_overrides(tmp_path):
@@ -77,7 +83,12 @@ def test_wiring(tmp_path):
     c = app.coordinator
     assert isinstance(app.reader, ZaloReader)
     assert (c._source, c._extractor, c._publisher) == (app.reader, app.extractor, app.publisher)
-    assert app.reader._mediator is c and app.extractor._mediator is c and app.publisher._mediator is c
+    assert app.extractor._mediator is c and app.publisher._mediator is c
+    # the reader reports to the Zalo channel, which puts messages in the queue the Coordinator takes from
+    assert app.reader._mediator is app.channel and app.channel._consumer is c
+    assert c._queue is app.queue and app.channel._queue is app.queue
+    assert (tmp_path / "intake.db").exists()
+    app.queue.shutdown()
 
 
 def test_secrets_are_redacted_from_every_log_line():
@@ -109,9 +120,6 @@ class ReplaySource:
 
     def stop(self):
         self.stopped = True
-
-    def ack(self, key):
-        pass
 
 
 def test_starts_and_stops_cleanly(tmp_path):

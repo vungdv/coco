@@ -53,7 +53,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
 
 ## Moving a running Assistant into this repo (once)
 
-The Assistant used to live in its own repository. Its runtime state is not in git: `.env` (the API key) and `data/` (the Zalo login, the list of handled messages and the audit log). **Do not start the new copy without `data/`**: it would read the last days again, and orders that staff deleted could come back.
+The Assistant used to live in its own repository. Its runtime state is not in git: `.env` (the API key) and `data/` (the Zalo login, and the intake queue `intake.db` with the handled messages and the audit log; older copies have `acked.db` and `audit.db` instead, which the Assistant imports at start). **Do not start the new copy without `data/`**: it would read the last days again, and orders that staff deleted could come back.
 
 ```bash
 # 1. Stop the old copy (Ctrl+C in its terminal), and close its Chrome window.

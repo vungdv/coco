@@ -1,7 +1,7 @@
 # ADR-0019: One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it
 
-- Status: Proposed
-- Date: 2026-12-12, revised 2026-12-13 (the model gets no tools; Pydantic AI runs the model call; trimmed to the decision and the migration plan, with the detail listed per slice)
+- Status: Accepted
+- Date: 2026-12-12, revised 2026-12-13 (the model gets no tools; Pydantic AI runs the model call; trimmed to the decision and the migration plan, with the detail listed per slice); accepted 2026-12-13
 
 ## Context and problem statement
 

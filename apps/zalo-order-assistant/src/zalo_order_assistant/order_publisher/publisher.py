@@ -129,13 +129,13 @@ class SupabaseOrderPublisher:
         self._http = session or requests.Session()
         self._pool = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="publisher")
 
-    def publish(self, order: Order) -> None:
-        self._pool.submit(self._run, order)
+    def publish(self, order: Order, traceparent: str | None = None) -> None:
+        self._pool.submit(self._run, order, traceparent)
 
-    def _run(self, order: Order) -> None:
+    def _run(self, order: Order, traceparent: str | None = None) -> None:
         event: PublishResult
         try:
-            event = self.publish_now(order)
+            event = self.publish_now(order, traceparent)
         except Exception as exc:  # a bug must not lose the message: report it, the Coordinator retries
             log.exception("publisher_crashed key=%s error_type=%s", order.key, type(exc).__name__)
             event = PublishFailed(order.key, FailureKind.SYSTEMIC, None, type(exc).__name__)

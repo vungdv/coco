@@ -8,7 +8,20 @@ from pathlib import Path
 
 from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.zalo_reader.adapter import ZaloWebAdapter
-from zalo_order_assistant.zalo_reader.store import AckedStore
+
+
+class Seen:
+    """The keys the intake queue already holds; in production the Zalo channel answers from the queue."""
+
+    def __init__(self) -> None:
+        self.keys: set[str] = set()
+
+    def contains(self, key: str) -> bool:
+        return key in self.keys
+
+    def add(self, key: str) -> None:
+        self.keys.add(key)
+
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "reader_backfill.json").read_text("utf-8"))
 
@@ -54,7 +67,7 @@ def adapter(windows=None, clock=None):
     clock = clock or Clock(FIXTURE["now_ms"] / 1000)
     a = ZaloWebAdapter(
         driver,
-        AckedStore(":memory:"),
+        Seen(),
         "js",
         scroll_script=lambda dy: "scroll:bottom" if dy is None else f"scroll:{dy}",
         backfill_days=3,

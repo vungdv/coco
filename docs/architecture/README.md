@@ -100,7 +100,7 @@ end
 
 systemBoundary asstBox["apps/zalo-order-assistant"]:::hereGroup
   asst["`Zalo Order Assistant
-*Python: Coordinator, voice worker*`"]:::here
+*Python: intake queue, Coordinator, voice worker*`"]:::here
 end
 
 systemBoundary outsideBox["Outside this repo"]:::outsideGroup
@@ -137,7 +137,7 @@ class live dotted
 | Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md), [restaurants](../specs/restaurants/2.design.md), and the staff RPCs and queue of the capabilities above | `place_order_line()`; `my_restaurant_id()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
 | Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger; the key check of restaurants | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
 | Voice Command API | [`supabase/functions/voice-commands`](../../supabase/functions/voice-commands) | voice-commands; the key check of restaurants | [openapi.yaml](../../supabase/functions/voice-commands/openapi.yaml) |
-| Zalo Order Assistant | [`apps/zalo-order-assistant`](../../apps/zalo-order-assistant) | [zalo-intake](../specs/zalo-intake/2.design.md), voice-commands (worker) | none; a client of both APIs |
+| Zalo Order Assistant | [`apps/zalo-order-assistant`](../../apps/zalo-order-assistant) | [order-intake](../specs/order-intake/2.design.md) (the intake queue), [zalo-intake](../specs/zalo-intake/2.design.md), voice-commands (worker) | none; a client of both APIs |
 
 Inside each container, modules follow the capability boundaries; each capability's `2.design.md` has its component view.
 
@@ -145,7 +145,7 @@ Inside each container, modules follow the capability boundaries; each capability
 
 Key scenarios, each drawn in its capability's design:
 
-- A Zalo message becomes an order line: [zalo-intake design](../specs/zalo-intake/2.design.md#coordinator-rules).
+- A Zalo message becomes an order line: [order-intake design](../specs/order-intake/2.design.md#components) (into the queue and out), [zalo-intake design](../specs/zalo-intake/2.design.md#coordinator-rules) (what the Coordinator does with it).
 - A spoken command, from the talk bar to the result bar: [voice-commands design](../specs/voice-commands/2.design.md#components).
 - A row command or a walk-in, straight to the ledger: [row-commands design](../specs/row-commands/2.design.md#contracts), [walk-in design](../specs/walk-in/2.design.md#contracts).
 - Every write, with its lock and line math: [order-ledger design](../specs/order-ledger/2.design.md#line-math).

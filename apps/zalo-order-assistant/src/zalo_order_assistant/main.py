@@ -3,7 +3,7 @@
     uv run zalo-order-assistant
 
 Configuration comes from the environment and `.env` (spec §2.7). Ctrl+C (SIGINT) or SIGTERM stops cleanly: the
-message in flight is not acked, so it is read and processed again on the next start.
+message in flight goes back to the intake queue with no attempt counted, and is handled again on the next start.
 """
 
 from __future__ import annotations
@@ -19,8 +19,9 @@ from typing import TextIO
 
 from dotenv import find_dotenv, load_dotenv
 
-from zalo_order_assistant.audit_log import SqliteAuditLog
+from zalo_order_assistant.channels.zalo import ZaloChannel, import_legacy_stores
 from zalo_order_assistant.coordinator import Coordinator
+from zalo_order_assistant.intake_queue import IntakeQueue, SqliteIntakeQueue
 from zalo_order_assistant.order_extractor import ExtractorConfig, OrderExtractor, create_extractor
 from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher, create_publisher
 from zalo_order_assistant.ports import Mediator, MessageSource
@@ -50,7 +51,8 @@ class PipelineConfig:
     max_attempts: int = 5
     retry_max_backoff_seconds: float = 60.0
     include_own_messages: bool = False
-    audit_db_path: Path = Path("./data/audit.db")
+    queue_db_path: Path = Path("./data/intake.db")
+    audit_db_path: Path = Path("./data/audit.db")  # before ADR-0019: read once, moved into the queue
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> PipelineConfig:
@@ -60,6 +62,7 @@ class PipelineConfig:
             max_attempts=int(e.get("MAX_ATTEMPTS") or d.max_attempts),
             retry_max_backoff_seconds=float(e.get("RETRY_MAX_BACKOFF_SECONDS") or d.retry_max_backoff_seconds),
             include_own_messages=env_bool(e.get("INCLUDE_OWN_MESSAGES"), d.include_own_messages),
+            queue_db_path=Path(e.get("QUEUE_DB_PATH") or d.queue_db_path),
             audit_db_path=Path(e.get("AUDIT_DB_PATH") or d.audit_db_path),
         )
         if cfg.max_attempts < 1:
@@ -136,11 +139,20 @@ class App:
     reader: MessageSource
     extractor: OrderExtractor
     publisher: SupabaseOrderPublisher
-    audit: SqliteAuditLog
+    queue: IntakeQueue
+    channel: ZaloChannel
     voice: VoiceWorker | None = None
 
     def run(self) -> None:
         try:
+            recovery = self.queue.recover()  # before anything is taken: finish what an unclean exit cut off
+            if recovery.requeued or recovery.dead_lettered or recovery.redelivered:
+                log.warning(
+                    "queue_recovered requeued=%d dead_lettered=%d redelivered=%d",
+                    recovery.requeued,
+                    recovery.dead_lettered,
+                    recovery.redelivered,
+                )
             if self.voice:
                 self.voice.start()
             self.coordinator.run()
@@ -149,7 +161,7 @@ class App:
                 self.voice.stop()
             self.extractor.close()
             self.publisher.close()
-            self.audit.close()
+            self.queue.shutdown()
 
 
 def build(
@@ -158,17 +170,19 @@ def build(
     on_status: Callable[[str], None] | None = None,
     reader_factory: Callable[[Mediator], MessageSource] | None = None,
 ) -> App:
-    """Create the Coordinator and the three colleagues and wire them. `reader_factory` replaces the Zalo Reader
-    (for example with a Reader that replays recorded messages)."""
-    audit = SqliteAuditLog(config.pipeline.audit_db_path)
+    """Create the intake queue, the Coordinator, the Zalo channel and the three colleagues, and wire them.
+    `reader_factory` replaces the Zalo Reader (for example with a Reader that replays recorded messages); it gets the
+    Zalo channel as its mediator."""
+    queue = SqliteIntakeQueue(config.pipeline.queue_db_path, max_attempts=config.pipeline.max_attempts)
+    import_legacy_stores(queue, config.reader.state_db_path, config.pipeline.audit_db_path)
     coordinator = Coordinator(
-        audit,
-        max_attempts=config.pipeline.max_attempts,
+        queue,
         include_own_messages=config.pipeline.include_own_messages,
         max_backoff_seconds=config.pipeline.retry_max_backoff_seconds,
         on_status=on_status,
     )
-    source = reader_factory(coordinator) if reader_factory else create_reader(coordinator, config.reader)
+    channel = ZaloChannel(queue, coordinator)
+    source = reader_factory(channel) if reader_factory else create_reader(channel, config.reader, channel)
     extractor = create_extractor(coordinator, config.extractor)
     publisher = create_publisher(coordinator, config.publisher)
     coordinator.attach(source, extractor, publisher)
@@ -177,7 +191,7 @@ def build(
         voice = create_voice_worker(
             config.voice, config.publisher, create_chat_model(config.voice.model_settings), on_status
         )
-    return App(coordinator, source, extractor, publisher, audit, voice)
+    return App(coordinator, source, extractor, publisher, queue, channel, voice)
 
 
 def log_startup(config: Config) -> None:

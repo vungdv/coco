@@ -19,5 +19,18 @@ def test_events_are_immutable():
         e.status = 200  # type: ignore[misc]
 
 
-def test_ports_expose_the_four_protocols():
-    assert {"MessageSource", "Extractor", "Publisher", "AuditLog", "Mediator"} <= set(dir(ports))
+def test_ports_expose_the_colleague_protocols():
+    """The audit log is gone: the intake queue's closed events are the record (order-intake 2.design.md)."""
+    assert {"MessageSource", "Extractor", "Publisher", "Mediator"} <= set(dir(ports))
+    assert "AuditLog" not in dir(ports)
+
+
+def test_given_an_order_when_stored_as_a_line_then_the_same_order_comes_back():
+    """Risk: a retry re-sends a different line than the first attempt, and the ledger answers a conflict."""
+    from zalo_order_assistant.events import Op
+    from zalo_order_assistant.order_line import order_from_line, order_to_line
+
+    o = Order(
+        "g1/1", "Mai", None, "2026-11-24", "hủy nhé", datetime(2026, 11, 23, 9, tzinfo=VN_TZ), "zalo:42", Op.CANCEL
+    )
+    assert order_from_line(order_to_line(o)) == o and order_from_line(order_to_line(o)).message == "hủy nhé"

@@ -1,7 +1,7 @@
 """ZaloReader colleague: polls Zalo Web on its own thread and pushes each new text message to the Coordinator.
 
-Emits `MessageReceived` once per message per run (the Coordinator holds it until it is acked; a restart re-reads
-everything not acked) and `ReaderState` on every state change. Gives up, with a fatal `ReaderState`, only when the
+Emits `MessageReceived` once per message per run to the Zalo channel, which puts it in the intake queue (a duplicate
+stores nothing), and `ReaderState` on every state change. Gives up, with a fatal `ReaderState`, only when the
 browser cannot be relaunched.
 """
 
@@ -21,7 +21,6 @@ log = logging.getLogger(__name__)
 
 class Poller(Protocol):
     def poll(self) -> PollResult: ...
-    def ack(self, key: str) -> None: ...
 
 
 class ZaloReader:
@@ -46,9 +45,6 @@ class ZaloReader:
         self._stopping.set()
         if self._thread is not None and self._thread is not threading.current_thread():
             self._thread.join(timeout=15)
-
-    def ack(self, key: str) -> None:
-        self._poller.ack(key)
 
     # --- loop -------------------------------------------------------------------------------------------------------
 

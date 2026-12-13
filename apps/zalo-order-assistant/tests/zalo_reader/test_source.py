@@ -26,13 +26,10 @@ class Rec:
 
 class FakePoller:
     def __init__(self, results):
-        self.results, self.acked = list(results), []
+        self.results = list(results)
 
     def poll(self):
         return self.results.pop(0) if len(self.results) > 1 else self.results[0]
-
-    def ack(self, key):
-        self.acked.append(key)
 
 
 class FakeDriver:
@@ -67,12 +64,6 @@ def test_each_message_is_pushed_once_and_state_on_change():
         MessageReceived(m("b")),
         MessageReceived(m("c")),
     ]
-
-
-def test_ack_goes_to_the_store():
-    r, _ = reader([PollResult(ReaderStatus.READY)])
-    r.ack("g1/1")
-    assert r._poller.acked == ["g1/1"]
 
 
 def test_states_are_reported_and_waiting_never_exits():

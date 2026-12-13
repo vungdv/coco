@@ -1,12 +1,16 @@
-"""Coordinator: the mediator. All cross-component rules of spec §2.5 live here.
+"""Coordinator: the mediator, and the intake queue's one consumer (zalo-intake 2.design.md, order-intake 2.design.md).
 
-Single-threaded and event-driven: `notify` only puts an event on the inbox, and one loop handles one event at a time,
-so the queue and the per-message state need no locks. Commands to colleagues return at once; their results come back
-as events. Backoff is a timer that posts `RetryDue` to the same inbox, so the loop never sleeps.
+Single-threaded and event-driven: `notify` only puts an event on the inbox, and one loop handles one event at a time.
+The waiting messages live in the intake queue, not here: the Zalo channel puts them in and says `EventQueued`; the
+Coordinator takes one at a time, oldest first, and settles each with its outcome. Commands to colleagues return at
+once; their results come back as events. A retry releases the event to the queue with a delay and a timer posts
+`RetryDue`, so the loop never sleeps.
 
-Guarantees: one message at a time, oldest first; a message is acked only after its order is stored or after the
-reason it produced none is recorded; per-message failures stop at `max_attempts`; systemic failures hold the queue,
-retry without limit and are shown as the pipeline state.
+Guarantees: one message at a time, oldest first; a message is settled only after its order is stored or after the
+reason it produced none is known; the line is stored (`mark_sent`) before each send, so a retry re-sends it without
+the model; per-message failures stop at the queue's attempt limit; systemic failures hold the queue, retry without
+limit, count no attempt and are shown as the pipeline state. A clean stop releases the event in flight with no
+attempt; an unclean exit leaves it `processing`, and the queue counts one attempt at the next start.
 """
 
 from __future__ import annotations
@@ -15,16 +19,16 @@ import logging
 import queue
 import threading
 import time
-from collections import OrderedDict, deque
 from collections.abc import Callable
 from typing import Protocol
 
+from zalo_order_assistant.channels.zalo.event import to_message
 from zalo_order_assistant.events import (
     Event,
+    EventQueued,
     ExtractFailed,
     FailureKind,
     Message,
-    MessageReceived,
     NotAnOrder,
     Order,
     OrderExtracted,
@@ -36,7 +40,10 @@ from zalo_order_assistant.events import (
     ReaderStatus,
     RetryDue,
 )
-from zalo_order_assistant.ports import AuditLog, Extractor, MessageSource, Publisher
+from zalo_order_assistant.intake_queue.port import DEAD_LETTER, IntakeQueue, Outcome, Record, State
+from zalo_order_assistant.order_line import order_from_line, order_to_line
+from zalo_order_assistant.ports import Extractor, MessageSource, Publisher
+from zalo_order_assistant.shared.trace_context import trace_id
 
 log = logging.getLogger(__name__)
 
@@ -61,20 +68,21 @@ class _Stop:
 
 _STOP = _Stop()
 
-# Audit statuses (FR-8)
+# Outcome statuses (zalo-intake 7.2, order-intake 2.design.md "Outcomes"). Every one but `done` is in the audit view.
+DONE = "done"
 SKIPPED = "skipped"
 NOT_AN_ORDER = "not_an_order"
 FAILED = "failed"
-RETRY_CAP = "retry_cap"
+RETRY_CAP = DEAD_LETTER
 NOT_APPLIED = "not_applied"  # a reduce/set/cancel/note the backend could not apply: no open order (spec v2 Z8)
+INVALID_EVENT = "invalid event"
 
 
 class Coordinator:
     def __init__(
         self,
-        audit: AuditLog,
+        intake: IntakeQueue,
         *,
-        max_attempts: int = 5,
         include_own_messages: bool = False,
         base_backoff_seconds: float = 2.0,
         max_backoff_seconds: float = 60.0,
@@ -83,10 +91,8 @@ class Coordinator:
         schedule: Scheduler = thread_timer,
         clock: Callable[[], float] = time.monotonic,
         on_status: Callable[[str], None] | None = None,
-        remember_completed: int = 50_000,
     ) -> None:
-        self._audit = audit
-        self.max_attempts = max_attempts
+        self._queue = intake
         self.include_own_messages = include_own_messages
         self.base_backoff = base_backoff_seconds
         self.max_backoff = max_backoff_seconds
@@ -95,27 +101,28 @@ class Coordinator:
         self._schedule = schedule
         self._clock = clock
         self._on_status = on_status
-        self._remember_completed = remember_completed
 
         self._source: MessageSource | None = None
         self._extractor: Extractor | None = None
         self._publisher: Publisher | None = None
 
         self._inbox: queue.Queue[Event | _Stop] = queue.Queue()
-        self._pending: deque[Message] = deque()
-        self._current: Message | None = None  # extracting, publishing, or waiting for its RetryDue
-        self._order: Order | None = None  # the current message's order once extracted (a retry re-publishes it)
-        self._waiting = False
+        self._current: Record | None = None  # the event taken from the queue: extracting or publishing
+        self._message: Message | None = None  # the current event as a Zalo message
+        self._order: Order | None = None  # its order once extracted, or the line stored by an earlier attempt
+        self._taken_at = 0.0
         self._timer: Cancellable | None = None
-        self._keys: set[str] = set()  # queued or in flight
-        self._completed: OrderedDict[str, None] = OrderedDict()  # recently acked keys, so a late re-read is ignored
-        self._attempts: dict[str, int] = {}
         self._systemic_failures = 0
 
         self.pipeline_state = PipelineState.OK
         self.reader_state: ReaderStatus | None = None
         self._state_logged_at = 0.0
         self.running = False
+        self._closed = False  # stopped, or the reader gave up: nothing more is taken
+
+    @property
+    def max_attempts(self) -> int:
+        return self._queue.max_attempts
 
     # --- wiring and lifecycle ---------------------------------------------------------------------------------------
 
@@ -130,9 +137,11 @@ class Coordinator:
         """Start the Reader and handle events until `stop()` or a fatal Reader state."""
         assert self._source is not None, "attach() the colleagues first"
         self.running = True
+        clean = False
         self._emit_status()
         self._source.start()
         try:
+            self._pump()
             while self.running:
                 try:
                     event = self._inbox.get(timeout=self.tick_seconds)
@@ -143,14 +152,21 @@ class Coordinator:
                     break
                 self._dispatch(event)
                 self._tick()
+            clean = True
         finally:
             self.running = False
+            self._closed = True
             self._cancel_timer()
             self._source.stop()
-            log.info("coordinator_stopped queued=%d in_flight=%s", len(self._pending), self._current is not None)
+            in_flight = self._current is not None
+            if clean and self._current is not None:  # a clean stop counts no attempt
+                self._queue.release(self._current.channel, self._current.id, delay=0, count_attempt=False)
+                self._current = None
+            log.info("coordinator_stopped queued=%d in_flight=%s clean=%s", self.queued, in_flight, clean)
 
     def stop(self) -> None:
-        """Ask the loop to stop. Safe from any thread or a signal handler. Un-acked messages are re-read later."""
+        """Ask the loop to stop. Safe from any thread or a signal handler. The event in flight goes back to the
+        queue."""
         self._inbox.put(_STOP)
 
     def drain(self) -> int:
@@ -168,14 +184,13 @@ class Coordinator:
 
     @property
     def queued(self) -> int:
-        return len(self._pending) + (1 if self._current else 0)
+        """Events not yet settled, the one in flight included (the status line's `queued`)."""
+        return sum(s.open for s in self._queue.stats().values())
 
     # --- event handling ---------------------------------------------------------------------------------------------
 
     def _dispatch(self, event: Event) -> None:
         match event:
-            case MessageReceived(message=m):
-                self._on_message(m)
             case ReaderState():
                 self._on_reader_state(event)
             case OrderExtracted(order=o):
@@ -184,23 +199,23 @@ class Coordinator:
                     self._publish(o)
             case NotAnOrder(key=k, reason=r):
                 if self._is_current(k, event):
-                    self._record(r, NOT_AN_ORDER)
-                    self._complete()
-            case OrderPublished(key=k):
+                    self._settle(NOT_AN_ORDER, r)
+            case OrderPublished(key=k, body=body):
                 if self._is_current(k, event):
-                    self._complete()
+                    order_id = body.get("id") if isinstance(body, dict) else None
+                    self._settle(DONE, "", order_id if isinstance(order_id, str) else None)
             case OrderNotApplied(key=k, reason=r):
                 if self._is_current(k, event):
                     held = self._order
                     log.warning(
-                        "order_not_applied key=%s op=%s date=%s reason=%s",
+                        "order_not_applied key=%s op=%s date=%s reason=%s trace_id=%s",
                         k,
                         held.op.value if held else "?",
                         held.date if held else "?",
                         r,
+                        self._trace_id(),
                     )
-                    self._record(r, NOT_APPLIED)
-                    self._complete()
+                    self._settle(NOT_APPLIED, r)
             case ExtractFailed(key=k, kind=kind, reason=r):
                 if self._is_current(k, event):
                     self._on_failure(kind, f"extractor: {r}" if r else "extractor", PipelineState.EXTRACTOR_UNAVAILABLE)
@@ -213,25 +228,42 @@ class Coordinator:
                     )
                     detail = f"publisher {status if status is not None else 'network'}" + (f": {r}" if r else "")
                     self._on_failure(kind, detail, state)
-            case RetryDue(key=k):
-                self._on_retry_due(k)
+            case EventQueued() | RetryDue():
+                pass  # the pump below takes the next event when one is due
+        self._pump()
 
-    def _on_message(self, m: Message) -> None:
-        if m.key in self._keys or m.key in self._completed:
+    def _pump(self) -> None:
+        """Take events while idle. An event settled without a command (a skip) lets the next one be taken at once."""
+        while not self._closed and self._current is None:
+            rec = self._queue.take()
+            if rec is None:
+                return
+            self._start(rec)
+
+    def _start(self, rec: Record) -> None:
+        self._current, self._taken_at = rec, self._clock()
+        try:
+            m = to_message(rec.event)
+        except ValueError:
+            log.warning("message_failed key=%s kind=PERMANENT reason=%s", rec.id, INVALID_EVENT)
+            self._settle(FAILED, INVALID_EVENT)
             return
+        self._message = m
         if m.is_self and not self.include_own_messages:
-            self._skip(m, "own message")
+            self._skip("own message")
         elif not m.sender.strip():
-            self._skip(m, "no sender name")
+            self._skip("no sender name")
+        elif rec.line is not None:  # an earlier attempt stored its line: re-send it, the model is not asked again
+            self._order = order_from_line(rec.line)
+            self._publish(self._order)
         else:
-            self._pending.append(m)
-            self._keys.add(m.key)
-            self._pump()
+            assert self._extractor is not None
+            self._extractor.extract(m)
 
-    def _skip(self, m: Message, reason: str) -> None:
-        log.info("message_skipped key=%s reason=%s", m.key, reason)
-        self._audit.record(m.key, m.sent_at, reason, SKIPPED)
-        self._ack(m.key)
+    def _skip(self, reason: str) -> None:
+        assert self._current is not None
+        log.info("message_skipped key=%s reason=%s", self._current.id, reason)
+        self._settle(SKIPPED, reason)
 
     def _on_reader_state(self, event: ReaderState) -> None:
         if event.state != self.reader_state:
@@ -242,93 +274,99 @@ class Coordinator:
         if event.fatal:
             log.error("reader_gave_up state=%s: stopping", event.state.value)
             self.running = False
+            self._closed = True
             self._inbox.put(_STOP)
 
     def _on_failure(self, kind: FailureKind, reason: str, systemic_state: PipelineState) -> None:
         assert self._current is not None
-        key = self._current.key
+        rec = self._current
         if kind is FailureKind.PERMANENT:
-            log.warning("message_failed key=%s kind=PERMANENT reason=%s", key, reason)
-            self._record(reason, FAILED)
-            self._complete()
+            log.warning("message_failed key=%s kind=PERMANENT reason=%s trace_id=%s", rec.id, reason, self._trace_id())
+            self._settle(FAILED, reason)
         elif kind is FailureKind.PER_MESSAGE:
-            n = self._attempts[key] = self._attempts.get(key, 0) + 1
-            if n >= self.max_attempts:
-                log.warning("message_failed key=%s kind=PER_MESSAGE attempts=%d: giving up", key, n)
-                self._record(reason, RETRY_CAP)
+            n = rec.attempts + 1
+            delay = self._backoff(n)
+            after = self._queue.release(rec.channel, rec.id, delay=delay, count_attempt=True, reason=reason)
+            if after.state is State.SETTLED:  # that was the last attempt: the queue dead-lettered it
+                log.warning(
+                    "message_failed key=%s kind=PER_MESSAGE attempts=%d: giving up trace_id=%s",
+                    rec.id,
+                    after.attempts,
+                    self._trace_id(),
+                )
+                self._log_settled(RETRY_CAP, reason)
                 self._complete()
             else:
-                delay = self._backoff(n)
-                log.warning("message_retry key=%s attempt=%d delay=%gs reason=%s", key, n, delay, reason)
-                self._retry_later(delay)
-        else:  # SYSTEMIC: not counted, not acked, retried without limit; the queue waits
+                log.warning(
+                    "message_retry key=%s attempt=%d delay=%gs reason=%s trace_id=%s",
+                    rec.id,
+                    n,
+                    delay,
+                    reason,
+                    self._trace_id(),
+                )
+                self._wait(delay)
+        else:  # SYSTEMIC: no attempt counted, nothing settled, retried without limit; the queue waits
             self._systemic_failures += 1
             self._set_pipeline(systemic_state)
-            self._retry_later(self._backoff(self._systemic_failures))
-
-    def _on_retry_due(self, key: str) -> None:
-        if not self._waiting or self._current is None or self._current.key != key:
-            return  # stale timer
-        self._waiting = False
-        self._timer = None
-        if self._order is not None:
-            self._publish(self._order)  # already extracted: only the publish is repeated
-        else:
-            self._extract(self._current)
+            delay = self._backoff(self._systemic_failures)
+            self._queue.release(rec.channel, rec.id, delay=delay, count_attempt=False)
+            self._wait(delay)
 
     # --- helpers ----------------------------------------------------------------------------------------------------
 
     def _is_current(self, key: str, event: Event) -> bool:
-        if self._current is not None and self._current.key == key and not self._waiting:
+        if self._current is not None and self._current.id == key:
             return True
         log.warning("event_ignored type=%s key=%s (not the message in flight)", type(event).__name__, key)
         return False
 
-    def _pump(self) -> None:
-        if self._current is None and self._pending:
-            self._current = self._pending.popleft()
-            self._extract(self._current)
-
-    def _extract(self, m: Message) -> None:
-        assert self._extractor is not None
-        self._extractor.extract(m)
-
     def _publish(self, o: Order) -> None:
-        assert self._publisher is not None
-        self._publisher.publish(o)
+        assert self._publisher is not None and self._current is not None
+        self._queue.mark_sent(self._current.channel, self._current.id, order_to_line(o))
+        self._publisher.publish(o, self._current.event.traceparent)
 
-    def _record(self, reason: str, status: str) -> None:
+    def _settle(self, status: str, reason: str, order_id: str | None = None) -> None:
         assert self._current is not None
-        self._audit.record(self._current.key, self._current.sent_at, reason, status)
+        self._queue.settle(self._current.channel, self._current.id, Outcome(status, reason, order_id))
+        self._log_settled(status, reason)
+        self._complete()
 
-    def _ack(self, key: str) -> None:
-        assert self._source is not None
-        self._source.ack(key)
-        self._completed[key] = None
-        while len(self._completed) > self._remember_completed:
-            self._completed.popitem(last=False)
+    def _log_settled(self, status: str, reason: str) -> None:
+        """ADR-0019 rule 9: one line per decision, with the outcome and the trace id, never text or a name."""
+        assert self._current is not None
+        rec = self._current
+        log.info(
+            "event_settled channel=%s type=%s key=%s status=%s reason=%s attempts=%d duration_ms=%d trace_id=%s",
+            rec.channel,
+            rec.event.type,
+            rec.id,
+            status,
+            reason or "-",
+            rec.attempts,
+            int((self._clock() - self._taken_at) * 1000),
+            self._trace_id(),
+        )
 
     def _complete(self) -> None:
-        """The current message is done (order stored, or the reason it has none is recorded): ack and move on."""
-        assert self._current is not None
-        key = self._current.key
-        self._ack(key)
-        self._keys.discard(key)
-        self._attempts.pop(key, None)
-        self._current, self._order = None, None
+        """The current event is settled: forget it; the pump takes the next one."""
+        self._current, self._message, self._order = None, None, None
         self._systemic_failures = 0
         self._set_pipeline(PipelineState.OK)
-        self._pump()
+
+    def _wait(self, delay: float) -> None:
+        """The current event went back to the queue with a delay: be idle, and look again when it is due."""
+        assert self._current is not None
+        key = self._current.id
+        self._current, self._message, self._order = None, None, None
+        self._cancel_timer()
+        self._timer = self._schedule(delay, lambda: self.notify(RetryDue(key)))
+
+    def _trace_id(self) -> str:
+        return trace_id(self._current.event.traceparent) if self._current else "-"
 
     def _backoff(self, n: int) -> float:
         return float(min(self.base_backoff * (2 ** (n - 1)), self.max_backoff))
-
-    def _retry_later(self, delay: float) -> None:
-        assert self._current is not None
-        key = self._current.key
-        self._waiting = True
-        self._cancel_timer()
-        self._timer = self._schedule(delay, lambda: self.notify(RetryDue(key)))
 
     def _cancel_timer(self) -> None:
         if self._timer is not None:
@@ -347,7 +385,9 @@ class Coordinator:
         self._emit_status()
 
     def _tick(self) -> None:
-        """Repeat a non-OK pipeline state in the log every `repeat_state_seconds` while it lasts."""
+        """Take a due event when idle (a retry delay that ran out after a restart), and repeat a non-OK pipeline
+        state in the log every `repeat_state_seconds` while it lasts."""
+        self._pump()
         if self.pipeline_state is PipelineState.OK:
             return
         now = self._clock()

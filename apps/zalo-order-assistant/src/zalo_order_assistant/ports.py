@@ -6,7 +6,6 @@ Commands return at once; each result arrives later as an event through `Mediator
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Protocol
 
 from zalo_order_assistant.events import Event, Message, Order
@@ -18,10 +17,9 @@ class Mediator(Protocol):
         ...
 
 
-class MessageSource(Protocol):  # ZaloReader
+class MessageSource(Protocol):  # ZaloReader; it reports to the Zalo channel, which puts each message in the queue
     def start(self) -> None: ...
     def stop(self) -> None: ...
-    def ack(self, key: str) -> None: ...
 
 
 class Extractor(Protocol):  # OrderExtractor
@@ -29,10 +27,6 @@ class Extractor(Protocol):  # OrderExtractor
 
 
 class Publisher(Protocol):  # OrderPublisher
-    def publish(self, order: Order) -> None: ...  # -> OrderPublished | OrderNotApplied | PublishFailed
-
-
-class AuditLog(Protocol):
-    """Messages read but turned into no order (FR-8). Never the message text."""
-
-    def record(self, key: str, sent_at: datetime, reason: str, status: str) -> None: ...
+    def publish(
+        self, order: Order, traceparent: str | None = None
+    ) -> None: ...  # -> OrderPublished | OrderNotApplied | PublishFailed

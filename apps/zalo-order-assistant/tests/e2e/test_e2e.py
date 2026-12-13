@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import threading
 import time
 from dataclasses import replace
@@ -21,7 +22,6 @@ import requests
 from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
 from zalo_order_assistant.events import PipelineState
 from zalo_order_assistant.main import App, Config, build
-from zalo_order_assistant.zalo_reader.store import AckedStore
 
 pytestmark = pytest.mark.e2e
 
@@ -85,19 +85,34 @@ class Run:
         if supabase is None:  # real project: make the rows recognisable
             self.chat = [(replace(m, sender=f"E2E {m.sender}" if m.sender else ""), e) for m, e in self.chat]
 
-    def app(self) -> tuple[App, ReplayReader]:
-        env = {"SUPABASE_URL": self.url, "SUPABASE_API_KEY": self.key, "AUDIT_DB_PATH": str(self.tmp / "audit.db")}
-        holder: dict = {}
-
-        def reader(mediator):
-            holder["r"] = ReplayReader(mediator, [m for m, _ in self.chat], AckedStore(self.tmp / "acked.db"))
-            return holder["r"]
-
-        app = build(Config.from_env(env), reader_factory=reader)
+    def app(self) -> App:
+        env = {
+            "SUPABASE_URL": self.url,
+            "SUPABASE_API_KEY": self.key,
+            "QUEUE_DB_PATH": str(self.tmp / "intake.db"),
+            "AUDIT_DB_PATH": str(self.tmp / "audit.db"),
+            "STATE_DB_PATH": str(self.tmp / "acked.db"),
+        }
+        messages = [m for m, _ in self.chat]
+        app = build(Config.from_env(env), reader_factory=lambda channel: ReplayReader(channel, messages))
         app.coordinator.base_backoff, app.coordinator.max_backoff = 0.2, 1.0
         app.coordinator.repeat_state_seconds = 1.0
         app.publisher._http = self.recorder  # type: ignore[assignment]
-        return app, holder["r"]
+        return app
+
+    def closed(self) -> int:
+        """Events the Zalo channel has closed (today's "acked"), read from the queue file."""
+        db = sqlite3.connect(self.tmp / "intake.db")
+        try:
+            return db.execute("SELECT COUNT(*) FROM events WHERE state = 'closed'").fetchone()[0]
+        finally:
+            db.close()
+
+    def wait_closed(self, n: int, timeout: float) -> bool:
+        deadline = time.time() + timeout
+        while self.closed() < n and time.time() < deadline:
+            time.sleep(0.1)
+        return self.closed() >= n
 
     def start(self, app: App) -> threading.Thread:
         t = threading.Thread(target=app.run, daemon=True)
@@ -141,15 +156,17 @@ class Run:
                 assert line["message"] == next(m.text for m, _ in self.chat if m.key == key)
             # what the kitchen sees: one order per customer and day, with its running total (spec v2 §6)
             assert supabase.totals() == EXPECTED_TOTALS
-        # every message that made no order is in the audit log, without its text
-        from zalo_order_assistant.audit_log import SqliteAuditLog
-
-        log = SqliteAuditLog(self.tmp / "audit.db")
-        entries = log.entries()
+        # every message that made no order is in the queue's audit view, without its text; every event is closed
+        db = sqlite3.connect(self.tmp / "intake.db")
+        entries = db.execute("SELECT key, sent_at, reason, status FROM audit").fetchall()
+        states = dict(db.execute("SELECT state, COUNT(*) FROM events GROUP BY state").fetchall())
+        db.close()
         assert {k: status for k, _sent, _reason, status in entries} == self.audited()
+        assert states == {"closed": len(self.chat)}  # each message closed exactly once
         texts = [m.text for m, _ in self.chat]
         assert not any(t in str(e) for e in entries for t in texts)
-        log.close()
+        raw = (self.tmp / "intake.db").read_bytes()
+        assert not any(t.encode() in raw for t in texts if len(t) > 6)  # erased on close
         # message text never reached a log line
         logged = "\n".join(r.getMessage() for r in self.caplog.records)
         assert not any(t in logged for t in texts if len(t) > 6)
@@ -163,39 +180,36 @@ def run(tmp_path, supabase, caplog):
 
 
 def test_one_line_per_order_message_none_for_chat_AC1_to_AC23_AZ2_to_AZ10(run, supabase):
-    app, reader = run.app()
+    app = run.app()
     t = run.start(app)
-    assert reader.wait_acked(len(run.chat), 300), f"acked {len(reader.acked)} of {len(run.chat)}"
+    assert run.wait_closed(len(run.chat), 300), f"closed {run.closed()} of {len(run.chat)}"
     run.stop(app, t)
-    assert sorted(reader.acked) == sorted(m.key for m, _ in run.chat)  # each message acked exactly once
     run.check_final(supabase)
 
 
 def test_restart_mid_run_and_replay_again_make_no_duplicates_AC4(run, supabase):
-    app, reader = run.app()
+    app = run.app()
     t = run.start(app)
-    assert reader.wait_acked(5, 300)
-    run.stop(app, t)  # mid-run: the message in flight is not acked
-    first = len(reader.acked)
-    assert first < len(run.chat)
+    assert run.wait_closed(5, 300)
+    run.stop(app, t)  # mid-run: the message in flight goes back to the queue, with no attempt counted
+    assert run.closed() < len(run.chat)
 
-    app2, reader2 = run.app()  # restart with the same local stores
+    app2 = run.app()  # restart with the same local stores; the whole chat is read again
     t2 = run.start(app2)
-    assert reader2.wait_acked(len(run.chat) - first, 300)
+    assert run.wait_closed(len(run.chat), 300)
     run.stop(app2, t2)
-    assert not set(reader.acked) & set(reader2.acked)
 
     posts_before = sum(len(s) for s in run.recorder.statuses.values())
-    app3, reader3 = run.app()  # the same chat read a third time (restart or backfill): nothing to do
+    app3 = run.app()  # the same chat read a third time (restart or backfill): nothing to do
     t3 = run.start(app3)
     time.sleep(2)
     run.stop(app3, t3)
-    assert reader3.acked == [] and sum(len(s) for s in run.recorder.statuses.values()) == posts_before
+    assert run.closed() == len(run.chat) and sum(len(s) for s in run.recorder.statuses.values()) == posts_before
     run.check_final(supabase)
 
 
 def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
-    app, reader = run.app()
+    app = run.app()
     t = run.start(app)
     deadline = time.time() + 120
     while not any(201 in v for v in run.recorder.statuses.values()) and time.time() < deadline:
@@ -209,16 +223,16 @@ def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     while app.coordinator.pipeline_state is not PipelineState.PUBLISHER_UNAUTHORIZED and time.time() < deadline:
         time.sleep(0.2)
     assert app.coordinator.pipeline_state is PipelineState.PUBLISHER_UNAUTHORIZED
-    held = len(reader.acked)
-    time.sleep(3)  # retries keep failing: nothing is acked, nothing is skipped
-    assert len(reader.acked) == held
+    held = run.closed()
+    time.sleep(3)  # retries keep failing: nothing is closed, nothing is skipped
+    assert run.closed() == held
     assert any(r.levelno == logging.ERROR and "PUBLISHER_UNAUTHORIZED" in r.getMessage() for r in run.caplog.records)
 
     if supabase is not None:  # the operator fixes the key
         supabase.api_key = API_KEY
     else:
         app.publisher._cfg = good
-    assert reader.wait_acked(len(run.chat), 300)
+    assert run.wait_closed(len(run.chat), 300)
     assert app.coordinator.pipeline_state is PipelineState.OK
     run.stop(app, t)
     run.check_final(supabase)

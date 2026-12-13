@@ -182,9 +182,6 @@ class TargetedPoller:
         self._last_open_failed = False
         self._clicked = False  # the last attempt clicked the chat; not yet seen open
 
-    def ack(self, key: str) -> None:
-        self.adapter.ack(key)
-
     def poll(self) -> PollResult:
         page, failure = self.adapter.read_page()
         if failure is not None:

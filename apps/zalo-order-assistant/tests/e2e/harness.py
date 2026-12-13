@@ -10,7 +10,6 @@ from pathlib import Path
 
 from zalo_order_assistant.events import Message, MessageReceived, ReaderState, ReaderStatus
 from zalo_order_assistant.ports import Mediator
-from zalo_order_assistant.zalo_reader.store import AckedStore
 
 CHAT = Path(__file__).resolve().parents[1] / "fixtures" / "e2e_chat.jsonl"
 
@@ -32,31 +31,19 @@ def load_chat(prefix: str = "") -> list[tuple[Message, dict]]:
 
 
 class ReplayReader:
-    """MessageSource that emits a recorded chat, oldest first, skipping what the store says was acked."""
+    """MessageSource that emits a recorded chat, oldest first, every time it starts (like a backfill). Its mediator is
+    the Zalo channel, which puts each message in the intake queue; a message the queue already holds is a duplicate."""
 
-    def __init__(self, mediator: Mediator, messages: list[Message], store: AckedStore) -> None:
-        self.mediator, self.messages, self.store = mediator, messages, store
-        self.acked: list[str] = []
-        self.changed = threading.Condition()
+    def __init__(self, mediator: Mediator, messages: list[Message]) -> None:
+        self.mediator, self.messages = mediator, messages
 
     def start(self) -> None:
         self.mediator.notify(ReaderState(ReaderStatus.READY))
         for m in self.messages:
-            if not self.store.contains(m.key):
-                self.mediator.notify(MessageReceived(m))
+            self.mediator.notify(MessageReceived(m))
 
     def stop(self) -> None:
         pass
-
-    def ack(self, key: str) -> None:
-        self.store.add([key])
-        with self.changed:
-            self.acked.append(key)
-            self.changed.notify_all()
-
-    def wait_acked(self, n: int, timeout: float) -> bool:
-        with self.changed:
-            return self.changed.wait_for(lambda: len(self.acked) >= n, timeout)
 
 
 class FakeSupabase:

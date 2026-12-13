@@ -9,7 +9,19 @@ from zalo_order_assistant.zalo_reader.adapter import ZaloWebAdapter
 from zalo_order_assistant.zalo_reader.browser import BrowserError
 from zalo_order_assistant.zalo_reader.config import ReaderConfig
 from zalo_order_assistant.zalo_reader.reader import build_reader_script, load_selectors
-from zalo_order_assistant.zalo_reader.store import AckedStore
+
+
+class Seen:
+    """The keys the intake queue already holds; in production the Zalo channel answers from the queue."""
+
+    def __init__(self) -> None:
+        self.keys: set[str] = set()
+
+    def contains(self, key: str) -> bool:
+        return key in self.keys
+
+    def add(self, key: str) -> None:
+        self.keys.add(key)
 
 
 class FakeDriver:
@@ -54,7 +66,7 @@ def raw(key, ts, text="hi", kind="text", **kw):
 
 
 def make(value=None, error=None, store=None):
-    store = store or AckedStore(":memory:")
+    store = store or Seen()
     return ZaloWebAdapter(FakeDriver(value, error), store, "js"), store
 
 
@@ -67,16 +79,31 @@ def test_poll_returns_new_text_oldest_first_and_dedupes():
     assert [m.key for m in res.messages] == ["g1/1_u1", "g1/2_u1"]
     assert res.messages[0].sent_at.utcoffset().total_seconds() == 7 * 3600
     assert (res.messages[0].chat, res.messages[0].sender, res.messages[0].is_self) == ("Shop", "An", False)
-    a.ack("g1/1_u1")
+    a.store.add("g1/1_u1")
     assert [m.key for m in a.poll().messages] == ["g1/2_u1"]
 
 
-def test_restart_does_not_re_emit_acked_messages(tmp_path):
-    db = tmp_path / "acked.db"
-    a, _ = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]), store=AckedStore(db))
-    a.ack("g1/1_u1")
-    b, _ = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]), store=AckedStore(db))  # new process
+def test_given_a_message_the_queue_holds_when_a_new_process_reads_the_chat_then_it_is_not_emitted_again(tmp_path):
+    """Risk: a restart re-reads the backfill and handles a message twice (zalo-intake 6.2). Uses the real seam: the
+    Zalo channel asks the SQLite intake queue."""
+    from zalo_order_assistant.channels.zalo import ZaloChannel
+    from zalo_order_assistant.events import MessageReceived
+    from zalo_order_assistant.intake_queue import SqliteIntakeQueue
+
+    class Sink:
+        def notify(self, event):
+            pass
+
+    db = tmp_path / "intake.db"
+    q = SqliteIntakeQueue(db)
+    channel = ZaloChannel(q, Sink())
+    a, _ = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]), store=channel)
+    channel.notify(MessageReceived(a.poll().messages[0]))  # the first message was put in the queue
+    q.shutdown()
+    q2 = SqliteIntakeQueue(db)  # new process
+    b, _ = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]), store=ZaloChannel(q2, Sink()))
     assert [m.key for m in b.poll().messages] == ["g1/2_u1"]
+    q2.shutdown()
 
 
 class ScrollDriver:
@@ -107,7 +134,7 @@ class ScrollDriver:
 
 
 def make_backfill(windows, conv="g1", **kw):
-    store = AckedStore(":memory:")
+    store = Seen()
     driver = ScrollDriver(windows, conv)
     a = ZaloWebAdapter(
         driver,
@@ -132,15 +159,15 @@ def test_conversation_change_reads_whole_history_then_only_visible():
     assert [m.key for m in res.messages] == [f"g1/{n}_u1" for n in range(1, 7)]
     assert d.scrolls[-1] == "scroll:bottom"  # left at the newest message
     for m in res.messages:
-        a.ack(m.key)
+        a.store.add(m.key)
     d.i = 0
     d.scrolls.clear()
     assert a.poll().messages == [] and d.scrolls == []  # synced: no more scrolling
 
 
 def test_backfill_runs_once_per_chat_open_even_before_acks():
-    """Push design (changed from the spike): the Coordinator holds what was emitted, so the history is not
-    scrolled again on every poll while it is being processed. Visible un-acked messages are still returned."""
+    """Push design (changed from the spike): the intake queue holds what was emitted, so the history is not
+    scrolled again on every poll while it is being processed. Visible messages not yet seen are still returned."""
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
     a, _, d = make_backfill(windows, backfill_days=0)
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]
@@ -226,16 +253,6 @@ def test_browser_failure():
 def test_reader_script_builds_from_packaged_selectors():
     script = build_reader_script(load_selectors())
     assert "readState" in script and "#messageViewContainer" in script
-
-
-def test_store_is_shared_safely_between_threads(tmp_path):
-    import threading
-
-    s = AckedStore(tmp_path / "x.db")
-    ts = [threading.Thread(target=lambda i=i: s.add([f"k{i}"])) for i in range(20)]
-    [t.start() for t in ts]
-    [t.join() for t in ts]
-    assert all(s.contains(f"k{i}") for i in range(20))
 
 
 def test_config_from_env():

@@ -1,7 +1,7 @@
 """Move the stores of the Assistant before ADR-0019 into the intake queue: `acked.db` and `audit.db`.
 
 Each acked key becomes a closed `('zalo', key)` event, so a re-read message is a duplicate and writes nothing
-(zalo-intake 6.2). Its outcome is the key's latest audit row (status, reason, created time, recorded time) when it
+(order-intake 1.2). Its outcome is the key's latest audit row (status, reason, created time, recorded time) when it
 has one, and `done` when it has none: then an order was saved, and the created time is read from the key. Audit rows
 whose key was never acked are left out: that message is read and handled again, as before.
 

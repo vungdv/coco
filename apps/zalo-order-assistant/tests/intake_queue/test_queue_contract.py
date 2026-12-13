@@ -1,7 +1,8 @@
-"""The intake queue port's contract (order-intake 2.design.md "Queue rules"), run on the SQLite queue and the in-memory
-fake alike. A "restart" reopens the SQLite file in a new instance; the fake keeps its memory, which plays the file.
+"""The intake queue port's contract (order-intake 2.design.md "Queue rules"), run on the SQLite queue and the
+in-memory fake alike. A "restart" reopens the SQLite file in a new instance; the fake keeps its memory, which plays
+the file.
 
-Each test names the situation and the risk it protects against.
+Each test names the situation, the risk it protects against, and the order-intake criterion it verifies.
 """
 
 from __future__ import annotations
@@ -94,7 +95,7 @@ def q(rig):
 
 
 def test_given_an_event_put_when_taken_then_every_attribute_and_the_data_come_back_unchanged(q):
-    """Risk: the queue changes or loses part of the envelope or the text on the way through."""
+    """Risk: the queue changes or loses part of the envelope or the text on the way through (1.1)."""
     e = ev("g1/1", subject="zalo:42", traceparent="00-" + "a" * 32 + "-" + "b" * 16 + "-01")
     rec, created = q.put(e)
     assert created and rec.state is State.QUEUED and rec.attempts == 0
@@ -105,7 +106,7 @@ def test_given_an_event_put_when_taken_then_every_attribute_and_the_data_come_ba
 
 
 def test_given_a_taken_event_when_settled_then_its_channel_gets_the_outcome_and_closing_erases_the_text(rig, q):
-    """Risk: the outcome never reaches the channel, or message text stays on disk after the event is done."""
+    """Risk: the outcome never reaches the channel, or message text stays on disk after the event is done (2.1, 2.3)."""
     q.put(ev("g1/1"))
     q.take()
     q.mark_sent("zalo", "g1/1", {"message": "secret line"})
@@ -114,7 +115,7 @@ def test_given_a_taken_event_when_settled_then_its_channel_gets_the_outcome_and_
     q.close("zalo", "g1/1")
     rec = q.get("zalo", "g1/1")
     assert rec.state is State.CLOSED and rec.event.data is None and rec.line is None
-    assert rec.event.time == T0 and rec.outcome == Outcome("done", "", "order-1")  # the audit fields stay (7.1)
+    assert rec.event.time == T0 and rec.outcome == Outcome("done", "", "order-1")  # the audit fields stay (2.1)
 
 
 def test_given_events_of_one_channel_then_they_are_taken_oldest_first(q):
@@ -133,7 +134,7 @@ def test_given_events_of_one_channel_then_they_are_taken_oldest_first(q):
 
 @pytest.mark.parametrize("stage", ["queued", "processing", "settled", "closed"])
 def test_given_a_stored_event_when_the_same_channel_and_id_is_put_again_then_nothing_new_is_stored(q, stage):
-    """Risk: a re-read message (restart, backfill) is handled twice and writes a second line (zalo-intake 6.2)."""
+    """Risk: a re-read message (restart, backfill) is handled twice and writes a second line (order-intake 1.2)."""
     q.put(ev("g1/1"))
     if stage != "queued":
         q.take()
@@ -238,7 +239,7 @@ def test_given_per_message_failures_when_the_last_attempt_fails_then_the_event_i
 
 
 def test_given_a_line_marked_sent_when_the_event_is_released_then_the_next_take_returns_the_line(q):
-    """Risk: a retried send asks the model again and writes a different line under the same key (6.7)."""
+    """Risk: a retried send asks the model again and writes a different line under the same key (1.5)."""
     q.put(ev("g1/1"))
     q.take()
     q.mark_sent("zalo", "g1/1", {"op": "add", "qty": 2})
@@ -251,7 +252,7 @@ def test_given_a_line_marked_sent_when_the_event_is_released_then_the_next_take_
 
 
 def test_given_an_event_put_when_the_process_restarts_then_it_is_still_there(rig, q):
-    """Risk: a message read but not yet handled is lost when the shop's computer restarts."""
+    """Risk: a message read but not yet handled is lost when the shop's computer restarts (1.1)."""
     q.put(ev("g1/1"))
     q = rig.restart()
     q.recover()
@@ -259,7 +260,7 @@ def test_given_an_event_put_when_the_process_restarts_then_it_is_still_there(rig
 
 
 def test_given_an_unclean_exit_mid_event_when_restarted_then_one_attempt_is_counted_and_it_is_taken_again(rig, q):
-    """Risk: an input that crashes the process is lost, or crashes it for ever."""
+    """Risk: an input that crashes the process is lost, or crashes it for ever (1.4)."""
     q.put(ev("g1/1"))
     q.take()
     q.mark_sent("zalo", "g1/1", {"op": "add"})
@@ -270,7 +271,7 @@ def test_given_an_unclean_exit_mid_event_when_restarted_then_one_attempt_is_coun
 
 
 def test_given_a_clean_stop_released_the_event_when_restarted_then_no_attempt_is_counted(rig, q):
-    """Risk: stopping the Assistant (Ctrl+C) uses up attempts and finally gives a good message up."""
+    """Risk: stopping the Assistant (Ctrl+C) uses up attempts and finally gives a good message up (1.3)."""
     q.put(ev("g1/1"))
     q.take()
     q.release("zalo", "g1/1", delay=0, count_attempt=False)
@@ -280,7 +281,7 @@ def test_given_a_clean_stop_released_the_event_when_restarted_then_no_attempt_is
 
 
 def test_given_an_event_that_crashes_every_start_then_it_is_dead_lettered_after_the_last_attempt(rig):
-    """Risk: a poison message stops the queue for ever."""
+    """Risk: a poison message stops the queue for ever (1.4)."""
     q = rig.open(max_attempts=3)
     q.put(ev("g1/1"))
     q.put(ev("g1/2"))
@@ -350,7 +351,7 @@ def test_given_any_json_data_then_the_queue_stores_it_without_reading_it(q):
 
 
 def test_given_keys_handled_before_the_queue_when_imported_then_a_re_read_is_a_duplicate(q):
-    """Risk: moving from the old acked store to the queue re-sends every message of the backfill."""
+    """Risk: moving from the old acked store to the queue re-sends every message of the backfill (2.5)."""
     items = [Closed(ev("g1/1", data=None), Outcome("done")), Closed(ev("g1/2"), Outcome("skipped", "own message"))]
     assert q.import_closed(items) == 2
     assert q.import_closed(items) == 0  # running it again imports nothing
@@ -381,7 +382,7 @@ def test_stats_count_each_channel_by_state_with_the_ages_of_the_oldest(rig, q):
 
 
 def test_given_the_sqlite_file_then_only_its_owner_can_read_it(tmp_path):
-    """Risk: message text on the shop's disk is readable by other users (same protection as the Chrome profile)."""
+    """Risk: message text on the shop's disk is readable by other users (Q-SEC-10)."""
     path = tmp_path / "data" / "intake.db"
     q = SqliteIntakeQueue(path)
     q.put(ev("g1/1"))
@@ -390,7 +391,7 @@ def test_given_the_sqlite_file_then_only_its_owner_can_read_it(tmp_path):
 
 
 def test_given_a_closed_event_then_its_text_is_not_left_in_the_sqlite_file(tmp_path):
-    """Risk: erased text can still be read from free pages of the file (least data)."""
+    """Risk: erased text can still be read from free pages of the file (2.3, Q-SEC-10)."""
     path = tmp_path / "intake.db"
     q = SqliteIntakeQueue(path)
     q.put(ev("g1/1", data={"text": "Mai đặt 2 phần SECRETMARK"}))
@@ -403,7 +404,7 @@ def test_given_a_closed_event_then_its_text_is_not_left_in_the_sqlite_file(tmp_p
 
 
 def test_given_settled_events_then_the_audit_view_lists_those_that_made_no_order(tmp_path):
-    """Risk: the owner can no longer find the messages that made no order (zalo-intake 7.1)."""
+    """Risk: the owner can no longer find the messages that made no order (order-intake 2.1)."""
     import sqlite3
 
     path = tmp_path / "intake.db"

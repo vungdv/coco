@@ -103,7 +103,7 @@ def test_given_a_key_without_a_conversation_then_it_is_refused():
 
 
 def test_given_a_read_message_then_it_is_put_once_and_the_consumer_is_told_once():
-    """Risk: a re-read wakes the consumer for nothing, or a message is put twice (zalo-intake 6.2)."""
+    """Risk: a re-read wakes the consumer for nothing, or a message is put twice (order-intake 1.2)."""
     q, consumer = InMemoryIntakeQueue(), Rec()
     ch = ZaloChannel(q, consumer)
     ch.notify(MessageReceived(msg()))

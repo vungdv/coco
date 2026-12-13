@@ -43,7 +43,7 @@ def _sender_id(raw: ReaderMessage) -> str:
 
 
 class SeenKeys(Protocol):
-    """Message keys already held for handling, so a re-read or a restart does not emit them again (6.2)."""
+    """Message keys already held for handling, so a re-read or a restart does not emit them again (order-intake 1.2)."""
 
     def contains(self, key: str) -> bool: ...
 

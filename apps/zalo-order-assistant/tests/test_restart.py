@@ -127,7 +127,7 @@ def one_line_each(ledger: Ledger, *keys: str) -> bool:
 
 
 def test_given_an_unclean_exit_mid_event_when_restarted_then_it_is_handled_once_and_nothing_is_lost(tmp_path):
-    """Risk: a crash while the model is thinking loses the message, or the next start writes it twice."""
+    """Risk: a crash while the model is thinking loses the message, or the next start writes it twice (1.1, 1.4)."""
     model, ledger = Model(), Ledger()
     model.silent.add("g1/a")
     p1 = Process(tmp_path / "intake.db", model, ledger)
@@ -145,7 +145,8 @@ def test_given_an_unclean_exit_mid_event_when_restarted_then_it_is_handled_once_
 def test_given_a_post_whose_answer_never_came_when_restarted_then_the_stored_line_is_re_sent_without_the_model(
     tmp_path,
 ):
-    """Risk: the retry asks the model again, gets another number, and the ledger refuses it or writes a second line."""
+    """Risk: the retry asks the model again, gets another number, and the ledger refuses it or writes a second line
+    (1.5)."""
     model, ledger = Model(), Ledger()
     p1 = Process(tmp_path / "intake.db", model, ledger, lose_answers={"g1/a"})
     p1.read(msg("a"))
@@ -158,7 +159,7 @@ def test_given_a_post_whose_answer_never_came_when_restarted_then_the_stored_lin
 
 
 def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(tmp_path):
-    """Risk: stopping the Assistant during a long outage uses up attempts and gives good messages up."""
+    """Risk: stopping the Assistant during a long outage uses up attempts and gives good messages up (1.3)."""
     model, ledger = Model(), Ledger()
     model.silent.add("g1/a")
     p1 = Process(tmp_path / "intake.db", model, ledger)
@@ -172,7 +173,7 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(
 
 
 def test_given_messages_already_handled_when_they_are_read_again_after_a_restart_then_nothing_is_sent(tmp_path):
-    """Risk: the backfill after a restart re-sends every message of the last days (zalo-intake 6.2)."""
+    """Risk: the backfill after a restart re-sends every message of the last days (order-intake 1.2)."""
     model, ledger = Model(), Ledger()
     model.not_orders.add("g1/c")
     p1 = Process(tmp_path / "intake.db", model, ledger)
@@ -187,7 +188,7 @@ def test_given_messages_already_handled_when_they_are_read_again_after_a_restart
 
 
 def test_given_a_message_that_crashes_every_start_then_it_is_given_up_and_the_queue_moves_on(tmp_path):
-    """Risk: one poison message stops the Assistant for ever."""
+    """Risk: one poison message stops the Assistant for ever (1.4)."""
     model, ledger = Model(), Ledger()
     model.silent.add("g1/a")
     p = Process(tmp_path / "intake.db", model, ledger, max_attempts=3)
@@ -203,7 +204,7 @@ def test_given_a_message_that_crashes_every_start_then_it_is_given_up_and_the_qu
 
 
 def test_given_every_event_closed_then_no_message_text_is_left_in_the_file(tmp_path):
-    """Risk: customer messages pile up on the shop's disk (least data, Q-SEC-4)."""
+    """Risk: customer messages pile up on the shop's disk (2.3, Q-SEC-10)."""
     model, ledger = Model(), Ledger()
     model.not_orders.add("g1/b")
     p = Process(tmp_path / "intake.db", model, ledger)

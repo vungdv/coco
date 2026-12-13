@@ -68,7 +68,7 @@ class _Stop:
 
 _STOP = _Stop()
 
-# Outcome statuses (zalo-intake 7.2, order-intake 2.design.md "Outcomes"). Every one but `done` is in the audit view.
+# Outcome statuses (order-intake 2.2, order-intake 2.design.md "Outcomes"). Every one but `done` is in the audit view.
 DONE = "done"
 SKIPPED = "skipped"
 NOT_AN_ORDER = "not_an_order"

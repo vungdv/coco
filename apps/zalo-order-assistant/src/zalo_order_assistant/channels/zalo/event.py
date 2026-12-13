@@ -5,7 +5,7 @@ unwraps with `to_message`. Attributes (order-intake 2.design.md "Envelope"):
 
 - `id`: the Zalo message key, `<conversation key>/<message key>`; with the channel, the duplicate key
 - `source`: `/channels/zalo/<conversation key>`, percent-encoded as one URI path segment; never the group's title
-- `time`: when the customer sent the message (zalo-intake 7.1's created time)
+- `time`: when the customer sent the message (order-intake 2.1's created time)
 - `subject`: `zalo:<sender id>`, the customer the line is for; absent for own messages and unknown senders
 - `traceparent`: a new trace, started when the message is read
 - `data`: `{"text", "sender", "is_self"}`

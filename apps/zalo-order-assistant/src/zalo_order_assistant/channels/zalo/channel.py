@@ -38,7 +38,7 @@ class ZaloChannel:
             self._consumer.notify(EventQueued())
 
     def contains(self, key: str) -> bool:
-        """True when the queue already holds this message, in any state (zalo-intake 6.2)."""
+        """True when the queue already holds this message, in any state (order-intake 1.2)."""
         return self._queue.get(CHANNEL, key) is not None
 
     def _on_outcome(self, rec: Record) -> None:

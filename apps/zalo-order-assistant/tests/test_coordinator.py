@@ -2,7 +2,7 @@
 Zalo channel and fake colleagues. AC-4, AC-6, AC-7, AC-23, AC-24, AC-25.
 
 Messages go in through the Zalo channel, as the reader sends them; "closed" is the order the channel closed the
-events in (today's ack), and `audit_rows` are the closed events that made no order (zalo-intake 7.1).
+events in (today's ack), and `audit_rows` are the closed events that made no order (order-intake 2.1).
 """
 
 from __future__ import annotations
@@ -246,7 +246,7 @@ def test_not_an_order_is_recorded_then_closed(rig):
     rig.receive(msg("a"))
     assert rig.pub.calls == [] and rig.closed == ["a"]
     assert rig.audit_rows == [("a", "receipt", "not_an_order")]
-    assert rig.rec("a").event.time == SENT  # the created time stays (7.1)
+    assert rig.rec("a").event.time == SENT  # the created time stays (order-intake 2.1)
 
 
 def test_permanent_extract_failure_is_recorded_and_closed(rig):

@@ -84,7 +84,7 @@ def test_poll_returns_new_text_oldest_first_and_dedupes():
 
 
 def test_given_a_message_the_queue_holds_when_a_new_process_reads_the_chat_then_it_is_not_emitted_again(tmp_path):
-    """Risk: a restart re-reads the backfill and handles a message twice (zalo-intake 6.2). Uses the real seam: the
+    """Risk: a restart re-reads the backfill and handles a message twice (order-intake 1.2). Uses the real seam: the
     Zalo channel asks the SQLite intake queue."""
     from zalo_order_assistant.channels.zalo import ZaloChannel
     from zalo_order_assistant.events import MessageReceived

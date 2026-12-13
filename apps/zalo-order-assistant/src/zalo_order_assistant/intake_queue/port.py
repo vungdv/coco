@@ -19,7 +19,7 @@ from zalo_order_assistant.intake_queue.envelope import IntakeEvent
 
 # The channel taken first: the chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).
 PRIORITY_CHANNELS: tuple[str, ...] = ("voice",)
-DEAD_LETTER = "retry_cap"  # the outcome status of an event given up after its last attempt (zalo-intake 7.2)
+DEAD_LETTER = "retry_cap"  # the outcome status of an event given up after its last attempt (order-intake 2.2)
 INTERRUPTED = "interrupted"  # the reason when the last attempt was cut off by an unclean exit
 
 

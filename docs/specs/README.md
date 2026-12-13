@@ -103,6 +103,7 @@ The activities run left to right in the order a day goes. Under each is the capa
 |---|---|---|---|
 | [zalo-intake](zalo-intake/1.requirements.md): pre-orders, changes and cancellations written in the Zalo group become order lines | [voice-commands](voice-commands/1.requirements.md): the chef says "Lê Hương, 4 suất" and the Assistant does it | [row-commands](row-commands/1.requirements.md): slide a row to change its number, cancel, delete, or record a note by voice | [order-board](order-board/1.requirements.md): the day's orders and counts, ticked delivered, live on every phone |
 | | [walk-in](walk-in/1.requirements.md): the chef says a name, swipes right and types the number, without the Assistant | | |
+| [order-intake](order-intake/1.requirements.md), under both ways to order: the Assistant keeps every message until it has handled it, handles it once, and keeps a record of what made no order | | | |
 | [order-ledger](order-ledger/1.requirements.md), under every activity: the order book that keeps each customer's order and every change to it | | | |
 | [restaurants](restaurants/1.requirements.md), under every activity: each restaurant sees and changes only its own orders | | | |
 
@@ -111,6 +112,7 @@ The order book and restaurants serve every activity. The order book stays one ca
 | Capability | Activity | Status |
 |---|---|---|
 | [zalo-intake](zalo-intake/1.requirements.md) | Order by chat | Built here, running at the shop. Notes sent on Zalo: planned. |
+| [order-intake](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here. Zalo messages go through it; the chef's spoken commands join it later, and then the Assistant has one way in for both. |
 | [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app and Assistant). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
 | [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (staff app). Shown with the talk bar. |
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (staff app). Live. |

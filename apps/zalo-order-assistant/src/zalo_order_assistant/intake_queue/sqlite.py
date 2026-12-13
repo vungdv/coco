@@ -35,10 +35,8 @@ from zalo_order_assistant.intake_queue.port import (
     choose_head,
 )
 
-SCHEMA_VERSION = 1
-
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS events (
+_V1 = """
+CREATE TABLE events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   channel TEXT NOT NULL,
   id TEXT NOT NULL,
@@ -61,12 +59,22 @@ CREATE TABLE IF NOT EXISTS events (
   closed_at REAL,
   UNIQUE (channel, id)
 );
-CREATE INDEX IF NOT EXISTS events_state ON events (state, channel, seq);
-CREATE VIEW IF NOT EXISTS audit AS
+CREATE INDEX events_state ON events (state, channel, seq);
+CREATE VIEW audit AS
   SELECT channel, id AS key, time AS sent_at, reason, status,
          strftime('%Y-%m-%dT%H:%M:%S+00:00', settled_at, 'unixepoch') AS recorded_at
   FROM events WHERE status IS NOT NULL AND status <> 'done';
 """
+
+# Forward-only migrations: entry i takes the file from `user_version` i to i + 1. A shipped entry is never edited;
+# a schema change appends one (AGENTS.md, Principle 1.4).
+MIGRATIONS: tuple[str, ...] = (_V1,)
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class SchemaVersionError(RuntimeError):
+    """The queue file was written by a newer version of the Assistant than this one."""
+
 
 _COLUMNS = (
     "seq, channel, id, source, type, time, subject, traceparent, data, state, attempts, line, sent, status, "
@@ -93,10 +101,31 @@ class SqliteIntakeQueue:
         self._db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
         self._db.execute("PRAGMA synchronous = FULL")
         self._db.execute("PRAGMA secure_delete = ON")
-        self._db.executescript(_SCHEMA)
-        self._db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        try:
+            self._migrate(str(path))
+        except BaseException:
+            self._db.close()
+            raise
         self._lock = threading.Lock()
         self._handlers: dict[str, list[OutcomeHandler]] = {}
+
+    def _migrate(self, where: str) -> None:
+        """Bring the file to SCHEMA_VERSION, one transaction per migration; refuse a file from a newer version."""
+        version = self._db.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            raise SchemaVersionError(
+                f"intake queue {where} has schema version {version}, newer than this Assistant's {SCHEMA_VERSION};"
+                " run the newer Assistant or restore a backup"
+            )
+        for target in range(version + 1, SCHEMA_VERSION + 1):
+            try:
+                self._db.executescript(
+                    f"BEGIN IMMEDIATE;\n{MIGRATIONS[target - 1]}\nPRAGMA user_version = {target};\nCOMMIT;"
+                )
+            except BaseException:
+                if self._db.in_transaction:
+                    self._db.execute("ROLLBACK")
+                raise
 
     # --- helpers ----------------------------------------------------------------------------------------------------
 

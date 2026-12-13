@@ -15,11 +15,12 @@ from zalo_order_assistant.intake_queue.port import (
     State,
     StateError,
 )
-from zalo_order_assistant.intake_queue.sqlite import SqliteIntakeQueue
+from zalo_order_assistant.intake_queue.sqlite import SCHEMA_VERSION, SchemaVersionError, SqliteIntakeQueue
 
 __all__ = [
     "DEAD_LETTER",
     "INTERRUPTED",
+    "SCHEMA_VERSION",
     "ChannelStats",
     "Closed",
     "InMemoryIntakeQueue",
@@ -28,6 +29,7 @@ __all__ = [
     "Outcome",
     "Record",
     "Recovery",
+    "SchemaVersionError",
     "SqliteIntakeQueue",
     "State",
     "StateError",

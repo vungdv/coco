@@ -18,11 +18,13 @@ from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.intake_queue import (
     DEAD_LETTER,
     INTERRUPTED,
+    SCHEMA_VERSION,
     Closed,
     InMemoryIntakeQueue,
     IntakeEvent,
     Outcome,
     Record,
+    SchemaVersionError,
     SqliteIntakeQueue,
     State,
     StateError,
@@ -292,7 +294,9 @@ def test_given_an_event_that_crashes_every_start_then_it_is_dead_lettered_after_
     q.take()
     q = rig.restart()
     assert q.recover().dead_lettered == 1
-    assert q.get("zalo", "g1/1").outcome == Outcome(DEAD_LETTER, INTERRUPTED)
+    dead = q.get("zalo", "g1/1")
+    assert dead.outcome == Outcome(DEAD_LETTER, INTERRUPTED)
+    assert dead.attempts == 3  # the last unclean exit is counted too (1.4)
     assert q.take().id == "g1/2"
 
 
@@ -388,6 +392,46 @@ def test_given_the_sqlite_file_then_only_its_owner_can_read_it(tmp_path):
     q.put(ev("g1/1"))
     assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
     q.shutdown()
+
+
+def test_given_an_existing_file_readable_by_others_when_opened_then_it_is_tightened_to_its_owner(tmp_path):
+    """Risk: a queue file copied or created with a loose mode keeps exposing message text (Q-SEC-10)."""
+    path = tmp_path / "intake.db"
+    path.touch()
+    os.chmod(path, 0o644)
+    q = SqliteIntakeQueue(path)
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+    q.shutdown()
+
+
+def test_given_a_new_file_then_it_is_stamped_with_the_schema_version_and_reopening_keeps_the_data(tmp_path):
+    """Risk: the schema is applied again over a file that already has it, failing start or losing events (1.3)."""
+    import sqlite3
+
+    path = tmp_path / "intake.db"
+    q = SqliteIntakeQueue(path)
+    q.put(ev("g1/1"))
+    q.shutdown()
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+    q = SqliteIntakeQueue(path)
+    assert q.get("zalo", "g1/1").state is State.QUEUED
+    q.shutdown()
+
+
+def test_given_a_file_from_a_newer_schema_when_opened_then_it_is_refused_and_left_unchanged(tmp_path):
+    """Risk: an older Assistant writes into a newer file's schema and corrupts it after a downgrade."""
+    import sqlite3
+
+    path = tmp_path / "intake.db"
+    db = sqlite3.connect(path)
+    db.execute(f"PRAGMA user_version = {SCHEMA_VERSION + 1}")
+    db.close()
+    with pytest.raises(SchemaVersionError, match=f"schema version {SCHEMA_VERSION + 1}"):
+        SqliteIntakeQueue(path)
+    db = sqlite3.connect(path)
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION + 1
+    assert db.execute("SELECT name FROM sqlite_master").fetchall() == []
+    db.close()
 
 
 def test_given_a_closed_event_then_its_text_is_not_left_in_the_sqlite_file(tmp_path):

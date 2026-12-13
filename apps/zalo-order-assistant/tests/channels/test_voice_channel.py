@@ -204,6 +204,46 @@ def test_given_an_ack_the_board_rejects_as_invalid_then_it_is_logged_and_the_eve
     assert q.get(CHANNEL, "c1").state is State.CLOSED and "voice_report_failed" in caplog.text
 
 
+OLD_API = ApiError(FailureKind.PERMANENT, 422, "invalid")  # a Voice Command API before 1.1.0
+FALLBACK = {"error": "order_api_error", "detail": "result_unknown"}
+
+
+def test_given_an_api_before_1_1_then_result_unknown_falls_back_to_a_plain_failure_the_board_shows(rig, caplog):
+    """Risk: the Assistant is deployed before the voice-commands function, so a 422 leaves the chef on "working"
+    until the lease gives the command out again (3.8)."""
+    clock, q = rig
+    api = Api(command(), finish=[OLD_API, True])
+    ch = channel(q, api, clock)
+    ch.claim()
+    settle(q, outcome=Outcome("failed", "result_unknown", None, {"error": "result_unknown", "detail": "deadline"}))
+    ch.ack_next()
+    assert [f[2] for f in api.finished] == [{"error": "result_unknown", "detail": "deadline"}, FALLBACK]
+    assert q.get(CHANNEL, "c1").state is State.CLOSED and "voice_result_unknown_refused" in caplog.text
+
+
+def test_given_an_api_before_1_1_then_a_closed_duplicate_also_falls_back_to_a_plain_failure(rig):
+    """Risk: a closed duplicate is refused 422 at every lease, and the board never hears (3.9)."""
+    clock, q = rig
+    api = Api(finish=[True, OLD_API, True])
+    ch = channel(q, api, clock)
+    ch.receive(command(), TP)
+    settle(q)
+    ch.ack_next()
+    ch.receive(command(), TP)
+    assert [f[2] for f in api.finished[1:]] == [{"error": "result_unknown", "detail": "answered before"}, FALLBACK]
+
+
+def test_given_a_422_for_another_answer_then_there_is_no_fallback(rig):
+    """Risk: the fallback hides a real bug in another answer by sending something else in its place."""
+    clock, q = rig
+    api = Api(command(), finish=[OLD_API, True])
+    ch = channel(q, api, clock)
+    ch.claim()
+    settle(q)
+    ch.ack_next()
+    assert len(api.finished) == 1 and q.get(CHANNEL, "c1").state is State.CLOSED
+
+
 @pytest.mark.parametrize(
     ("sent", "result"),
     [(False, {"error": "assistant_error", "detail": "model timeout"}), (True, {"error": "result_unknown"})],

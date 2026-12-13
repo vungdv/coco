@@ -9,7 +9,7 @@ States: queued -> processing (take) -> queued (release) | settled (settle, or re
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -108,7 +108,7 @@ class IntakeQueue(Protocol):
 
     def get(self, channel: str, id: str) -> Record | None: ...
 
-    def take(self, channel: str | None = None) -> Record | None:
+    def take(self, channel: str | None = None, *, skip: Collection[str] = ()) -> Record | None:
         """Mark the next event `processing` and return it, or None when nothing is due.
 
         The oldest open event of each channel is that channel's head; later events of a channel wait behind it,
@@ -116,7 +116,10 @@ class IntakeQueue(Protocol):
         due head that was put first is taken.
 
         With `channel`, the same event is chosen, and it is taken only if it is of that channel: each consumer takes
-        only its own, and the order of the one lane does not change (order-intake slice 2, until slice 4)."""
+        only its own, and the order of the one lane does not change (order-intake slice 2, until slice 4).
+
+        `skip` names channels that have no consumer in this process (voice turned off): their events are neither
+        taken nor in the way of the others, and they stay as they are for a later start that has the consumer."""
         ...
 
     def mark_sent(self, channel: str, id: str, line: Any) -> None:
@@ -167,8 +170,9 @@ class Head:
     not_before: float
 
 
-def choose_head(heads: Sequence[Head], now: float) -> Head | None:
+def choose_head(heads: Sequence[Head], now: float, skip: Collection[str] = ()) -> Head | None:
     """The take rule shared by every adapter (see `IntakeQueue.take`)."""
+    heads = [h for h in heads if h.channel not in skip]
 
     def due(h: Head) -> bool:
         return h.state is State.QUEUED and h.not_before <= now

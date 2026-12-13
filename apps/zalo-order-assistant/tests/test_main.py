@@ -239,6 +239,41 @@ def test_given_voice_on_then_the_voice_lane_subscribes_to_the_queue_before_recov
     app.queue.shutdown()
 
 
+def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_held_and_a_warning_counts_it(
+    tmp_path, caplog
+):
+    """Risk: voice is turned off while `intake.db` still holds a voice command, and Zalo intake stops silently
+    behind it (order-intake 3.10)."""
+    from datetime import datetime
+
+    from zalo_order_assistant.channels.voice import to_event
+    from zalo_order_assistant.events import VN_TZ
+    from zalo_order_assistant.intake_queue import IntakeEvent, SqliteIntakeQueue, State
+    from zalo_order_assistant.voice_commands.model import Command
+
+    c = Config.from_env(env(tmp_path))
+    assert not c.voice.enabled
+    q = SqliteIntakeQueue(c.pipeline.queue_db_path)
+    q.put(to_event(Command("c1", "Lê Hương, 4 suất", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0))
+    q.put(IntakeEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=datetime.now(VN_TZ)))
+    q.shutdown()
+    source = ReplaySource()
+    app = build(c, reader_factory=lambda _m: source)
+    taken: list[str] = []
+    app.coordinator._start = lambda rec: taken.append(rec.id)  # the Zalo consumer's first step, without a model
+    t = threading.Thread(target=app.run)
+    with caplog.at_level(logging.WARNING):
+        t.start()
+        assert source.started.wait(2)
+        app.coordinator.stop()
+        t.join(5)
+    assert taken == ["g1/1"]
+    assert "voice_events_held voice=OFF open=1 unacked=0" in caplog.text and "Lê Hương" not in caplog.text
+    q = SqliteIntakeQueue(c.pipeline.queue_db_path)
+    assert q.get("voice", "c1").state is State.QUEUED  # kept for a start with voice on
+    q.shutdown()
+
+
 def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path, voice_model):  # 9.1
     c = Config.from_env(
         env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON)

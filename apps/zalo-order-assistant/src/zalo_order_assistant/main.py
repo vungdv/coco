@@ -19,6 +19,7 @@ from typing import TextIO
 
 from dotenv import find_dotenv, load_dotenv
 
+from zalo_order_assistant.channels.voice import CHANNEL as VOICE
 from zalo_order_assistant.channels.zalo import ZaloChannel, import_legacy_stores
 from zalo_order_assistant.coordinator import Coordinator
 from zalo_order_assistant.intake_queue import IntakeQueue, SqliteIntakeQueue
@@ -155,6 +156,8 @@ class App:
                 )
             if self.voice:
                 self.voice.start()
+            else:
+                warn_voice_held(self.queue)
             self.coordinator.run()
         finally:
             if self.voice:
@@ -162,6 +165,14 @@ class App:
             self.extractor.close()
             self.publisher.close()
             self.queue.shutdown()
+
+
+def warn_voice_held(queue: IntakeQueue) -> None:
+    """Voice is off but the file still holds voice commands from a run that had it on (order-intake 3.10): they wait,
+    untouched, for a start with voice on, and Zalo is not held behind them. Counts only, never text or a name."""
+    s = queue.stats().get(VOICE)
+    if s is not None and (s.open or s.settled_unclosed):
+        log.warning("voice_events_held voice=OFF open=%d unacked=%d", s.open, s.settled_unclosed)
 
 
 def build(
@@ -180,6 +191,7 @@ def build(
         include_own_messages=config.pipeline.include_own_messages,
         max_backoff_seconds=config.pipeline.retry_max_backoff_seconds,
         on_status=on_status,
+        skip_channels=() if config.voice.enabled else (VOICE,),  # voice off: its leftover events wait, Zalo goes on
     )
     channel = ZaloChannel(queue, coordinator)
     source = reader_factory(channel) if reader_factory else create_reader(channel, config.reader, channel)

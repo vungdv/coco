@@ -19,7 +19,7 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Protocol
 
 from zalo_order_assistant.channels.zalo.event import CHANNEL, to_message
@@ -91,8 +91,12 @@ class Coordinator:
         schedule: Scheduler = thread_timer,
         clock: Callable[[], float] = time.monotonic,
         on_status: Callable[[str], None] | None = None,
+        skip_channels: Collection[str] = (),
     ) -> None:
         self._queue = intake
+        self._skip_channels = tuple(
+            skip_channels
+        )  # channels with no consumer in this process (voice off): never in the way
         self.include_own_messages = include_own_messages
         self.base_backoff = base_backoff_seconds
         self.max_backoff = max_backoff_seconds
@@ -237,7 +241,9 @@ class Coordinator:
     def _pump(self) -> None:
         """Take events while idle. An event settled without a command (a skip) lets the next one be taken at once."""
         while not self._closed and self._current is None:
-            rec = self._queue.take(CHANNEL)  # only Zalo events; voice has its own consumer until ADR-0019 step 4
+            rec = self._queue.take(
+                CHANNEL, skip=self._skip_channels
+            )  # only Zalo events; voice has its own consumer until ADR-0019 step 4
             if rec is None:
                 return
             self._start(rec)

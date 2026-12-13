@@ -8,7 +8,7 @@ from __future__ import annotations
 import copy
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -90,7 +90,7 @@ class InMemoryIntakeQueue:
             row = self._rows.get((channel, id))
             return row.record() if row else None
 
-    def take(self, channel: str | None = None) -> Record | None:
+    def take(self, channel: str | None = None, *, skip: Collection[str] = ()) -> Record | None:
         with self._lock:
             heads: dict[str, _Row] = {}
             for row in sorted(self._rows.values(), key=lambda r: r.seq):
@@ -98,7 +98,7 @@ class InMemoryIntakeQueue:
                     heads.setdefault(row.event.channel, row)
             by_seq = {r.seq: r for r in heads.values()}
             head = choose_head(
-                [Head(r.event.channel, r.seq, r.state, r.not_before) for r in heads.values()], self._clock()
+                [Head(r.event.channel, r.seq, r.state, r.not_before) for r in heads.values()], self._clock(), skip
             )
             if head is None or (channel is not None and head.channel != channel):
                 return None

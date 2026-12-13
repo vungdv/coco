@@ -30,6 +30,9 @@ log = logging.getLogger(__name__)
 
 RESULT_UNKNOWN = "result_unknown"
 ANSWERED_BEFORE = "answered before"
+# A Voice Command API older than 1.1.0 refuses `result_unknown` with 422; this plain failure is the answer it accepts,
+# so the board does not stay on "working" (order-intake 3.8).
+RESULT_UNKNOWN_FALLBACK = {"error": "order_api_error", "detail": RESULT_UNKNOWN}
 
 
 def answer(rec: Record) -> tuple[str, dict[str, Any]]:
@@ -91,7 +94,7 @@ class VoiceChannel:
             self._unacked.setdefault(rec.id, rec)
         elif rec.state is State.CLOSED:
             try:
-                self._source.finish(rec.id, "failed", {"error": RESULT_UNKNOWN, "detail": ANSWERED_BEFORE}, traceparent)
+                self._report(rec.id, "failed", {"error": RESULT_UNKNOWN, "detail": ANSWERED_BEFORE}, traceparent)
             except ApiError as e:  # the lease gives it out again later, and it comes back here
                 log.error("voice_report_failed id=%s status=%s trace_id=%s", rec.id, e.status, trace_id(traceparent))
         return rec
@@ -109,7 +112,7 @@ class VoiceChannel:
         status, result = answer(rec)
         tp = rec.event.traceparent or new_traceparent()
         try:
-            if not self._source.finish(rec.id, status, result, tp):
+            if not self._report(rec.id, status, result, tp):
                 log.warning("voice_report_dropped id=%s status=409 trace_id=%s", rec.id, trace_id(tp))
         except ApiError as e:
             if e.kind is FailureKind.SYSTEMIC:
@@ -117,6 +120,16 @@ class VoiceChannel:
             log.error("voice_report_failed id=%s status=%s trace_id=%s", rec.id, e.status, trace_id(tp))
         self._queue.close(CHANNEL, rec.id)
         del self._unacked[id_]
+
+    def _report(self, id_: str, status: str, result: dict[str, Any], tp: str) -> bool:
+        """`PATCH` the answer. An API older than 1.1.0 refuses `result_unknown` (422): send the plain failure."""
+        try:
+            return self._source.finish(id_, status, result, tp)
+        except ApiError as e:
+            if e.status != 422 or result.get("error") != RESULT_UNKNOWN:
+                raise
+            log.warning("voice_result_unknown_refused id=%s status=422 trace_id=%s", id_, trace_id(tp))
+            return self._source.finish(id_, status, RESULT_UNKNOWN_FALLBACK, tp)
 
     def _on_outcome(self, rec: Record) -> None:
         self._unacked.setdefault(rec.id, rec)

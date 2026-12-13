@@ -13,7 +13,7 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -228,14 +228,14 @@ class SqliteIntakeQueue:
             row = self._row(self._db, channel, id)
         return self._record(row) if row else None
 
-    def take(self, channel: str | None = None) -> Record | None:
+    def take(self, channel: str | None = None, *, skip: Collection[str] = ()) -> Record | None:
         with self._tx() as db:
             rows = db.execute(
                 "SELECT e.channel, e.seq, e.state, e.not_before FROM events e"
                 " JOIN (SELECT channel, MIN(seq) AS seq FROM events WHERE state IN ('queued', 'processing')"
                 "       GROUP BY channel) h ON e.seq = h.seq"
             ).fetchall()
-            head = choose_head([Head(c, s, State(st), nb) for c, s, st, nb in rows], self._clock())
+            head = choose_head([Head(c, s, State(st), nb) for c, s, st, nb in rows], self._clock(), skip)
             if head is None or (channel is not None and head.channel != channel):
                 return None
             db.execute("UPDATE events SET state = 'processing' WHERE seq = ?", (head.seq,))

@@ -257,6 +257,26 @@ def test_given_only_zalo_events_when_the_voice_consumer_takes_then_it_gets_nothi
     assert q.take("zalo").id == "z1"
 
 
+@pytest.mark.parametrize("retry", [False, True])
+def test_given_voice_has_no_consumer_then_its_leftover_event_is_skipped_untouched_and_zalo_goes_on(rig, q, retry):
+    """Risk: voice is turned off while the file still holds a voice command, and Zalo intake stops silently behind
+    it (order-intake 3.10)."""
+    q.put(ev("v1", "voice"))
+    if retry:  # released for a retry by the run that had voice on
+        q.take("voice")
+        q.release("voice", "v1", delay=60, count_attempt=False)
+    q.put(ev("z1"))
+    q.put(ev("z2"))
+    assert q.take("zalo") is None  # without skip, the one lane holds Zalo behind voice
+    assert q.take("zalo", skip=("voice",)).id == "z1"
+    q.settle("zalo", "z1", Outcome("done"))
+    assert q.take("zalo", skip=("voice",)).id == "z2"
+    q.settle("zalo", "z2", Outcome("done"))
+    assert q.take(skip=("voice",)) is None  # nor is the voice event taken by a consumer of any channel
+    v = q.get("voice", "v1")
+    assert v.state is State.QUEUED and v.attempts == 0 and v.outcome is None  # kept as it was, for voice's return
+
+
 # --- the answer for the source ----------------------------------------------------------------------------------------
 
 

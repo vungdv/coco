@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from zalo_order_assistant.channels.voice import to_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
 from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, State
 from zalo_order_assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
@@ -147,6 +148,19 @@ def test_given_a_post_whose_answer_never_came_until_the_deadline_then_the_result
     assert len(ledger.sent) >= 2 and {o.key for o in ledger.sent} == {"c1"}  # one key: at most one line
 
 
+def test_given_a_command_taken_with_no_time_left_then_the_model_is_not_asked_and_the_board_hears_deadline():
+    """Risk: a model call starts with less than a second left, runs past the deadline, and the ack misses the lease
+    (3.2)."""
+    clock = Clock()
+    q = InMemoryIntakeQueue(clock=clock)
+    q.put(to_event(command(), "00-" + "a" * 32 + "-" + "b" * 16 + "-01", clock.t + 0.5))  # e.g. found at a restart
+    api, model, ledger = Api(), Model(clock, TOTAL), Ledger(clock)
+    w, _ = lane(api, model, ledger, clock, queue=q)
+    w.run_once()
+    assert model.timeouts == [] and ledger.sent == []
+    assert api.finished == [("c1", "failed", {"error": "assistant_error", "detail": "deadline"})]
+
+
 def test_given_too_little_time_for_the_next_retry_then_the_command_is_settled_now_not_after_the_deadline():
     """Risk: a retry delay carries the command past its deadline (3.2)."""
     clock = Clock()
@@ -170,6 +184,17 @@ def test_given_a_retry_then_the_stored_line_is_sent_again_without_asking_the_mod
     w.run_once()
     assert len(model.timeouts) == 1 and [o.op for o in ledger.sent] == [Op.SET, Op.SET]
     assert api.finished[0][1] == "done"
+
+
+def test_given_the_order_service_is_down_for_several_tries_then_no_try_is_counted():
+    """Risk: an outage of the order service spends the command's tries, so it is given up as `retry_cap` although
+    nothing was wrong with it (6.3, 1.4)."""
+    clock = Clock()
+    down = PublishFailed("c1", FailureKind.SYSTEMIC, 503, "unavailable")
+    api = Api(command())
+    w, q = lane(api, Model(clock, TOTAL), Ledger(clock, down, down, down), clock, max_attempts=3)
+    w.run_once()
+    assert api.finished[0][:2] == ("c1", "done") and q.get("voice", "c1").attempts == 0
 
 
 def test_given_a_voice_command_waits_for_its_retry_then_no_zalo_event_is_taken():

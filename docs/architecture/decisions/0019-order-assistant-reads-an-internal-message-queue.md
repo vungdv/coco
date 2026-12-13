@@ -1,7 +1,7 @@
 # ADR-0019: One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it
 
 - Status: Proposed
-- Date: 2026-12-12
+- Date: 2026-12-12, revised 2026-12-13 (the model gets no tools and code resolves its answer; Pydantic AI runs the model call; see [References](#references))
 
 ## Context and problem statement
 
@@ -16,6 +16,8 @@ The pictures do not match how the code runs. The voice components diagram shows 
 
 [ADR-0009](0009-local-language-model-checked-by-code.md) limits the model to one answer per input, with no tools, because a 7B local model is unreliable at anything more. That limit keeps wrong writes out. It also means the model can never look anything up.
 
+Each use also builds its own prompt, JSON parser and limits by hand on the `ChatModel` port ([ADR-0018](0018-one-model-adapter-for-every-use-of-the-model.md)). Maintained Python agent runtimes now provide typed answers, limits, tool scoping and OpenTelemetry spans for a model call. Published design patterns say how to keep untrusted text from steering a write ([References](#references)).
+
 ## Decision drivers
 
 - **Simplicity**: one way in for every input, and one component that turns an input into an order line. The components diagram shows the run order: each arrow is one call (AGENTS.md P1, walkable architecture).
@@ -24,10 +26,15 @@ The pictures do not match how the code runs. The voice components diagram shows 
 - **Nothing lost, nothing done twice**: an input survives a crash or a restart. A replayed input writes no second line.
 - **Discipline in data, not in code paths**: what an input may do is decided by code from the event's `source`, which says which channel put it. The model never decides it.
 - **No unchecked write**: order lines are immutable ([ADR-0003](0003-orders-as-an-append-only-ledger.md)). A wrong line can be traced, but not undone, so every write is checked before it is sent.
+- **Untrusted text never steers a write**: use the published prompt-injection patterns, not a guard of our own. Code fixes the possible actions before the text is read, the model only fills in an answer, and code binds every argument it can, such as the customer ([R1](#references)).
+- **Rule of Two**: within one event, an intent may read untrusted text, see private data or change state, but never all three ([R2](#references)). The `zalo` intent reads untrusted text and writes, so its model sees no private data.
+- **A standard runtime for the model call**: typed answers, limits, tool scoping and GenAI spans come from a maintained library built on what the Assistant already uses (pydantic), not from loops written for this repo (AGENTS.md P1, P3.1).
 - **Least data**: untrusted text sees only what its intent needs. A Zalo customer's message never sees other customers' orders. Message text is kept only until its input is done.
 - **One bounded context**: intake is one context with many channels, not two contexts that share internals (AGENTS.md P2.2). This resolves TD-2.
 
 ## Considered options
+
+### For the queue
 
 1. **Keep two pipelines** and split the `VoiceWorker` into a coordinator and an agent. Good: a small change, and it follows ADR-0010. Bad: everything still exists twice, TD-2 stays, and a new channel is a new pipeline.
 2. **Channels call one Order Assistant directly**, through an in-memory inbox like today's Coordinator. Good: no new storage. Bad: each channel still holds its own inputs and its own idea of "done". No component can see what is waiting or count it. A slow Zalo backlog delays the chef's commands.
@@ -35,9 +42,22 @@ The pictures do not match how the code runs. The voice components diagram shows 
 4. **A shared queue in Supabase**: turn `voice_commands` into an `intake_messages` table, and have the Zalo reader post to it. Good: one queue that the board can see. Bad: every customer message is stored in the cloud database, which needs a new API and a new retention rule. The shop's machine still has to be on, so the cloud queue removes no dependency.
 5. **An external broker** (Redis, RabbitMQ, pgmq). Bad: one more service to run on the shop's computer for a few hundred messages a day.
 
+### Inside the Order Assistant: how the model gets what it needs
+
+- A. **The model calls read tools in a loop** (the first draft of this ADR): `my_open_orders()` for Zalo, `order_of(spoken_name)` for voice. Good: the model can look things up, which makes room for messages with several orders. Bad: a 7B local model is unreliable at tools (ADR-0009), so the loop most likely needs the hosted model. Tool results are ledger data, which Q-SEC-9 does not allow on a hosted route. More model calls add latency and cost. Wrong actions must be accepted, which changes Q-INT-7. Nothing can move until a spike passes.
+- B. **Specialist agents with handoffs**: a router model hands the input to the agent for its intent, as in the OpenAI Agents SDK ([R6](#references)). Bad: the model chooses the intent, and with it the discipline. That choice is what an injected instruction would aim at (discipline 2).
+- C. **One answer, no tools, and code resolves it**: the model reads the text once and returns a typed answer. Code then does every lookup with the event's own data. It binds the customer from `subject` (Zalo), or matches the spoken name against the claim's orders (voice, as today). These are the action-selector and plan-then-execute patterns, with code as the planner ([R1](#references)). Good: the model sees and does what it does today, so ADR-0009, Q-SEC-9, R-9 and Q-INT-7 hold, and lookups are code with deterministic tests. Bad: an input that needs a decision code cannot make, such as several orders in one message, still needs a later change.
+
+### For the model runtime
+
+- a. **Keep a hand-written prompt and parser per use** on the `ChatModel` port. Good: no new dependency. Bad: every intent rebuilds its answer type, its limits and its spans, and a later tool loop would be ours to write and secure.
+- b. **Pydantic AI v2** ([R4](#references)). An agent is instructions plus a typed answer. It has request and tool-call limits (`UsageLimits`), and prompted output for models that are weak at tool calls (`PromptedOutput`). It supports Ollama and OpenAI-compatible endpoints, and has tool approval ready for later. It emits OpenTelemetry spans that follow the GenAI semantic conventions, with no vendor backend ([R5](#references)). Good: it is built on pydantic, which the Assistant already uses. Unlike LiteLLM, which ADR-0018 turned down, it is more than a provider shim: the typed answer, the limits and the spans are what this ADR needs. Bad: a dependency with its own HTTP stack, and breaking changes are allowed between major versions after a three-month window.
+- c. **LangGraph**: stateful graphs with checkpoints. Bad: the queue already makes an input survive a crash, so its checkpoints would duplicate it. It also brings the LangChain stack for a run of three steps.
+- d. **Google ADK or Microsoft Agent Framework**. Bad: each is built around a cloud (Google Cloud, Azure) that the shop does not use.
+
 ## Decision outcome
 
-Option 3. The queue is a SQLite file next to today's audit and acked stores. One Order Assistant consumes it. Inside the Order Assistant, intents chosen by code set the discipline. The model may call read tools within limits. A write is a proposal that code checks before it is sent.
+Option 3 for the queue, option C inside the Order Assistant, and option b for the model runtime. The queue is a SQLite file next to today's audit and acked stores. One Order Assistant consumes it. Inside the Order Assistant, intents chosen by code set the discipline. The model answers once and calls no tools. Code checks the answer, resolves it to one order line and sends it. An intent gets tools only after it passes the gates in [When an intent may get tools](#when-an-intent-may-get-tools).
 
 ### Parts and run order
 
@@ -100,7 +120,7 @@ flowchart LR
 |---|---|---|
 | Channel | Reads its source, wraps each input as a CloudEvent and puts it in the queue. Takes the outcome back and answers its source: Zalo records it (the Assistant never sends on Zalo, [ADR-0011](0011-read-zalo-through-zalo-web.md)), voice acks it with `PATCH` ([ADR-0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md)). Then closes the event. | Understand text, call the model or the Order API |
 | Message queue | Stores events durably, removes duplicates by `(channel, id)`, hands them out one at a time in a fixed order, holds a retried event until its delay ends, dead-letters an event after its last attempt, and routes each outcome back to the channel that put the event. | Read `data`, decide anything about orders |
-| Order Assistant | Takes one event at a time, picks the intent from the event's source, runs the agent, checks the proposal, writes the one line and settles the event. Owns the trace, the status line and one named retry policy for every outbound call. | Read a source, answer a source, choose its own intent |
+| Order Assistant | Takes one event at a time, picks the intent from the event's source, runs the agent, checks the answer, resolves it to one line, writes the line and settles the event. Owns the trace, the status line and one named retry policy for every outbound call. | Read a source, answer a source, choose its own intent |
 
 ### The message queue
 
@@ -155,9 +175,9 @@ flowchart LR
   subgraph oaBox ["Order Assistant<br/><small>order_assistant</small>"]
     worker["Worker<br/><small>worker.py</small>"]
     intents["Intents<br/><small>intents/</small>"]
-    agent["Agent<br/><small>agent.py</small>"]
-    tools["Read tools<br/><small>tools.py</small>"]
-    checks["Proposal checks<br/><small>checks/</small>"]
+    agent["Agent<br/><small>agent.py · Pydantic AI</small>"]
+    checks["Answer checks<br/><small>checks/</small>"]
+    resolver["Resolver<br/><small>resolve.py</small>"]
   end
   queue[("Message queue")]
   adapter["Model adapter"]
@@ -165,11 +185,11 @@ flowchart LR
 
   queue -->|3 event| worker
   worker -->|3a pick by source| intents
-  worker -->|3b event, intent| agent
-  agent -->|4 ask| adapter
-  agent -->|4a read, in scope| tools
-  agent -->|4b proposal or reject| worker
-  worker -->|4c check| checks
+  worker -->|3b text, intent| agent
+  agent -->|4 ask once| adapter
+  agent -->|4a answer or reject| worker
+  worker -->|4b check| checks
+  worker -->|4c resolve| resolver
   worker -->|5 one line| publisher
   worker -->|6 settle or release| queue
 
@@ -177,7 +197,7 @@ flowchart LR
   classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
   classDef neighbour fill:#ffffff,stroke:#2f6fcf,color:#0b2a5c
   classDef hereGroup fill:none,stroke:#2f6fcf
-  class intents,agent,tools,checks here
+  class intents,agent,checks,resolver here
   class worker key
   class queue,adapter,publisher neighbour
   class oaBox hereGroup
@@ -185,12 +205,13 @@ flowchart LR
 
 | Part | Does | Never does |
 |---|---|---|
-| Worker | Takes, picks the intent, runs the agent, checks, writes, settles or releases. | Read Vietnamese, choose an op |
-| Agent | Runs the loop: asks the model, runs the intent's read tools, returns `Proposal(line, fallback)` or `Reject(reason)`. | Write, sleep, retry, call a tool outside its intent |
-| Intent | Data that sets the agent's discipline for one channel (below). | Hold code paths |
-| Proposal checks | The checks of today's `checks.py`, `op_words.py`, `validate.py` and `names.py`, chosen by the intent. | Call the model |
+| Worker | Takes, picks the intent, runs the agent, checks, resolves, writes, settles or releases. | Read Vietnamese, choose an op |
+| Agent | Asks the model once, with the intent's instructions and answer type. Returns the typed answer, or `Reject(reason)` for a "not an order" answer, a malformed answer or a spent limit. | Write, sleep, retry, call a tool, see ledger data |
+| Intent | Data that sets the discipline for one channel (below). | Hold code paths |
+| Answer checks | The checks of today's `checks.py`, `op_words.py` and `validate.py`, chosen by the intent. | Call the model |
+| Resolver | Turns a checked answer into one order line with the event's own data: the customer from `subject` (Zalo), or the spoken name matched by `names.py` against the claim's orders (voice, today's `apply.plan`). Applies the intent's fallback. | Call the model or the Order API |
 
-**How the intent guards a write.** A Zalo message can cancel, reduce or change only its sender's own order. The customer of the line is the event's `subject`, which the Zalo channel sets from the sender's Zalo id. The worker binds it before the agent runs. The `zalo` intent's proposal has no customer field, and `my_open_orders()` takes no arguments. So a message that names someone else, or tells the model to act for someone else, cannot move the line to another customer. The ledger then applies the cancel only to an open order of that customer: the one on the day asked for or, because the Zalo publisher sends `next_open_order`, that customer's nearest later open order (discipline 6). A message with no `subject` has no sender id to guard with (see the intent table). The shop's own message may only add. A customer's message whose bubble has no readable id keeps today's behaviour, keyed by the sender name, but gets no read tools; the Order Assistant counts these, so the weaker guard can be seen.
+**How the intent guards a write.** A Zalo message can cancel, reduce or change only its sender's own order. The customer of the line is the event's `subject`, which the Zalo channel sets from the sender's Zalo id. The `zalo` answer type has no customer field, and the resolver takes the customer from `subject`, never from the text or the answer. So a message that names someone else, or tells the model to act for someone else, cannot move the line to another customer. The design patterns leave the arguments of an action open to injected text ([R1](#references)). Here code closes that gap for the one argument that matters. The ledger then applies the cancel only to an open order of that customer: the one on the day asked for or, because the Zalo publisher sends `next_open_order`, that customer's nearest later open order (discipline 6). A message with no `subject` has no sender id to guard with (see the intent table). The shop's own message may only add. A customer's message whose bubble has no readable id keeps today's behaviour, keyed by the sender name. The Order Assistant counts these, so the weaker guard can be seen.
 
 ### Intents
 
@@ -199,38 +220,89 @@ An intent is a named, versioned record. Code chooses it from the event's `source
 | Field | `zalo` (source `/channels/zalo/…`) | `voice` (source `/channels/voice/…`) |
 |---|---|---|
 | Who sent it, trust | A customer; untrusted | Staff; trusted |
+| Rule of Two ([R2](#references)) | Untrusted text and a write, so no private data: the model sees the text and its day | Trusted text, private data (the day's orders) and a write. The orders stay in code; the model sees the transcript only |
 | Customer | The event's `subject` (`zalo:<sender_id>`). With no `subject`, the sender name in `data` | A spoken name, matched by code against the day's orders |
 | Skipped by code, before the model | A sender with no name, and the shop's own messages when they are excluded: settled `skipped` | None |
-| With no `subject` | The shop's own message may only add, for the sender name; any other op is settled `not_applied` with `no_sender_id`. A customer's message with no readable id keeps today's ops, keyed by the sender name. Neither gets read tools | Not used |
+| With no `subject` | The shop's own message may only add, for the sender name; any other op is settled `not_applied` with `no_sender_id`. A customer's message with no readable id keeps today's ops, keyed by the sender name | Not used |
 | Day | Day words in the text, resolved by code | The board's date; day words must agree |
 | Ops it may propose | add, reduce, set, cancel, note | add, reduce, set (total), cancel, delete |
-| Proposal fields | op, quantity, day, note. No customer: the worker sets it from `subject` | op, quantity, day, the spoken name. Code matches the name |
-| Read tools | `my_open_orders()`: the sender's own open orders from today on, as day and quantity. No names or ids | `order_of(spoken_name)`: code matches the name with `names.py` against the day's orders in `data`, and returns only that customer's quantity and delivered, or `no_match` or `ambiguous`. Never the list of customers |
-| Proposal checks | Reply words, op word, number, day | Reply words, op word, number, name words, day |
+| Answer type | `ZaloAnswer` (op, quantity, day, note) or `NotAnOrder` (reason). No customer: the resolver sets it from `subject` | `VoiceAnswer` (op, quantity, day, the spoken name) or `NotACommand` (reason) |
+| Answer checks | Reply words, op word, number, day | Reply words, op word, number, name words, day |
+| Resolver | Customer from `subject`. No lookup: the ledger's conditional ops and `next_open_order` decide (discipline 6) | `names.py` matches the spoken name against the day's orders in `data`: a match, `not_found` or `ambiguous`. An `add` or `set` with no match is a walk-in, keyed by the name, as today |
 | Fallback | None | `set` with no open order → `add`, same key |
-| Limits | 1 step (today's one answer); 20 s. More steps need their own spike, scored on the Zalo fixture | 1 step until the spike passes; 15 s |
+| Tools | None | None |
+| Limits | 1 model call, no output retries; 20 s | 1 model call, no output retries; 15 s |
 | Model route | `LLM_PROVIDER` | `VOICE_LLM_PROVIDER` |
-| Accepted wrong actions | 0 on the Zalo fixture | Set by the owner after the spike (open question 1) |
+| Accepted wrong actions | 0 on the Zalo fixture | 0 on the voice fixture (Q-INT-7) |
 
 ### Disciplines
 
 1. **Channels only carry.** A channel wraps and answers. It never reads the meaning of the text, so a new channel cannot bring in new order rules.
 2. **Code picks the intent.** It picks from the event's source alone. A new channel is a new source and a new intent.
-3. **Tools only read, and only in scope.** The model gets the intent's read tools and nothing else. Each tool limits its own data, so an injected instruction cannot widen it.
-4. **A write is a proposal.** The agent never calls the Order API. The worker runs the intent's proposal checks first, and sends the line only if they pass. A failed check is a reject with a reason code, never a guess (as in ADR-0009).
+3. **The model reads text; code reads data.** The model gets the text, its day and the intent's instructions, and no tools. Every lookup is code that runs after the answer, on the event's own data. An injected instruction has nothing to call and nothing to read.
+4. **An answer is not a write.** The agent never calls the Order API. The worker runs the intent's answer checks, resolves the line, and sends it only if every check passes. A failed check is a reject with a reason code, never a guess (as in ADR-0009). The checks run in the worker, not as the runtime's output validator, because a validator asks the model again until some answer passes.
 5. **One write per event.** The idempotency key is the event's `(channel, id)`. Only the intent's own fallback reuses that key. If the event is replayed and the model proposes something else, the ledger answers `idempotency_conflict` and keeps the first line. The event is settled `failed` with `idempotency_conflict`, as today ([zalo-intake 6.7](../../specs/zalo-intake/1.requirements.md), and the voice outcome table), so the owner sees that the two readings disagree.
 6. **The ledger decides.** What the agent read is a hint. The line still uses the ledger's conditional ops: `reduce`, `set` and `cancel` answer `409 no_open_order` when the customer has no open order. For Zalo the publisher also sends `next_open_order`, so the ledger moves the change to the same customer's nearest later open order ([zalo-intake 4.8](../../specs/zalo-intake/1.requirements.md), [order-ledger 9.1](../../specs/order-ledger/1.requirements.md)). It is never moved to another customer. So a change made after the read, for example by an event from the other channel, cannot corrupt anything.
-7. **Every loop has limits.** When the steps or the deadline run out, the result is `Reject(assistant_error)`.
-8. **Every decision is recorded.** The log line carries the event type, the intent and its version, the names of the tools called, the proposal's op, the check result, the outcome and the `trace_id`. It never carries the text or a name ([Q-SEC-4](../quality/security.md)). The queue exports its depth per channel, the age of its oldest event, the number of dead-lettered events, and the age of the oldest `settled` event that is not closed. The Order Assistant exports, per intent and version: events by outcome and reason code, the steps used per event, the events that hit their step or deadline limit, model calls per event, and a latency histogram from take to settle. Metrics go out over OTLP, like the traces.
+7. **Every model call has limits.** One request per event (`UsageLimits(request_limit=1)`), no output retries, and the intent's timeout. A spent limit is `Reject(assistant_error)`. A provider timeout is still a per-message failure ([LLM routing](../llm-routing.md#failure-mapping)).
+8. **Every decision is recorded.** The log line carries the event type, the intent and its version, the answer's op, the check result, the outcome and the `trace_id`. It never carries the text or a name ([Q-SEC-4](../quality/security.md)). The queue exports its depth per channel, the age of its oldest event, the number of dead-lettered events, and the age of the oldest `settled` event that is not closed. The Order Assistant exports, per intent and version: events by outcome and reason code, the events that hit a limit, model calls per event, and a latency histogram from take to settle. Each model call is an OpenTelemetry span that follows the GenAI semantic conventions ([R5](#references)), with message content left out (Q-SEC-4). Metrics go out over OTLP, like the traces.
 9. **Accuracy is measured per intent.** The pass bar holds before an intent or a model change goes live.
+
+### How an intent is built
+
+An intent is a frozen record. Its answer comes from a Pydantic AI agent; its checks and its resolver are code. The sketch uses the names in the v2 documentation ([R4](#references)).
+
+```python
+class ZaloAnswer(BaseModel):              # no customer field: the resolver takes it from `subject`
+    op: Literal["add", "reduce", "set", "cancel", "note"]
+    quantity: int | None = None
+    day: date | None = None
+    note: str | None = None
+
+class NotAnOrder(BaseModel):
+    reason: str
+
+zalo_agent = Agent(
+    model_for("LLM_PROVIDER"),             # built by the model adapter from today's settings
+    instructions=zalo_instructions,         # today's extractor prompt; the day words are resolved by code first
+    output_type=PromptedOutput([ZaloAnswer, NotAnOrder]),
+    retries={"output": 0},                  # one answer: a malformed one is a reject, never a second try
+)
+
+@dataclass(frozen=True)
+class Intent:
+    name: str
+    version: int
+    agent: Agent
+    checks: Sequence[Check]
+    resolve: Resolver
+    limits: UsageLimits                     # UsageLimits(request_limit=1)
+    timeout_s: float
+
+INTENTS = {"zalo": ZALO, "voice": VOICE}    # key: the channel part of the event's source
+```
+
+- **The model adapter stays the one place that knows providers** (ADR-0018). It builds a runtime model per intent from today's settings: Ollama, and Workers AI through the OpenAI-compatible endpoint ADR-0017 already uses, both at `temperature: 0`. It maps the runtime's HTTP errors and timeouts to the three failure kinds in [LLM routing](../llm-routing.md#failure-mapping). There is still no automatic fallback.
+- **Prompts and checks move unchanged.** Only the hand-written JSON parsers go, replaced by the answer types. `PromptedOutput` is the starting mode because it works with every model. Step 3 of the migration measures whether `NativeOutput` does better.
+- **Tool features wait.** The runtime's toolsets, tool approval and `tool_calls_limit` stay unused until an intent passes the gates below.
+
+### When an intent may get tools
+
+A tool loop stays possible, one intent at a time, for inputs that one answer cannot handle, such as several orders in one message or asking back on an ambiguous name. An intent gets tools only when all of these hold:
+
+1. **A need on the fixture.** The intent's fixture has inputs that one answer plus code resolution gets wrong or refuses, and the owner wants them handled.
+2. **Rule of Two.** With its tools, the intent still has at most two of the three properties ([R2](#references)). For `zalo`, a tool returns only the sender's own data, scoped by `subject`, and never a name, an id or another customer's order.
+3. **Scope in code.** The tools are the intent's toolset and nothing else. Each tool takes its scope from the event, never from the model, and is authorized on every call (OWASP ASI03, [R3](#references)). Tools only read. A write is still an answer that code checks.
+4. **Data sent out.** On a hosted route, Q-SEC-9 is amended to allow those tool results, and R-9 is widened, before the tools run.
+5. **Measured.** On the intent's fixture and the route it will use: the accuracy bar, wrong actions within the owner's limit, and p95 latency within the intent's timeout.
+
+Then that intent's limits gain a step limit and a tool-call limit, and ADR-0009's one-answer rule is superseded for that intent alone. Its tools get their read contracts, such as `GET /orders?customer_id=&from=` from the order ledger, as a separate change in that context (AGENTS.md P2.2). A policy engine such as Cedar ([R7](#references)) is not needed for two intents with no tools. It becomes the standard place for these rules if the number of intents and tools grows.
 
 ### Contracts this needs
 
 - **The internal queue port**: `put`, `take`, `release`, `settle`, `close`, and an outcome handler per channel. Channels and the Order Assistant import only this port and the event types. Contract tests run the same suite against the SQLite queue and an in-memory fake.
-- **A read contract from the order ledger** for `my_open_orders()`, such as `GET /orders?customer_id=&from=`: one customer's open orders on or after a date, as day and quantity. Open orders are never delivered, so it needs no delivered field. The Order API has only `POST /orders` today. This is its own change in the order-ledger context (AGENTS.md P2.2). Until it exists, the `zalo` intent has no read tools.
-- `order_of(spoken_name)` uses the orders that the Voice Command API's claim already returns, so it needs no new contract.
+- **No new ledger contract.** The Zalo resolver needs no lookup, and the voice resolver uses the orders that the Voice Command API's claim already returns. A read contract is needed only when an intent earns a tool (above).
 
-**What the model may see.** The tools return no customer names, ids or lists, so on a hosted model a request still has 0 sender names or ids (Zalo) and 0 customer lists (voice). But a tool result is ledger data that [Q-SEC-9](../quality/security.md) does not allow today: it allows only the message text and its day, or only the transcript. So read tools stay off on a hosted route until Q-SEC-9 is amended to allow tool results with days, quantities and delivered flags, and [R-9](../risks.md) is widened to say so. The voice spike (migration step 4) needs that amendment first. The voice design's rule that the model never sees the day's customer list also holds: `order_of` takes the name the chef already spoke, and code, not the model, matches it to a customer.
+**What the model may see.** The same as today: the message text and its day (Zalo), or the transcript (voice). So [Q-SEC-9](../quality/security.md), [R-9](../risks.md) and the voice design's rule that the model never sees the day's customer list all hold unchanged. Spans and logs carry no text (Q-SEC-4).
 
 ### Order of migration
 
@@ -238,17 +310,18 @@ Each step is a vertical slice and keeps its accuracy report green. The queue com
 
 1. **Queue and Zalo channel**: the Zalo reader puts events into the queue. The Coordinator takes Zalo events from the queue in place of its in-memory inbox, and settles in place of `ack` and the audit log. `AckedStore` moves into the queue.
 2. **Voice channel**: the `VoiceWorker`'s claim and ack become the voice channel. Its handling logic takes voice events from the queue, and its public behaviour stays the same (a facade, AGENTS.md P3.3). Until step 3 there are two consumers, so `take` accepts an optional channel. The Coordinator takes only Zalo events and the voice handling takes only voice events.
-3. **Order Assistant**: one worker with the two intents, each with 1 step, replaces the Coordinator's extract-and-publish rules and the `VoiceWorker`'s handling. `OrderExtractor` and `VoiceWorker` are removed, and so is TD-2.
-4. **Spike**: once Q-SEC-9 is amended, allow more steps and read tools for the voice intent on the hosted model, scored on `tests/fixtures/voice_commands.jsonl`. Keep 1 step if it misses the bar.
+3. **Model runtime**: the model adapter builds Pydantic AI models from the same settings, and the order extractor and the voice parser move onto them as answer types. Nothing else changes, so this step is judged on its own. Both accuracy reports and the voice wrong-action count must match today's, on the local route and on the hosted route wherever the owner uses it. This step also confirms that the runtime gets structured answers from Workers AI. If either misses, the step stops and ADR-0018 stands.
+4. **Order Assistant**: one worker with the two intents, each with one model call and its resolver, replaces the Coordinator's extract-and-publish rules and the `VoiceWorker`'s handling. `OrderExtractor` and `VoiceWorker` are removed, and so is TD-2.
+5. **Tools, later and per intent**: only for an intent that passes [the gates](#when-an-intent-may-get-tools).
 
 ### What this changes in earlier ADRs
 
 When this ADR is accepted, the Status lines of these ADRs change.
 
-- [ADR-0009](0009-local-language-model-checked-by-code.md): its "one answer, no tools" rule is superseded per intent once the spike passes. "Code checks every answer" stays, and now applies to every proposal.
+- [ADR-0009](0009-local-language-model-checked-by-code.md): stands for every intent. Its "one answer, no tools" rule is superseded only for an intent that passes the gates for tools. "Code checks every answer" stays.
 - [ADR-0010](0010-assistant-as-mediator-with-a-separate-voice-worker.md): superseded. A durable queue replaces the in-memory inbox, and one Order Assistant serves every channel.
-- [ADR-0018](0018-one-model-adapter-for-every-use-of-the-model.md): amended. A "use" is now an intent, and the environment names stay.
-- Specs and quality scenarios: [Q-SEC-9](../quality/security.md) is amended for tool results before read tools run on a hosted route, and [R-9](../risks.md) is widened. The voice-commands design gains the `result_unknown` outcome.
+- [ADR-0018](0018-one-model-adapter-for-every-use-of-the-model.md): amended. A "use" is now an intent. The `ChatModel` port is replaced by the runtime's model, which the adapter builds. The environment names, the failure mapping and the no-fallback rule stay. [LLM routing](../llm-routing.md) is updated in migration step 3.
+- Specs and quality scenarios: [Q-SEC-9](../quality/security.md), [R-9](../risks.md) and [Q-INT-7](../quality/interaction.md) are unchanged. The voice-commands design gains the `result_unknown` outcome.
 - [ADR-0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md) stands. The Supabase queue stays the chef's way in, and the voice channel moves its commands into the internal queue.
 - ADR-0003, ADR-0005 and ADR-0011 stand.
 
@@ -258,21 +331,21 @@ When this ADR is accepted, the Status lines of these ADRs change.
 - Good: what is waiting, failing or dead-lettered can be seen and measured per channel. Today, part of that exists only in memory.
 - Good: the queue replaces the `AckedStore` and the audit log, so the number of local stores stays the same.
 - Good: the components diagram is the run order, and each intent is a table a reviewer can read.
-- Good: the model can look things up within limits. This makes room for multi-order messages and for asking back on an ambiguous name later.
+- Good: the model sees and does what it does today. ADR-0009, Q-SEC-9, R-9 and Q-INT-7 hold, and no spike blocks the migration.
+- Good: every lookup and the customer binding are code, with deterministic tests.
+- Good: model calls get typed answers, limits and GenAI spans from a maintained runtime. A later tool loop finds tool scoping and approval ready, and none of it is code we wrote.
+- Bad: a new dependency on the shop's computer, which may break between major versions after a three-month window. Pin it and upgrade on purpose, with the accuracy runs.
+- Bad: messages with several orders, and asking back on an ambiguous name, still need a later change that passes the gates for tools.
 - Bad: message text is now stored on the shop's disk until its event closes. Today it is held only in memory. The file needs the same protection as the Chrome profile (Q-SEC).
 - Bad: a voice command passes through two queues, the Supabase one and the internal one. The back-pressure rule and the "re-ack on duplicate" rule must be tested so that no command is lost or left on "working".
-- Bad: a tool loop most likely needs a hosted model. If Zalo is routed there, customers' messages leave the shop ([R-9](../risks.md), Q-SEC-9). That is the owner's choice, made per intent.
-- Bad: more model calls per input mean more latency and cost. The voice timeout is still 15 s, and the spike must measure p95.
 - Bad: one worker handles every channel. A voice command that arrives while a Zalo event is being handled waits for it to finish, up to the Zalo limit of 20 s. Splitting into one lane per channel removes this wait when it matters.
-- Bad: accepting wrong actions changes [Q-INT-7](../quality/interaction.md) ("0 wrong actions"). A cheap way to undo a voice line becomes a requirement, although undo is a non-goal today.
 - Bad: a large migration across two capabilities' code. The specs of zalo-intake and voice-commands must be merged or re-linked ([ADR-0013](0013-living-specs-per-capability.md)).
 
 ## Open questions
 
-1. How many wrong actions may each intent accept? Must voice have an undo first?
-2. May the `zalo` intent be routed to a hosted model, given R-9?
-3. One capability spec, `order-intake`, with channels as sections, or one spec per channel that links to a shared design?
-4. How long are closed events kept? Zalo Web shows only recent history, so 30 days of keys may be enough.
+1. Which inputs justify the first tool, and how many wrong actions may that intent accept? Accepting any changes [Q-INT-7](../quality/interaction.md) ("0 wrong actions"). Must voice have an undo first?
+2. One capability spec, `order-intake`, with channels as sections, or one spec per channel that links to a shared design?
+3. How long are closed events kept? Zalo Web shows only recent history, so 30 days of keys may be enough.
 
 ## More information
 
@@ -280,3 +353,17 @@ When this ADR is accepted, the Status lines of these ADRs change.
 - Designs: [voice-commands](../../specs/voice-commands/2.design.md), [zalo-intake](../../specs/zalo-intake/2.design.md), [order-ledger](../../specs/order-ledger/2.design.md#contracts).
 - Standards: [CloudEvents 1.0](https://github.com/cloudevents/spec), [W3C Trace Context](https://www.w3.org/TR/trace-context/).
 - Accuracy reports and model routes: [LLM routing](../llm-routing.md).
+
+## References
+
+The outside sources behind the revision of 2026-12-13, and what each one changed in this ADR.
+
+| | Source | What it changed |
+|---|---|---|
+| R1 | Beurer-Kellner et al., [Design Patterns for Securing LLM Agents against Prompt Injections](https://arxiv.org/abs/2506.08837), 2025 | Option C. Code fixes the possible actions before the text is read (the action-selector and plan-then-execute patterns), and the model sees only the text (context minimization). The paper says these patterns still leave an action's arguments open, so the resolver binds the customer from `subject`. Its advice to combine patterns and draw clear trust boundaries is why intents, checks and the resolver each hold one guard |
+| R2 | Meta, [Agents Rule of Two: A Practical Approach to AI Agent Security](https://ai.meta.com/blog/practical-ai-agent-security/), 2025 | The "Rule of Two" driver, its row in the intents table, and gate 2 for tools |
+| R3 | OWASP GenAI Security Project, [Top 10 for Agentic Applications](https://genai.owasp.org/2025-12-09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/), 2025 | Gate 3: a tool takes its scope from the event and is authorized on every call (ASI03, identity and privilege abuse) |
+| R4 | Pydantic, [Pydantic AI v2](https://pydantic.dev/articles/pydantic-ai-v2), 2026, and its documentation on [output](https://pydantic.dev/docs/ai/core-concepts/output/), [deferred tools and approval](https://pydantic.dev/docs/ai/tools-toolsets/deferred-tools/) and [instrumentation](https://pydantic.dev/docs/ai/capabilities/instrumentation/) | Option b and [How an intent is built](#how-an-intent-is-built): typed answers, `PromptedOutput` for weak local models, `UsageLimits`, and tool approval kept for later. Its durable-execution engines are not used, because the queue already gives durability |
+| R5 | OpenTelemetry, [Semantic Conventions for Generative AI](https://opentelemetry.io/docs/specs/semconv/gen-ai/) | Discipline 8: each model call is a standard span, with message content left out |
+| R6 | OpenAI, [Agents SDK: handoffs](https://openai.github.io/openai-agents-python/handoffs/) | Option B, turned down: with a model-chosen handoff, the model would pick the intent |
+| R7 | AWS Security Blog, [Enforce least-privilege authorization in multi-agent AI chains using Cedar](https://aws.amazon.com/blogs/security/enforce-least-privilege-authorization-in-multi-agent-ai-chains-using-cedar/) | A policy engine was considered and deferred until there are more intents and tools ([When an intent may get tools](#when-an-intent-may-get-tools)) |

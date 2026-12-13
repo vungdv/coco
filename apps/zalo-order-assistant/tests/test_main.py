@@ -199,8 +199,9 @@ def voice_model(monkeypatch):
     """Captures the ChatModel that main passes to the voice wiring (the seam between main.py and wiring.py)."""
     seen = []
 
-    def fake(_config, _publisher, model, on_status=None):
+    def fake(_config, _publisher, model, on_status=None, queue=None):
         seen.append(model)
+        seen.append(queue)
 
     monkeypatch.setattr("zalo_order_assistant.main.create_voice_worker", fake)
     return seen
@@ -212,6 +213,30 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     app = build(c, reader_factory=lambda _m: ReplaySource())
     assert isinstance(app.extractor._llm.model, CloudflareChatModel)
     assert isinstance(voice_model[0], OllamaChatModel)
+    assert voice_model[1] is app.queue  # order-intake slice 2: voice runs on the same intake queue
+    app.queue.shutdown()
+
+
+def test_given_voice_on_then_the_voice_lane_subscribes_to_the_queue_before_recover(tmp_path):
+    """Risk: a voice command settled before a crash is never acked, because nobody listens at recover()
+    (order-intake 3.6)."""
+    from datetime import datetime
+
+    from zalo_order_assistant.channels.voice import to_event
+    from zalo_order_assistant.events import VN_TZ
+    from zalo_order_assistant.intake_queue import Outcome, SqliteIntakeQueue
+    from zalo_order_assistant.voice_commands.model import Command
+
+    c = Config.from_env(env(tmp_path, **VOICE_ON))
+    q = SqliteIntakeQueue(c.pipeline.queue_db_path)
+    q.put(to_event(Command("c1", "t", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0))
+    q.take("voice")
+    q.settle("voice", "c1", Outcome("done", "", "o1", {"op": "add"}))
+    q.shutdown()
+    app = build(c, reader_factory=lambda _m: ReplaySource())
+    assert app.queue.recover().redelivered == 1
+    assert app.voice is not None and app.voice._channel.unacked() == 1
+    app.queue.shutdown()
 
 
 def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path, voice_model):  # 9.1

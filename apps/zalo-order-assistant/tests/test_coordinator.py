@@ -17,6 +17,7 @@ from zalo_order_assistant.channels.zalo import ZaloChannel
 from zalo_order_assistant.coordinator import Coordinator
 from zalo_order_assistant.events import (
     VN_TZ,
+    EventQueued,
     ExtractFailed,
     FailureKind,
     Message,
@@ -215,6 +216,20 @@ def test_given_an_order_message_then_it_is_extracted_published_then_settled_done
     assert rig.ext.calls == ["a"] and rig.pub.calls == ["a"] and rig.closed == ["a"]
     assert rig.rec("a").outcome == Outcome("done", "", "order-a") and rig.rec("a").state is State.CLOSED
     assert rig.audit_rows == [] and rig.coord.queued == 0
+
+
+def test_given_a_voice_command_in_the_queue_then_the_coordinator_never_takes_it_nor_counts_it(rig):
+    """Risk: the Zalo consumer extracts a voice command as a Zalo message, or `queued` mixes the two (order-intake
+    3.3)."""
+    v = IntakeEvent(id="c1", source="/channels/voice", type="intake.voice.command.v1", time=SENT, data={})
+    rig.q.put(v)
+    rig.receive(msg("a"))
+    assert rig.ext.calls == [] and rig.coord.queued == 1  # voice goes first; the Zalo message waits behind it
+    rig.q.take("voice")
+    rig.q.settle("voice", "c1", Outcome("done"))
+    rig.coord.notify(EventQueued())  # what the idle tick does
+    rig.drain()
+    assert rig.ext.calls == ["a"] and rig.q.get("voice", "c1").state is State.SETTLED and rig.coord.queued == 0
 
 
 def test_second_separate_message_makes_a_second_order_AC6(rig):

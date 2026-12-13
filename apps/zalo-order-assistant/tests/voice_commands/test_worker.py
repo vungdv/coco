@@ -1,4 +1,8 @@
-"""The worker against fakes (spec v3 VC-1 to VC-5, VC-7 to VC-10, VC-12), and the client's contract."""
+"""The worker against fakes (spec v3 VC-1 to VC-5, VC-7 to VC-10, VC-12), and the client's contract.
+
+Since order-intake slice 2 the `VoiceWorker` is a facade over the voice channel, the intake queue and the voice
+handler; these tests drive it as before. Its waits advance a fake clock, so retries run at once.
+"""
 
 import logging
 from datetime import datetime
@@ -40,7 +44,7 @@ class Model:
     def __init__(self, *answers):
         self.answers = list(answers)
 
-    def read(self, transcript):
+    def read(self, transcript, timeout=None):
         a = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(a, Exception):
             raise a
@@ -51,7 +55,7 @@ class Publisher:
     def __init__(self, *events):
         self.events, self.sent, self.traces = list(events), [], []
 
-    def publish_now(self, order, traceparent=None):
+    def publish_now(self, order, traceparent=None, *, timeout=None):
         self.sent.append(order)
         self.traces.append(traceparent)
         e = self.events.pop(0) if self.events else "ok"
@@ -62,10 +66,23 @@ class Publisher:
                                           "line": {"op": order.op.value, "quantity": delta}})
 
 
+class Clock:
+    def __init__(self):
+        self.t = 1_000_000.0
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, seconds):
+        self.t += seconds
+        return False  # not asked to stop
+
+
 def worker(source, answer, publisher=None, states=None):
+    clock = Clock()
     return VoiceWorker(source, CommandParser(Model(*answer if isinstance(answer, list) else [answer])),
                        publisher or Publisher(), WorkerConfig(max_attempts=3),
-                       on_status=states.append if states is not None else None, wait=lambda _: False)
+                       on_status=states.append if states is not None else None, wait=clock.sleep, clock=clock)
 
 
 TOTAL = Parsed("Lê Hương", "total", 4)
@@ -182,7 +199,7 @@ class FakeChatModel:
     def __init__(self, out):
         self.out, self.calls = out, []
 
-    def chat_json(self, system, user):
+    def chat_json(self, system, user, *, timeout=None):
         self.calls.append((system, user))
         if isinstance(self.out, Exception):
             raise self.out

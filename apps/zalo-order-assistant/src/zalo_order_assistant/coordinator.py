@@ -22,7 +22,7 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
-from zalo_order_assistant.channels.zalo.event import to_message
+from zalo_order_assistant.channels.zalo.event import CHANNEL, to_message
 from zalo_order_assistant.events import (
     Event,
     EventQueued,
@@ -184,8 +184,10 @@ class Coordinator:
 
     @property
     def queued(self) -> int:
-        """Events not yet settled, the one in flight included (the status line's `queued`)."""
-        return sum(s.open for s in self._queue.stats().values())
+        """Zalo events not yet settled, the one in flight included (the status line's `queued`). Voice has its own
+        `voice=` state."""
+        s = self._queue.stats().get(CHANNEL)
+        return s.open if s else 0
 
     # --- event handling ---------------------------------------------------------------------------------------------
 
@@ -235,7 +237,7 @@ class Coordinator:
     def _pump(self) -> None:
         """Take events while idle. An event settled without a command (a skip) lets the next one be taken at once."""
         while not self._closed and self._current is None:
-            rec = self._queue.take()
+            rec = self._queue.take(CHANNEL)  # only Zalo events; voice has its own consumer until ADR-0019 step 4
             if rec is None:
                 return
             self._start(rec)

@@ -188,8 +188,8 @@ def build(
     coordinator.attach(source, extractor, publisher)
     voice = None
     if config.voice.enabled:
-        voice = create_voice_worker(
-            config.voice, config.publisher, create_chat_model(config.voice.model_settings), on_status
+        voice = create_voice_worker(  # on the same queue; built before App.run's recover() (order-intake slice 2)
+            config.voice, config.publisher, create_chat_model(config.voice.model_settings), on_status, queue
         )
     return App(coordinator, source, extractor, publisher, queue, channel, voice)
 

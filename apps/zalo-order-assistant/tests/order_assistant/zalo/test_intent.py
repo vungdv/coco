@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
 
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
@@ -454,6 +454,20 @@ def test_given_an_own_message_whose_sent_at_is_naive_when_it_is_handled_then_it_
     intent = ScriptedZalo(Answer(True, {"qty": 2}))
     case = intent.open(Record(event, State.PROCESSING))  # what the worker does first, then admit()
     assert intent.admit(case) == skipped("own message") and intent.calls == 0
+
+
+class NoOffset(tzinfo):
+    """A zone that gives no offset: Python counts a time in it as naive."""
+
+    def utcoffset(self, dt: datetime | None) -> None:
+        return None
+
+
+def test_given_a_sent_at_whose_zone_gives_no_offset_when_it_is_handled_then_it_fails_with_invalid_created_date():
+    """Risk: a time with a zone object but no offset is read in the computer's local zone, so a guessed day passes
+    the created-date guard (ADR-0020 §3)."""
+    e = run(Answer(True, {"qty": 1}), sent_at=datetime(2026, 11, 23, 9, 30, tzinfo=NoOffset()))
+    assert e == ExtractFailed("g1/1", FailureKind.PERMANENT, "invalid created date")
 
 
 def test_crash_is_reported_as_per_message():

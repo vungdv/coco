@@ -19,7 +19,7 @@ INVALID_CREATED = "extractor: invalid created date"  # the reason code from befo
 
 def guard(case: ZaloCase, max_days_ahead: int) -> Outcome | None:
     """Sets the case's named day; returns the outcome when the model must not be asked."""
-    if case.created < EARLIEST_CREATED:  # `sent_at` had no zone (`NO_DAY`), or was before 2020 in Vietnam
+    if case.created < EARLIEST_CREATED:  # `sent_at` had no day in Vietnam (`NO_DAY`), or was before 2020 there
         return failed(INVALID_CREATED)
     if REPLY_WORDS.search(case.message.text):
         return not_an_order(INJECTION)

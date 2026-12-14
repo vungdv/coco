@@ -48,7 +48,7 @@ def run_case(intent: ZaloIntent, case: dict) -> dict:
         f"fixture/{case['id']}", "fixture", "Khách", False, case["text"], datetime.fromisoformat(case["created"])
     )
     t0 = time.monotonic()
-    zalo_case = ZaloCase(m)
+    zalo_case = ZaloCase.of(m)  # as ZaloIntent.open() builds it
     try:
         e = read_line(intent, zalo_case)
     except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:

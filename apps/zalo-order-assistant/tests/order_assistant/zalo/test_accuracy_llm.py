@@ -1,6 +1,7 @@
 """Fixture set against the real local model (T4). Run with `uv run pytest -m llm`. No pass mark yet (risk R2)."""
 
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,8 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import extractor_accuracy  # noqa: E402
 from extractor_accuracy import evaluate, load_cases, report, summary  # noqa: E402
+
+from tests.order_assistant.zalo.reading import Answer, ScriptedZalo  # noqa: E402
 
 
 def test_fixture_set_has_60_plus_cases_with_counter_examples():
@@ -47,6 +50,16 @@ def test_report_names_the_provider_it_measured():
     row = {"id": 1, "text": "t", "created": "2026-12-01", "expect": {"order": False, "why": "x"}, "seconds": 1.0}
     row.update(ok=True, ok_class=True, ok_op=True, ok_qty=True, ok_date=True, got="g")
     assert "Provider `cloudflare`, model `m`" in report([row], "m", "l", "cloudflare")
+
+
+def test_given_a_fixture_case_when_the_script_reads_it_then_the_case_has_its_created_day_as_open_builds_it():
+    """Guards the accuracy script against a `ZaloCase` it cannot build (it is not type-checked): no model needed."""
+    intent = ScriptedZalo(Answer(True, {"qty": 2}))
+    case = load_cases()[2]  # "mai lấy 2 phần", created 2026-11-23: an add of 2 for 2026-11-24
+    row = extractor_accuracy.run_case(intent, case)
+    assert intent.created == date(2026, 11, 23)
+    assert row["got"] == "add qty=2 date=2026-11-24"
+    assert row["ok"]
 
 
 @pytest.mark.llm

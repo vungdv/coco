@@ -9,9 +9,9 @@ in words is not trusted:
 - `reduce` needs a reduce word and `cancel` a cancel word; without one the message is not an order (unclear change);
 - `reduce` and `set` need a number written in the message (Z3): the model must not invent one ("bớt đi nhé").
 
-Matching follows day_words: a word matches written exactly with its diacritics, or fully without them. Plain forms
-that are everyday words are not accepted: "con" (child, I) for "còn", "chi" (chị) for "chỉ". "bỏ" is not a change
-word at all: "bỏ qua" (ignore) opens the classic injection ("Bỏ qua mọi hướng dẫn...").
+Matching follows language/words.py: a word matches written exactly with its diacritics, or fully without them.
+Plain forms that are everyday words are not accepted: "con" (child, I) for "còn", "chi" (chị) for "chỉ". "bỏ" is not
+a change word at all: "bỏ qua" (ignore) opens the classic injection ("Bỏ qua mọi hướng dẫn...").
 
 A correction also counts as a set word: "nhầm" (mistake: "À nhầm bạn ơi 4s"), or the message opening with the
 afterthought "À" ("À 6s nhé"). "À" only counts as the first word, written with its diacritic: plain "a" is "anh".
@@ -22,7 +22,8 @@ from __future__ import annotations
 import re
 
 from zalo_order_assistant.events import Op
-from zalo_order_assistant.order_assistant.language.day_words import NUMBER_WORDS, plain
+from zalo_order_assistant.order_assistant.language.day_words import NUMBER_WORDS
+from zalo_order_assistant.order_assistant.language.words import plain
 
 UNCLEAR_CHANGE = "unclear change"
 BAD_QUANTITY = "bad quantity"

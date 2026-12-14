@@ -9,7 +9,8 @@ import pytest
 
 from tests.order_assistant.zalo.reading import Answer, NotAnOrder, OrderExtracted, ScriptedZalo, extract_now
 from zalo_order_assistant.events import VN_TZ, Message
-from zalo_order_assistant.order_assistant.language.day_words import Resolution, plain, resolve
+from zalo_order_assistant.order_assistant.language.day_words import Resolution, resolve
+from zalo_order_assistant.order_assistant.language.words import plain
 
 MON = date(2026, 11, 23)
 D = date.fromisoformat

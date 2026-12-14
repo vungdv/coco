@@ -13,9 +13,10 @@ before a quantity or an order word, like "kia".
 from __future__ import annotations
 
 import re
-import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
+from functools import partial
 
 from zalo_order_assistant.order_assistant.language.calendar import (
     INVALID_DATE,
@@ -26,31 +27,21 @@ from zalo_order_assistant.order_assistant.language.calendar import (
     next_weekday,
     plus_days,
 )
+from zalo_order_assistant.order_assistant.language.words import forms
 
 SEVERAL_DATES = "several dates"
 
-
-def plain(s: str) -> str:
-    """Lowercase without diacritics: 'Ngày Mốt' -> 'ngay mot'."""
-    s = unicodedata.normalize("NFD", s.lower()).replace("đ", "d")
-    return "".join(c for c in s if unicodedata.category(c) != "Mn")
-
-
-def _forms(*words: str) -> frozenset[str]:
-    return frozenset({w for w in words} | {plain(w) for w in words})
-
-
 WEEKDAYS = {  # date.weekday()
-    **{w: 0 for w in _forms("hai", "2")},
-    **{w: 1 for w in _forms("ba", "3")},
-    **{w: 2 for w in _forms("tư", "4")},
-    **{w: 3 for w in _forms("năm", "5")},
-    **{w: 4 for w in _forms("sáu", "6")},
-    **{w: 5 for w in _forms("bảy", "bẩy", "7")},
+    **{w: 0 for w in forms("hai", "2")},
+    **{w: 1 for w in forms("ba", "3")},
+    **{w: 2 for w in forms("tư", "4")},
+    **{w: 3 for w in forms("năm", "5")},
+    **{w: 4 for w in forms("sáu", "6")},
+    **{w: 5 for w in forms("bảy", "bẩy", "7")},
 }
 SHORT_WEEKDAYS = {"t2": 0, "t3": 1, "t4": 2, "t5": 3, "t6": 4, "t7": 5, "cn": 6}
-NUMBER_WORDS = _forms("một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười")
-ORDER_WORDS = _forms(
+NUMBER_WORDS = forms("một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín", "mười")
+ORDER_WORDS = forms(
     "đặt",
     "lấy",
     "cho",
@@ -71,7 +62,7 @@ ORDER_WORDS = _forms(
     "chốt",
 )
 # "kia" after these is "that one" / "over there", never a day: "cái kia", "bên kia", "phần kia"
-NOT_DAY_BEFORE_KIA = _forms(
+NOT_DAY_BEFORE_KIA = forms(
     "cái",
     "bên",
     "phía",
@@ -92,7 +83,29 @@ NOT_DAY_BEFORE_KIA = _forms(
     "đó",
     "ấy",
 )
-VOCATIVE = _forms("ơi")
+VOCATIVE = forms("ơi")
+
+DayOf = Callable[[date], date]  # the day a word names, from the message's created date
+
+
+def _pairs(firsts: tuple[str, ...], seconds: tuple[str, ...], day: DayOf | None) -> dict[tuple[str, str], DayOf | None]:
+    return {(a, b): day for a in forms(*firsts) for b in forms(*seconds)}
+
+
+# Two words with a fixed meaning. None: a past day.
+FIXED_PAIRS: dict[tuple[str, str], DayOf | None] = {
+    **_pairs(("hôm", "bữa"), ("qua", "kia"), None),
+    **_pairs(("tuần",), ("trước",), None),
+    **_pairs(("hôm",), ("nay",), lambda created: created),
+    **_pairs(("ngày",), ("mai",), lambda created: plus_days(created, 1)),
+    **_pairs(("ngày",), ("kia", "mốt"), lambda created: plus_days(created, 2)),
+    **_pairs(("chủ",), ("nhật",), lambda created: next_weekday(created, 6)),
+}
+# One word with a fixed meaning, written exactly so: "nay" (today) is not "này" (this).
+FIXED_WORDS: dict[str, DayOf] = {
+    **{w: partial(next_weekday, weekday=wd) for w, wd in SHORT_WEEKDAYS.items()},
+    "nay": lambda created: created,
+}
 
 _DM = re.compile(r"(?<![\d/])(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d{2}))?(?![\d/])")
 _TOKEN = re.compile(r"\w+", re.UNICODE)
@@ -107,7 +120,7 @@ class _Tok:
 
     def is_(self, *words: str) -> bool:
         """Exactly one of `words`, written with its diacritics or fully without them."""
-        return self.text in _forms(*words)
+        return self.text in forms(*words)
 
     @property
     def is_quantity(self) -> bool:
@@ -151,7 +164,27 @@ def _is_name_mai(toks: list[_Tok], i: int) -> bool:
     return t.raw[:1].isupper() and not t.clause_start
 
 
+def _days_by_context(toks: list[_Tok], i: int) -> int | None:
+    """Days after the created date for 'mai', 'mốt'/'mot' and 'kia', when the words around make them day words."""
+    t = toks[i]
+    if t.text == "mai":
+        return None if _is_name_mai(toks, i) else 1
+    if t.text == "mốt" or (t.text == "mot" and _before_quantity_or_order(toks, i)):
+        return 2
+    if (
+        t.text == "kia"
+        and _before_quantity_or_order(toks, i)
+        and (t.clause_start or toks[i - 1].text not in NOT_DAY_BEFORE_KIA)
+    ):
+        return 2
+    return None
+
+
 def scan(text: str, created: date) -> Scan:
+    """Every day the text names, and whether it names a past day or an invalid date.
+
+    Each word is tried in this order, and the first match wins: a fixed pair, 'ngày N', 'thứ N', a fixed word, then
+    the words whose meaning comes from context. A word read with the one before it is not read again."""
     s = Scan()
     for m in _DM.finditer(text):  # D/M and D/M/YYYY first, day before month
         d, mo, y = int(m.group(1)), int(m.group(2)), m.group(3)
@@ -162,18 +195,12 @@ def scan(text: str, created: date) -> Scan:
         t = toks[i]
         nxt = toks[i + 1] if i + 1 < len(toks) else None
         step = 1
-        if t.is_("hôm", "bữa") and nxt is not None and nxt.is_("qua", "kia"):
-            s.past, step = True, 2
-        elif t.is_("tuần") and nxt is not None and nxt.is_("trước"):
-            s.past, step = True, 2
-        elif t.is_("hôm") and nxt is not None and nxt.is_("nay"):
-            s.add(created)
-            step = 2
-        elif t.is_("ngày") and nxt is not None and nxt.is_("mai"):
-            s.add(plus_days(created, 1))
-            step = 2
-        elif t.is_("ngày") and nxt is not None and nxt.is_("kia", "mốt"):
-            s.add(plus_days(created, 2))
+        if nxt is not None and (t.text, nxt.text) in FIXED_PAIRS:
+            day = FIXED_PAIRS[t.text, nxt.text]
+            if day is None:
+                s.past = True
+            else:
+                s.add(day(created))
             step = 2
         elif t.is_("ngày") and nxt is not None and nxt.text.isdigit() and 1 <= int(nxt.text) <= 31:
             s.add(day_of_month(created, int(nxt.text)))
@@ -181,23 +208,10 @@ def scan(text: str, created: date) -> Scan:
         elif t.is_("thứ") and nxt is not None and nxt.text in WEEKDAYS:
             s.add(next_weekday(created, WEEKDAYS[nxt.text]))
             step = 2
-        elif t.is_("chủ") and nxt is not None and nxt.is_("nhật"):
-            s.add(next_weekday(created, 6))
-            step = 2
-        elif t.text in SHORT_WEEKDAYS:
-            s.add(next_weekday(created, SHORT_WEEKDAYS[t.text]))
-        elif t.text == "nay":  # exactly "nay": "này" (this) is not a day word
-            s.add(created)
-        elif t.text == "mai" and not _is_name_mai(toks, i):
-            s.add(plus_days(created, 1))
-        elif t.text == "mốt" or (t.text == "mot" and _before_quantity_or_order(toks, i)):
-            s.add(plus_days(created, 2))
-        elif (
-            t.text == "kia"
-            and _before_quantity_or_order(toks, i)
-            and (t.clause_start or toks[i - 1].text not in NOT_DAY_BEFORE_KIA)
-        ):
-            s.add(plus_days(created, 2))
+        elif t.text in FIXED_WORDS:
+            s.add(FIXED_WORDS[t.text](created))
+        elif (days := _days_by_context(toks, i)) is not None:
+            s.add(plus_days(created, days))
         i += step
     return s
 

@@ -290,15 +290,40 @@ def test_an_intent_never_imports_the_other_intent():
             assert not any(m.startswith(f"{PKG}order_assistant.{other}") for m in imports_of(path)), path
 
 
-def test_given_the_entry_point_then_no_module_imports_main_and_logs_imports_nothing_from_the_app():
-    """Risk: a part comes to depend on the wiring, so the dependencies form a cycle, or the log setup needs the parts it
-    must protect before they are built (ADR-0020 §2; AGENTS.md P3.3)."""
+def resolved_imports(path: Path) -> set[str]:
+    """Every module a file imports, by its full name: relative imports are resolved against the file's package, and
+    `from package import name` gives `package.name` too, since the name may be a module."""
+    package = [PKG.rstrip("."), *path.relative_to(ROOT).parent.parts]
+    found: set[str] = set()
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.Import):
+            found |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            parent = package[: len(package) - n.level + 1] if n.level else []
+            base = ".".join([*parent, *([n.module] if n.module else [])])
+            found |= {base} | {f"{base}.{a.name}" for a in n.names}
+    return found
+
+
+def under(module: str, *packages: str) -> bool:
+    return any(module == PKG + p or module.startswith(PKG + p + ".") for p in packages)
+
+
+def test_given_the_entry_point_then_no_module_imports_main_and_logs_and_app_import_no_concrete_part():
+    """Risk: a part comes to depend on the wiring, so the dependencies form a cycle; the log setup needs the parts it
+    must protect before they are built; or the run loop depends on how a part is built (ADR-0020 §2; AGENTS.md
+    P3.3)."""
     for path in ROOT.rglob("*.py"):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        # `from zalo_order_assistant import main` names the module too
-        named = {f"{n.module}.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
-        assert PKG + "main" not in imports_of(path) | named, path
-    assert not any(m.startswith(PKG.rstrip(".")) for m in imports_of(ROOT / "logs.py"))
+        assert not any(under(m, "main") for m in resolved_imports(path)), path
+    assert not any(m.split(".")[0] == PKG.rstrip(".") for m in resolved_imports(ROOT / "logs.py"))
+    concrete = (
+        "intake_queue.sqlite",
+        "order_publisher",
+        "order_assistant.zalo",
+        "order_assistant.voice",
+        "zalo_reader",
+    )
+    assert not [m for m in resolved_imports(ROOT / "app.py") if under(m, *concrete)]
 
 
 def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():

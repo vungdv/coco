@@ -12,8 +12,7 @@ from zalo_order_assistant.channels.zalo import ZaloChannel
 from zalo_order_assistant.intake_queue import IntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.status import PipelineStatus
-from zalo_order_assistant.order_publisher import SupabaseOrderPublisher
-from zalo_order_assistant.ports import MessageSource
+from zalo_order_assistant.ports import LinePublisher, MessageSource
 
 log = logging.getLogger("zalo_order_assistant")  # the name the log lines have always shown
 
@@ -24,7 +23,7 @@ class App:
     assistant: OrderAssistant
     status: PipelineStatus
     reader: MessageSource
-    publisher: SupabaseOrderPublisher
+    publisher: LinePublisher
     queue: IntakeQueue
     channel: ZaloChannel
     voice: VoicePoller | None = None

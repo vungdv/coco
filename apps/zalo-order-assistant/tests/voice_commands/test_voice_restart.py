@@ -3,8 +3,8 @@
 A `Board` plays `voice_commands` and the Voice Command API: claim with the 2-minute lease, and a report only while a
 command is `processing`. A `Ledger` plays the Order API: one line per `(source, external_id)`, a replay answers the
 stored line. An unclean exit is a `Crash` (a BaseException, which the handler does not catch) followed by a new
-process on the same file: a new queue, a new facade, `recover()`. Every test ends with no command left on
-"working" and at most one line per command.
+process on the same file: a new queue, a new channel and Order Assistant, `recover()`. Every test
+ends with no command left on "working" and at most one line per command.
 """
 
 from __future__ import annotations
@@ -13,12 +13,12 @@ from datetime import datetime
 
 import pytest
 
+from tests.voice_commands.rig import VoiceRig
+from zalo_order_assistant.channels.voice import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, OrderPublished
 from zalo_order_assistant.intake_queue import SqliteIntakeQueue, State
+from zalo_order_assistant.order_assistant.voice.model import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelUnavailable
-from zalo_order_assistant.voice_commands.model import Command, DayOrder, Parsed
-from zalo_order_assistant.voice_commands.parser import CommandParser
-from zalo_order_assistant.voice_commands.worker import VoiceWorker, WorkerConfig
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7),)
@@ -120,11 +120,11 @@ class Shop:
         if self.queue is not None:
             self.queue.shutdown()
         self.queue = SqliteIntakeQueue(self.path, max_attempts=self.max_attempts, clock=self.clock)
-        worker = VoiceWorker(
+        worker = VoiceRig(
             self.board,
-            CommandParser(model),
+            model,
             self.ledger,
-            WorkerConfig(max_attempts=self.max_attempts),
+            max_attempts=self.max_attempts,
             wait=wait or self.clock.sleep,
             queue=self.queue,
             clock=self.clock,

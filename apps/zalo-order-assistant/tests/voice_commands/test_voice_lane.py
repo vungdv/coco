@@ -1,7 +1,8 @@
 """The voice lane through the intake queue (order-intake 2.design.md "Voice handling", slice 2): the deadline under
 the claim's lease, `result_unknown`, retries that wait in the queue, and the hold of one command at a time.
 
-Driven through the `VoiceWorker` facade with fakes for the Voice Command API, the model and the Order API, and a
+Driven through the voice channel and the Order Assistant (`rig.VoiceRig`) with fakes
+for the Voice Command API, the model and the Order API, and a
 fake clock that every wait and slow call advances. Each test names the situation, the risk, and the criterion.
 """
 
@@ -9,14 +10,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from zalo_order_assistant.channels.voice import to_event
+from tests.voice_commands.rig import VoiceRig
+from zalo_order_assistant.channels.voice import ApiError, Command, DayOrder, to_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
 from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, State
+from zalo_order_assistant.order_assistant.voice.model import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
-from zalo_order_assistant.voice_commands.client import ApiError
-from zalo_order_assistant.voice_commands.model import Command, DayOrder, Parsed
-from zalo_order_assistant.voice_commands.parser import CommandParser
-from zalo_order_assistant.voice_commands.worker import VoiceWorker, WorkerConfig
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7),)
@@ -100,15 +99,7 @@ class Ledger:
 
 def lane(api, model, ledger, clock, queue=None, max_attempts=5):
     q = queue if queue is not None else InMemoryIntakeQueue(max_attempts=max_attempts, clock=clock)
-    w = VoiceWorker(
-        api,
-        CommandParser(model),
-        ledger,
-        WorkerConfig(max_attempts=max_attempts),
-        wait=clock.sleep,
-        queue=q,
-        clock=clock,
-    )
+    w = VoiceRig(api, model, ledger, max_attempts=max_attempts, wait=clock.sleep, queue=q, clock=clock)
     return w, q
 
 
@@ -203,11 +194,11 @@ def test_given_a_voice_command_waits_for_its_retry_then_no_zalo_event_is_taken()
     q = InMemoryIntakeQueue(clock=clock)
     q.put(IntakeEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED, data={}))
     taken = []
-    clock.on_wait = lambda: taken.append(q.take("zalo"))
+    clock.on_wait = lambda: taken.append(q.take())
     w, _ = lane(Api(command()), Model(clock, ModelUnavailable("down"), TOTAL), Ledger(clock), clock, queue=q)
     w.run_once()
     assert taken and all(t is None for t in taken)
-    assert q.take("zalo").id == "g1/1"  # once the command is closed, Zalo goes on
+    assert q.take().id == "g1/1"  # once the command is closed, Zalo goes on
 
 
 def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the_board_hears_assistant_error():
@@ -268,15 +259,15 @@ def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_goes_back_
 
     api, ledger = Api(command()), Ledger(clock)
     q = InMemoryIntakeQueue(clock=clock)
-    w = VoiceWorker(api, CommandParser(Slow(clock)), ledger, queue=q, clock=clock)
+    w = VoiceRig(api, Slow(clock), ledger, queue=q, clock=clock)
     w.start()
     assert entered.wait(5)
     w.stop(timeout=0.05)
     rec = q.get("voice", "c1")
     assert rec.state is State.QUEUED and rec.attempts == 0
     release.set()
-    w._thread.join(5)
-    assert not w._thread.is_alive() and ledger.sent == [] and api.finished == []  # the late try was refused
+    w.worker_thread.join(5)
+    assert not w.worker_thread.is_alive() and ledger.sent == [] and api.finished == []  # the late try was refused
 
 
 def test_given_a_clean_stop_while_a_command_waits_for_its_retry_then_it_stays_queued_with_no_try_counted():
@@ -284,14 +275,7 @@ def test_given_a_clean_stop_while_a_command_waits_for_its_retry_then_it_stays_qu
     clock = Clock()
     api = Api(command())
     q = InMemoryIntakeQueue(clock=clock)
-    w = VoiceWorker(
-        api,
-        CommandParser(Model(clock, ModelUnavailable("down"))),
-        Ledger(clock),
-        wait=lambda _: True,
-        queue=q,
-        clock=clock,
-    )
+    w = VoiceRig(api, Model(clock, ModelUnavailable("down")), Ledger(clock), wait=lambda _: True, queue=q, clock=clock)
     w.run()
     rec = q.get("voice", "c1")
     assert rec.state is State.QUEUED and rec.attempts == 0 and api.finished == []

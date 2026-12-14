@@ -1,0 +1,149 @@
+"""The `voice` intent: the chef's spoken command, trusted staff (ADR-0019 "Intents"; order-intake 2.design.md
+"Intents").
+
+The model sees the transcript only; the day's orders stay in code. The customer is the spoken name, matched against
+the claim's orders. Ops: add, reduce, set (a total), cancel, delete. A total with nothing open falls back to an add
+under the same key (V8). The command has a deadline under the claim's lease; a line sent with no final answer by then
+is `result_unknown` (order-intake 3.8). `next_open_order` is never sent.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from zalo_order_assistant.channels.voice.channel import RESULT_UNKNOWN
+from zalo_order_assistant.channels.voice.event import CHANNEL, to_command
+from zalo_order_assistant.events import (
+    VN_TZ,
+    FailureKind,
+    Op,
+    Order,
+    OrderNotApplied,
+    OrderPublished,
+    PipelineState,
+    PublishFailed,
+)
+from zalo_order_assistant.intake_queue.port import Outcome, Record
+from zalo_order_assistant.order_assistant.intent import Failure, Status
+from zalo_order_assistant.order_assistant.outcomes import done, failed
+from zalo_order_assistant.order_assistant.voice.case import VoiceCase
+from zalo_order_assistant.order_assistant.voice.checks import NOT_UNDERSTOOD, check
+from zalo_order_assistant.order_assistant.voice.guards import guard
+from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
+from zalo_order_assistant.order_assistant.voice.names import resolve_customer
+from zalo_order_assistant.order_assistant.voice.prompt import (
+    SYSTEM_PROMPT,
+    VOICE,
+    VoiceAnswer,
+    parse_answer,
+    user_prompt,
+)
+from zalo_order_assistant.order_assistant.voice.resolve import add_instead, done_result, plan
+from zalo_order_assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
+from zalo_order_assistant.shared.trace_context import trace_id
+
+log = logging.getLogger(__name__)
+
+IDEMPOTENCY_CONFLICT = "idempotency_conflict"
+ASSISTANT_ERROR = "assistant_error"
+
+
+class VoiceIntent:
+    name = CHANNEL
+    version = 1
+
+    def __init__(self, model: AnswerModel, status: Status) -> None:
+        self.model, self.status = model, status
+
+    def open(self, rec: Record) -> VoiceCase:
+        return VoiceCase(*to_command(rec.event), traceparent=rec.event.traceparent)
+
+    def invalid(self) -> Outcome:
+        return _failed(Failed(ASSISTANT_ERROR, "invalid event"))
+
+    def deadline(self, case: VoiceCase) -> float | None:
+        return case.deadline
+
+    def admit(self, case: VoiceCase) -> Outcome | None:
+        return None
+
+    def guard(self, case: VoiceCase) -> Outcome | None:
+        rejected = guard(case.command.transcript)
+        return _failed(rejected) if rejected else None
+
+    def ask(self, case: VoiceCase, timeout: float | None) -> VoiceAnswer:
+        transcript = case.command.transcript.strip()
+        return self.model.ask(VOICE, SYSTEM_PROMPT, user_prompt(transcript), timeout=timeout)
+
+    def check(self, case: VoiceCase, answer: VoiceAnswer) -> Parsed | Outcome:
+        read = parse_answer(answer.model_dump(exclude_unset=True))
+        if isinstance(read, str):  # not a command, for the reason the model gives
+            return _failed(Failed(NOT_UNDERSTOOD, read))
+        command = case.command
+        checked = check(
+            read, command.transcript.strip(), command.delivery_date, command.created_at.astimezone(VN_TZ).date()
+        )
+        return _failed(checked) if isinstance(checked, Failed) else checked
+
+    def resolve(self, case: VoiceCase, checked: Parsed) -> Order | Outcome:
+        order = plan(case.command, checked, resolve_customer(checked.customer, case.command.orders))
+        return _failed(order) if isinstance(order, Failed) else order
+
+    def fallback(self, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Order | None:
+        """V8: a total with nothing open, or a replay of a run that already fell back (the key holds that add), is
+        an add under the same key."""
+        replayed = isinstance(result, PublishFailed) and result.reason == IDEMPOTENCY_CONFLICT
+        if order.op is Op.SET and (isinstance(result, OrderNotApplied) or replayed):
+            return add_instead(order)
+        return None
+
+    def concluded(
+        self, case: VoiceCase, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed
+    ) -> Outcome:
+        self.status.set(PipelineState.OK)
+        if isinstance(result, OrderPublished):
+            body = result.body or {}
+            return done(str(body.get("id")) if body.get("id") else None, done_result(body))
+        if isinstance(result, OrderNotApplied):
+            return _failed(Failed("no_open_order"))
+        return _failed(Failed("order_api_error", f"{result.status} {result.reason}"))
+
+    def model_failed(self, case: VoiceCase, error: Exception) -> Failure | Outcome:
+        if isinstance(error, ModelUnavailable):
+            return Failure(FailureKind.SYSTEMIC, "model unavailable", PipelineState.EXTRACTOR_UNAVAILABLE)
+        if isinstance(error, ModelTimeout):
+            return Failure(FailureKind.PER_MESSAGE, "model timeout")
+        assert isinstance(error, ModelInvalid)
+        return _failed(Failed(NOT_UNDERSTOOD, "invalid output"))
+
+    def send_failed(self, result: PublishFailed) -> Failure:
+        state = (
+            PipelineState.PUBLISHER_UNAUTHORIZED if result.status in (401, 403) else PipelineState.PUBLISHER_UNAVAILABLE
+        )
+        return Failure(FailureKind.SYSTEMIC, f"publisher {result.status or result.reason}", state)
+
+    def crashed(self, case: VoiceCase, stage: str, sent: bool, error: Exception) -> Outcome:
+        """A bug must not leave the chef on "working" (V9)."""
+        log.error(
+            "voice_crashed id=%s error_type=%s trace_id=%s",
+            case.command.id,
+            type(error).__name__,
+            trace_id(case.traceparent),
+        )
+        return self.expired(case, sent, "crash")
+
+    def expired(self, case: VoiceCase, sent: bool, reason: str) -> Outcome:
+        """`result_unknown` if a line went out with no final answer, else an assistant error."""
+        if sent:
+            return failed(RESULT_UNKNOWN, {"error": RESULT_UNKNOWN, "detail": reason})
+        return _failed(Failed(ASSISTANT_ERROR, reason))
+
+    def retry_event(self, failure: Failure) -> str | None:
+        return "voice_retry"
+
+    def settled(self, case: VoiceCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
+        pass  # the worker's `event_settled` line records the decision; the channel acks it
+
+
+def _failed(why: Failed) -> Outcome:
+    return failed(why.error, why.result())

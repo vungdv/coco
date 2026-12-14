@@ -1,6 +1,6 @@
 """The voice channel's event type, `intake.voice.command.v1`: a claimed voice `Command` as a CloudEvent and back.
 
-Data only, no I/O. The voice channel wraps with `to_event`; the consumer (the voice handling until ADR-0019 step 4)
+Data only, no I/O. The voice channel wraps with `to_event`; the consumer (the Order Assistant's voice intent)
 unwraps with `to_command`. Attributes (order-intake 2.design.md "Envelope"):
 
 - `id`: the `voice_commands` row id; with the channel, the duplicate key, and the Order API's `external_id`
@@ -17,8 +17,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from zalo_order_assistant.channels.voice.command import Command, DayOrder
 from zalo_order_assistant.intake_queue.envelope import IntakeEvent
-from zalo_order_assistant.voice_commands.model import Command, DayOrder
 
 CHANNEL = "voice"
 COMMAND_V1 = "intake.voice.command.v1"

@@ -8,14 +8,14 @@ Two uses call the model, each through the model adapter (`shared/model_adapter/`
 
 | Use | Capability | Prompt and parser | Provider setting | Default | Timeout |
 |---|---|---|---|---|---|
-| Order extractor: is this Zalo message a pre-order, with which op, quantity and day | [zalo-intake](../specs/zalo-intake/2.design.md#extraction) | `order_extractor/llm.py` (`system_prompt`, intent `zalo`, `ZaloAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
-| Voice command parser: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md) | `voice_commands/llm.py` (`SYSTEM_PROMPT`, intent `voice`, `VoiceAnswer`, `parse_answer`) | `VOICE_LLM_PROVIDER` | local, whatever `LLM_PROVIDER` is | `VOICE_LLM_TIMEOUT_SECONDS`, 15 s |
+| `zalo` intent: is this Zalo message a pre-order, with which op, quantity and day | [zalo-intake](../specs/zalo-intake/2.design.md#extraction) | `order_assistant/zalo/prompt.py` (`system_prompt`, intent `zalo`, `ZaloAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
+| `voice` intent: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md) | `order_assistant/voice/prompt.py` (`SYSTEM_PROMPT`, intent `voice`, `VoiceAnswer`, `parse_answer`) | `VOICE_LLM_PROVIDER` | local, whatever `LLM_PROVIDER` is | `VOICE_LLM_TIMEOUT_SECONDS`, 15 s |
 
 ```mermaid
 flowchart LR
   subgraph uses ["Uses (own prompt, parser, checks)"]
-    extractor["Order extractor"]
-    voice["Voice command parser"]
+    extractor["zalo intent"]
+    voice["voice intent"]
   end
   adapter(["ModelRuntime, Pydantic AI<br/><small>shared/model_adapter/</small>"])
   local["Local provider<br/><small>Ollama</small>"]
@@ -59,7 +59,7 @@ Every call is one request: no tools, no output retry, no retry inside the provid
 
 ### Failure mapping
 
-Both routes raise the same three kinds, so the Coordinator and the voice worker treat every provider alike. The adapter maps the runtime's errors to them (`failures.py`), with the same kinds and reasons as the clients before slice 3, apart from two deliberate cases and the names of rare transport errors ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
+Both routes raise the same three kinds, so the Order Assistant treats every provider alike. The adapter maps the runtime's errors to them (`failures.py`), with the same kinds and reasons as the clients before slice 3, apart from two deliberate cases and the names of rare transport errors ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
 
 | Response | Local | Hosted | Kind |
 |---|---|---|---|
@@ -72,7 +72,7 @@ Both routes raise the same three kinds, so the Coordinator and the voice worker 
 | Server error | 5xx | 408 or another 5xx | `PER_MESSAGE` |
 | Other client error, no answer (empty, a tool call, a body that is not JSON), answer that is not JSON, JSON that is not the answer type | yes | yes | `PERMANENT` |
 
-`SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([zalo-intake design](../specs/zalo-intake/2.design.md#coordinator-rules), voice-commands 6.3–6.4).
+`SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([zalo-intake design](../specs/zalo-intake/2.design.md#failure-kinds), voice-commands 6.3–6.4).
 
 ## 3. Prompts
 
@@ -80,8 +80,8 @@ The prompt of each use is in code, next to its parser, and is data to the model:
 
 | Use | What the model is asked | What code does instead |
 |---|---|---|
-| Order extractor | `record_order` (op, qty, date, multipleOrders) or `ignore_message` (reason) | Day words are resolved in code and stated in the prompt; the op is checked against words in the text; number bounds; injection words never reach the model |
-| Voice command parser | `kitchen_command` (customer, op, qty) or `not_a_command` (reason) | The model never sees the day's customer list: matching a name is done in code, so a misheard name is not "corrected" to someone else |
+| `zalo` intent | `record_order` (op, qty, date, multipleOrders) or `ignore_message` (reason) | Day words are resolved in code and stated in the prompt; the op is checked against words in the text; number bounds; injection words never reach the model |
+| `voice` intent | `kitchen_command` (customer, op, qty) or `not_a_command` (reason) | The model never sees the day's customer list: matching a name is done in code, so a misheard name is not "corrected" to someone else |
 
 ## 4. Evaluation
 

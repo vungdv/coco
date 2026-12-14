@@ -1,7 +1,8 @@
 """The worker against fakes (spec v3 VC-1 to VC-5, VC-7 to VC-10, VC-12), and the client's contract.
 
-Since order-intake slice 2 the `VoiceWorker` is a facade over the voice channel, the intake queue and the voice
-handler; these tests drive it as before. Its waits advance a fake clock, so retries run at once.
+Since ADR-0019 step 4 these drive the voice channel, the intake queue and the Order Assistant with the `voice` intent
+(`rig.VoiceRig`); the situations and what is expected are as before. The waits advance a fake clock, so retries run at
+once.
 """
 
 import logging
@@ -9,15 +10,16 @@ from datetime import datetime
 
 import pytest
 
+from tests.voice_commands.rig import VoiceRig
+from zalo_order_assistant.channels.voice import ApiError, Command, DayOrder, VoiceCommandClient
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
+from zalo_order_assistant.order_assistant.status import LaneStatus
+from zalo_order_assistant.order_assistant.voice import VoiceConfig, VoiceIntent
+from zalo_order_assistant.order_assistant.voice.case import VoiceCase
+from zalo_order_assistant.order_assistant.voice.model import Parsed
+from zalo_order_assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, parse_answer
 from zalo_order_assistant.order_publisher.publisher import build_payload
 from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
-from zalo_order_assistant.voice_commands.client import ApiError, VoiceCommandClient
-from zalo_order_assistant.voice_commands.llm import SYSTEM_PROMPT, VoiceLlm, parse_answer
-from zalo_order_assistant.voice_commands.model import Command, DayOrder, Parsed
-from zalo_order_assistant.voice_commands.parser import CommandParser
-from zalo_order_assistant.voice_commands.wiring import VoiceConfig
-from zalo_order_assistant.voice_commands.worker import VoiceWorker, WorkerConfig
 
 CREATED = datetime(2026, 11, 28, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7), DayOrder("zalo:222", "Hương Giang", 2))
@@ -80,9 +82,15 @@ class Clock:
 
 def worker(source, answer, publisher=None, states=None):
     clock = Clock()
-    return VoiceWorker(source, CommandParser(Model(*answer if isinstance(answer, list) else [answer])),
-                       publisher or Publisher(), WorkerConfig(max_attempts=3),
-                       on_status=states.append if states is not None else None, wait=clock.sleep, clock=clock)
+    return VoiceRig(
+        source,
+        Model(*answer if isinstance(answer, list) else [answer]),
+        publisher or Publisher(),
+        max_attempts=3,
+        on_status=states.append if states is not None else None,
+        wait=clock.sleep,
+        clock=clock,
+    )
 
 
 TOTAL = Parsed("Lê Hương", "total", 4)
@@ -181,7 +189,7 @@ def test_given_any_command_then_logs_hold_no_text_or_names(caplog):
 
 def test_given_a_stop_while_holding_a_command_then_nothing_is_reported():
     source = Source(command())
-    w = VoiceWorker(source, CommandParser(Model(ModelUnavailable("down"))), Publisher(), wait=lambda _: True)
+    w = VoiceRig(source, Model(ModelUnavailable("down")), Publisher(), wait=lambda _: True)
     w.run()
     assert source.finished == []
 
@@ -208,22 +216,29 @@ class FakeAnswerModel:
         return intent.answer_type.model_validate(self.out)
 
 
-def test_given_a_model_when_voice_llm_reads_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5
+def read(model, transcript="x"):
+    """The intent's use of the model: ask about a command and read the answer, as the worker does."""
+    intent = VoiceIntent(model, LaneStatus("voice"))
+    case = VoiceCase(command(transcript))
+    return intent.check(case, intent.ask(case, None))
+
+
+def test_given_a_model_when_the_voice_intent_asks_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5
     model = FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "total", "qty": 2})
-    assert VoiceLlm(model).read("Lan 2 suất") == Parsed("Lan", "total", 2)
+    assert read(model, "Lan 2 suất") == Parsed("Lan", "total", 2)
     ((system, user),) = model.calls
-    assert system == SYSTEM_PROMPT and "Lan 2 suất" in user
+    assert system == SYSTEM_PROMPT and "Lan 2 suất" in user and "Hương" not in system + user
 
 
 @pytest.mark.parametrize("exc", [ModelUnavailable("x"), ModelTimeout("x"), ModelInvalid("x")])
-def test_given_adapter_failures_then_the_voice_llm_lets_them_through_for_the_worker(exc):  # 9.6
+def test_given_adapter_failures_then_the_voice_intent_lets_them_through_for_the_worker(exc):  # 9.6
     with pytest.raises(type(exc)):
-        VoiceLlm(FakeAnswerModel(exc)).read("x")
+        read(FakeAnswerModel(exc))
 
 
 def test_given_an_unusable_hosted_answer_then_it_is_rejected_like_a_local_one():  # 9.4
     with pytest.raises(ModelInvalid):
-        VoiceLlm(FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"})).read("x")
+        read(FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"}))
 
 
 def test_voice_is_off_by_default():

@@ -4,9 +4,10 @@ from datetime import date
 
 import pytest
 
-from zalo_order_assistant.voice_commands.checks import check, numbers
-from zalo_order_assistant.voice_commands.model import DayOrder, Failed, Parsed
-from zalo_order_assistant.voice_commands.names import Ambiguous, Match, NoMatch, resolve_customer
+from zalo_order_assistant.channels.voice import DayOrder
+from zalo_order_assistant.order_assistant.voice.checks import check, numbers
+from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
+from zalo_order_assistant.order_assistant.voice.names import Ambiguous, Match, NoMatch, resolve_customer
 
 ORDERS = [
     DayOrder("zalo:111", "Lê Hương"), DayOrder("zalo:222", "Hương Giang"), DayOrder("zalo:333", "Chị Mai"),

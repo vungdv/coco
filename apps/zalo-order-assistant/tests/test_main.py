@@ -13,8 +13,8 @@ from types import SimpleNamespace
 import pytest
 
 from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, log_startup, setup_logging
+from zalo_order_assistant.order_assistant.voice import VoiceConfig
 from zalo_order_assistant.shared.model_adapter import ModelRuntime
-from zalo_order_assistant.voice_commands.wiring import VoiceConfig
 from zalo_order_assistant.zalo_reader import ZaloReader
 
 ENV = {"SUPABASE_URL": "http://127.0.0.1:9/", "SUPABASE_API_KEY": "sk-live-VERY-SECRET"}
@@ -37,12 +37,12 @@ def test_defaults_match_the_spec(tmp_path):
         False,
     )
     assert (c.reader.zalo_chat, c.reader.backfill_days, c.reader.poll_interval_seconds) == ("", 3.0, 2.0)
-    assert (c.extractor.ollama_url, c.extractor.ollama_model, c.extractor.timeout_seconds) == (
+    assert (c.zalo.ollama_url, c.zalo.ollama_model, c.zalo.timeout_seconds) == (
         "http://localhost:11434",
         "qwen2.5:7b-instruct",
         20.0,
     )
-    assert c.extractor.max_days_ahead == 31 and c.publisher.supabase_url == "http://127.0.0.1:9"
+    assert c.zalo.max_days_ahead == 31 and c.publisher.supabase_url == "http://127.0.0.1:9"
     assert "VERY-SECRET" not in repr(c)
     assert PipelineConfig().queue_db_path == Path("./data/intake.db")
 
@@ -59,7 +59,7 @@ def test_overrides(tmp_path):
         )
     )
     assert (c.pipeline.max_attempts, c.pipeline.include_own_messages, c.reader.zalo_chat) == (3, True, "Bếp")
-    assert (c.extractor.max_days_ahead, c.pipeline.retry_max_backoff_seconds) == (14, 30.0)
+    assert (c.zalo.max_days_ahead, c.pipeline.retry_max_backoff_seconds) == (14, 30.0)
 
 
 def test_supabase_settings_are_required():
@@ -81,13 +81,13 @@ def test_bad_values_are_rejected():
 
 def test_wiring(tmp_path):
     app = build(Config.from_env(env(tmp_path)))
-    c = app.coordinator
     assert isinstance(app.reader, ZaloReader)
-    assert (c._source, c._extractor, c._publisher) == (app.reader, app.extractor, app.publisher)
-    assert app.extractor._mediator is c and app.publisher._mediator is c
-    # the reader reports to the Zalo channel, which puts messages in the queue the Coordinator takes from
-    assert app.reader._mediator is app.channel and app.channel._consumer is c
-    assert c._queue is app.queue and app.channel._queue is app.queue
+    # the reader reports to the Zalo channel, which puts messages in the queue the Order Assistant takes from
+    assert app.reader._mediator is app.channel and app.channel._consumer is app.runner
+    assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
+    assert app.assistant.queue is app.queue and app.channel._queue is app.queue
+    assert list(app.assistant.intents) == ["zalo"] and app.voice is None
+    assert app.assistant.intents["zalo"].status is app.status
     assert (tmp_path / "intake.db").exists()
     app.queue.shutdown()
 
@@ -130,7 +130,7 @@ def test_starts_and_stops_cleanly(tmp_path):
     t = threading.Thread(target=app.run)
     t.start()
     assert source.started.wait(2)
-    app.coordinator.stop()
+    app.runner.stop()
     t.join(5)
     assert not t.is_alive() and source.stopped
     assert lines and lines[0].startswith("reader=STARTING pipeline=OK")
@@ -157,13 +157,13 @@ CLOUDFLARE_ENV = {
 
 def test_given_no_provider_then_the_local_model_is_used(tmp_path):  # 9.2
     c = Config.from_env(env(tmp_path))
-    assert (c.extractor.provider, c.extractor.model) == ("ollama", "qwen2.5:7b-instruct")
+    assert (c.zalo.provider, c.zalo.model) == ("ollama", "qwen2.5:7b-instruct")
     assert c.secrets == ["sk-live-VERY-SECRET"]
 
 
 def test_given_hosted_provider_then_its_token_is_a_secret_and_hidden_from_repr(tmp_path):  # 9.1, 9.10
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
-    assert c.extractor.provider == "cloudflare" and c.extractor.model.startswith("@cf/")
+    assert c.zalo.provider == "cloudflare" and c.zalo.model.startswith("@cf/")
     assert "cf-TOKEN-1234" in c.secrets and "cf-TOKEN-1234" not in repr(c)
 
 
@@ -183,13 +183,13 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tm
     with caplog.at_level(logging.INFO):
         log_startup(config)
     line = caplog.text
-    assert "provider=cloudflare" in line and f"model={config.extractor.model}" in line
+    assert "provider=cloudflare" in line and f"model={config.zalo.model}" in line
     assert "cf-TOKEN-1234" not in line and "acct-1" not in line
 
 
 def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
     app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
-    assert route(app.extractor._llm.model) == "cloudflare"
+    assert route(app.assistant.intents["zalo"].model) == "cloudflare"
 
 
 def route(runtime: object) -> str:
@@ -207,48 +207,34 @@ def route(runtime: object) -> str:
 VOICE_ON = {"VOICE_COMMANDS": "1"}
 
 
-@pytest.fixture
-def voice_model(monkeypatch):
-    """Captures the model runtime that main passes to the voice wiring (the seam between main.py and wiring.py)."""
-    seen = []
-
-    def fake(_config, _publisher, model, on_status=None, queue=None):
-        seen.append(model)
-        seen.append(queue)
-
-    monkeypatch.setattr("zalo_order_assistant.main.create_voice_worker", fake)
-    return seen
-
-
-def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses(tmp_path, voice_model):  # 9.2
+def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses(tmp_path):  # 9.2
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV, **VOICE_ON))
-    assert (c.extractor.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
+    assert (c.zalo.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert route(app.extractor._llm.model) == "cloudflare"
-    assert route(voice_model[0]) == "ollama"
-    assert voice_model[1] is app.queue  # order-intake slice 2: voice runs on the same intake queue
+    assert route(app.assistant.intents["zalo"].model) == "cloudflare"
+    assert route(app.assistant.intents["voice"].model) == "ollama"
+    assert app.voice is not None and app.voice.channel._queue is app.queue  # order-intake slice 2: one intake queue
     app.queue.shutdown()
 
 
-def test_given_voice_on_then_the_voice_lane_subscribes_to_the_queue_before_recover(tmp_path):
+def test_given_voice_on_then_the_voice_channel_subscribes_to_the_queue_before_recover(tmp_path):
     """Risk: a voice command settled before a crash is never acked, because nobody listens at recover()
     (order-intake 3.6)."""
     from datetime import datetime
 
-    from zalo_order_assistant.channels.voice import to_event
+    from zalo_order_assistant.channels.voice import Command, to_event
     from zalo_order_assistant.events import VN_TZ
     from zalo_order_assistant.intake_queue import Outcome, SqliteIntakeQueue
-    from zalo_order_assistant.voice_commands.model import Command
 
     c = Config.from_env(env(tmp_path, **VOICE_ON))
     q = SqliteIntakeQueue(c.pipeline.queue_db_path)
     q.put(to_event(Command("c1", "t", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0))
-    q.take("voice")
+    q.take()
     q.settle("voice", "c1", Outcome("done", "", "o1", {"op": "add"}))
     q.shutdown()
     app = build(c, reader_factory=lambda _m: ReplaySource())
     assert app.queue.recover().redelivered == 1
-    assert app.voice is not None and app.voice._channel.unacked() == 1
+    assert app.voice is not None and app.voice.channel.unacked() == 1
     app.queue.shutdown()
 
 
@@ -259,10 +245,9 @@ def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_
     behind it (order-intake 3.10)."""
     from datetime import datetime
 
-    from zalo_order_assistant.channels.voice import to_event
+    from zalo_order_assistant.channels.voice import Command, to_event
     from zalo_order_assistant.events import VN_TZ
-    from zalo_order_assistant.intake_queue import IntakeEvent, SqliteIntakeQueue, State
-    from zalo_order_assistant.voice_commands.model import Command
+    from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, SqliteIntakeQueue, State
 
     c = Config.from_env(env(tmp_path))
     assert not c.voice.enabled
@@ -273,12 +258,19 @@ def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_
     source = ReplaySource()
     app = build(c, reader_factory=lambda _m: source)
     taken: list[str] = []
-    app.coordinator._start = lambda rec: taken.append(rec.id)  # the Zalo consumer's first step, without a model
+    zalo = app.assistant.intents["zalo"]
+    zalo.open = lambda rec: taken.append(rec.id)  # the intent's first step, without a model
+    zalo.admit = lambda case: Outcome("skipped", "test")
+    zalo.settled = lambda *a: None
     t = threading.Thread(target=app.run)
     with caplog.at_level(logging.WARNING):
         t.start()
         assert source.started.wait(2)
-        app.coordinator.stop()
+        for _ in range(200):
+            if taken:
+                break
+            threading.Event().wait(0.01)
+        app.runner.stop()
         t.join(5)
     assert taken == ["g1/1"]
     assert "voice_events_held voice=OFF open=1 unacked=0" in caplog.text and "Lê Hương" not in caplog.text
@@ -287,13 +279,14 @@ def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_
     q.shutdown()
 
 
-def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path, voice_model):  # 9.1
+def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path):  # 9.1
     c = Config.from_env(
         env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON)
     )
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert route(app.extractor._llm.model) == "ollama"
-    assert route(voice_model[0]) == "cloudflare"
+    assert route(app.assistant.intents["zalo"].model) == "ollama"
+    assert route(app.assistant.intents["voice"].model) == "cloudflare"
+    app.queue.shutdown()
 
 
 def test_given_voice_models_then_voice_settings_win_over_zalo_ones(tmp_path):
@@ -310,7 +303,7 @@ def test_given_voice_models_then_voice_settings_win_over_zalo_ones(tmp_path):
             VOICE_LLM_TIMEOUT_SECONDS="9",
         )
     )
-    assert (c.voice.model, c.extractor.model, c.voice.llm_timeout_seconds) == ("@cf/v", "@cf/z", 9.0)
+    assert (c.voice.model, c.zalo.model, c.voice.llm_timeout_seconds) == ("@cf/v", "@cf/z", 9.0)
 
 
 def test_given_voice_on_and_an_unknown_voice_provider_then_start_fails_naming_the_setting(tmp_path):  # voice 9.3

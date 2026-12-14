@@ -11,8 +11,8 @@ import re
 import unicodedata
 from datetime import date
 
-from zalo_order_assistant.order_extractor.day_words import plain, resolve
-from zalo_order_assistant.voice_commands.model import Failed, Parsed
+from zalo_order_assistant.order_assistant.language.day_words import plain, resolve
+from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
 
 NOT_UNDERSTOOD = "not_understood"
 OPS = ("total", "add", "reduce", "cancel", "delete")

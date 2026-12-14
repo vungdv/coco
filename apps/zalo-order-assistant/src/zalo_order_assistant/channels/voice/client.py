@@ -6,8 +6,8 @@ from datetime import datetime
 
 import requests
 
+from zalo_order_assistant.channels.voice.command import Command, DayOrder
 from zalo_order_assistant.events import FailureKind
-from zalo_order_assistant.voice_commands.model import Command, DayOrder
 
 
 class ApiError(Exception):

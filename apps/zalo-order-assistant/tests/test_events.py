@@ -19,9 +19,9 @@ def test_events_are_immutable():
         e.status = 200  # type: ignore[misc]
 
 
-def test_ports_expose_the_colleague_protocols():
+def test_ports_expose_the_protocols_the_parts_are_wired_by():
     """The audit log is gone: the intake queue's closed events are the record (order-intake 2.design.md)."""
-    assert {"MessageSource", "Extractor", "Publisher", "Mediator"} <= set(dir(ports))
+    assert {"MessageSource", "LinePublisher", "Mediator"} <= set(dir(ports))
     assert "AuditLog" not in dir(ports)
 
 

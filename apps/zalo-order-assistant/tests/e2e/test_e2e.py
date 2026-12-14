@@ -1,4 +1,4 @@
-"""T7 end-to-end: replayed Zalo chat -> Coordinator -> real local Qwen -> Supabase orders API.
+"""T7 end-to-end: replayed Zalo chat -> Order Assistant -> real local Qwen -> Supabase orders API.
 
     uv run pytest -m e2e
 
@@ -22,6 +22,7 @@ import requests
 from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
 from zalo_order_assistant.events import PipelineState
 from zalo_order_assistant.main import App, Config, build
+from zalo_order_assistant.shared.retry import RetryPolicy
 
 pytestmark = pytest.mark.e2e
 
@@ -95,8 +96,8 @@ class Run:
         }
         messages = [m for m, _ in self.chat]
         app = build(Config.from_env(env), reader_factory=lambda channel: ReplayReader(channel, messages))
-        app.coordinator.base_backoff, app.coordinator.max_backoff = 0.2, 1.0
-        app.coordinator.repeat_state_seconds = 1.0
+        app.assistant.retry = RetryPolicy(base_seconds=0.2, max_seconds=1.0)
+        app.status.repeat_seconds = 1.0
         app.publisher._http = self.recorder  # type: ignore[assignment]
         return app
 
@@ -120,7 +121,7 @@ class Run:
         return t
 
     def stop(self, app: App, t: threading.Thread) -> None:
-        app.coordinator.stop()
+        app.runner.stop()
         t.join(30)
         assert not t.is_alive()
 
@@ -220,9 +221,9 @@ def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     else:
         app.publisher._cfg = replace(good, api_key="sk-revoked")  # real project: send a key it rejects
     deadline = time.time() + 120
-    while app.coordinator.pipeline_state is not PipelineState.PUBLISHER_UNAUTHORIZED and time.time() < deadline:
+    while app.status.state is not PipelineState.PUBLISHER_UNAUTHORIZED and time.time() < deadline:
         time.sleep(0.2)
-    assert app.coordinator.pipeline_state is PipelineState.PUBLISHER_UNAUTHORIZED
+    assert app.status.state is PipelineState.PUBLISHER_UNAUTHORIZED
     held = run.closed()
     time.sleep(3)  # retries keep failing: nothing is closed, nothing is skipped
     assert run.closed() == held
@@ -233,6 +234,6 @@ def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     else:
         app.publisher._cfg = good
     assert run.wait_closed(len(run.chat), 300)
-    assert app.coordinator.pipeline_state is PipelineState.OK
+    assert app.status.state is PipelineState.OK
     run.stop(app, t)
     run.check_final(supabase)

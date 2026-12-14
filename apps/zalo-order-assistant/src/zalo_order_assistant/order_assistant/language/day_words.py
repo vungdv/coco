@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 
-from zalo_order_assistant.order_extractor.calendar import (
+from zalo_order_assistant.order_assistant.language.calendar import (
     INVALID_DATE,
     PAST_DAY,
     check_range,

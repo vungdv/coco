@@ -1,12 +1,14 @@
-"""From a checked command to the order line to send, and from the answer to the result (spec v3 V2, V7, V8, §4.4)."""
+"""The `voice` intent's resolver: from a checked command to the order line to send, the one fallback line, and the
+answer for a stored line (spec v3 V2, V7, V8, §4.4)."""
 
 from __future__ import annotations
 
 from dataclasses import replace
 
+from zalo_order_assistant.channels.voice.command import Command
 from zalo_order_assistant.events import Op, Order
-from zalo_order_assistant.voice_commands.model import Command, Failed, Parsed
-from zalo_order_assistant.voice_commands.names import Ambiguous, Match, NoMatch
+from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
+from zalo_order_assistant.order_assistant.voice.names import Ambiguous, Match, NoMatch
 
 SOURCE = "voice"
 _OPS = {"total": Op.SET, "add": Op.ADD, "reduce": Op.REDUCE, "cancel": Op.CANCEL, "delete": Op.DELETE}
@@ -42,7 +44,8 @@ def add_instead(order: Order) -> Order:
     return replace(order, op=Op.ADD)
 
 
-def done(body: dict) -> dict:
+def done_result(body: dict) -> dict:
+    """The `result` of a done command, from the Order API's answer (§4.4)."""
     line = body["line"]
     return {
         "op": line["op"],

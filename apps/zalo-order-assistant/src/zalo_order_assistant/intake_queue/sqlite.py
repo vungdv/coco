@@ -2,7 +2,7 @@
 
 Durable: autocommit with `synchronous=FULL`, and each state change is one transaction. The file holds message text
 until its event closes, so it is created readable by its owner only (like the Chrome profile), and `secure_delete`
-overwrites erased text. One connection, guarded by a lock: the reader thread puts, the Coordinator thread does the
+overwrites erased text. One connection, guarded by a lock: the reader thread puts, the Order Assistant thread does the
 rest. Outcome handlers run after the lock is released, so a handler may call `close`.
 """
 
@@ -228,7 +228,7 @@ class SqliteIntakeQueue:
             row = self._row(self._db, channel, id)
         return self._record(row) if row else None
 
-    def take(self, channel: str | None = None, *, skip: Collection[str] = ()) -> Record | None:
+    def take(self, *, skip: Collection[str] = ()) -> Record | None:
         with self._tx() as db:
             rows = db.execute(
                 "SELECT e.channel, e.seq, e.state, e.not_before FROM events e"
@@ -236,7 +236,7 @@ class SqliteIntakeQueue:
                 "       GROUP BY channel) h ON e.seq = h.seq"
             ).fetchall()
             head = choose_head([Head(c, s, State(st), nb) for c, s, st, nb in rows], self._clock(), skip)
-            if head is None or (channel is not None and head.channel != channel):
+            if head is None:
                 return None
             db.execute("UPDATE events SET state = 'processing' WHERE seq = ?", (head.seq,))
             row = db.execute(f"SELECT {_COLUMNS} FROM events WHERE seq = ?", (head.seq,)).fetchone()

@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 
 from zalo_order_assistant.events import Op
-from zalo_order_assistant.order_extractor.day_words import NUMBER_WORDS, plain
+from zalo_order_assistant.order_assistant.language.day_words import NUMBER_WORDS, plain
 
 UNCLEAR_CHANGE = "unclear change"
 BAD_QUANTITY = "bad quantity"

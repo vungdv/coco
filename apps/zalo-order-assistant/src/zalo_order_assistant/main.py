@@ -26,7 +26,7 @@ from zalo_order_assistant.intake_queue import IntakeQueue, SqliteIntakeQueue
 from zalo_order_assistant.order_extractor import ExtractorConfig, OrderExtractor, create_extractor
 from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher, create_publisher
 from zalo_order_assistant.ports import Mediator, MessageSource
-from zalo_order_assistant.shared.model_adapter import create_chat_model
+from zalo_order_assistant.shared.model_adapter import create_model_runtime
 from zalo_order_assistant.voice_commands.wiring import VoiceConfig, create_voice_worker
 from zalo_order_assistant.voice_commands.worker import VoiceWorker
 from zalo_order_assistant.zalo_reader import ReaderConfig, create_reader
@@ -201,7 +201,7 @@ def build(
     voice = None
     if config.voice.enabled:
         voice = create_voice_worker(  # on the same queue; built before App.run's recover() (order-intake slice 2)
-            config.voice, config.publisher, create_chat_model(config.voice.model_settings), on_status, queue
+            config.voice, config.publisher, create_model_runtime(config.voice.model_settings), on_status, queue
         )
     return App(coordinator, source, extractor, publisher, queue, channel, voice)
 

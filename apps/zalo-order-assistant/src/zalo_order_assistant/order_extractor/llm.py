@@ -9,12 +9,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Protocol
+from typing import Any, Literal, Protocol
+
+from pydantic import BaseModel, ConfigDict
 
 from zalo_order_assistant.events import Op
 from zalo_order_assistant.order_extractor.calendar import WEEKDAY_NAMES, day_word_table
 from zalo_order_assistant.shared.model_adapter import (
-    ChatModel,
+    AnswerModel,
+    Intent,
     ModelInvalid,
     ModelTimeout,
     ModelUnavailable,
@@ -24,6 +27,24 @@ from zalo_order_assistant.shared.model_adapter import (
 LlmUnavailable = ModelUnavailable
 LlmTimeout = ModelTimeout
 LlmInvalid = ModelInvalid
+
+
+class ZaloAnswer(BaseModel):
+    """The answer type of the Zalo intent: the JSON object the prompt asks for. Only its shape is checked here (an
+    object naming one of the two tools); what it says is checked by `parse_answer` and validate.py, as before, so
+    an odd value is the same reject as before and is never asked again."""
+
+    model_config = ConfigDict(extra="allow")
+
+    tool: Literal["record_order", "ignore_message"]
+    op: Any = None
+    qty: Any = None
+    date: Any = None
+    multipleOrders: Any = None  # the prompt's name
+    reason: Any = None
+
+
+ZALO = Intent("zalo", ZaloAnswer)
 
 
 @dataclass(frozen=True)
@@ -114,11 +135,13 @@ def parse_answer(obj: object) -> Answer:
 
 
 class ModelLlm:
-    """The extractor's `Llm`: builds the prompt, asks a ChatModel, parses the answer. Knows no provider."""
+    """The extractor's `Llm`: builds the prompt, asks the model for the Zalo intent's answer, checks it. Knows no
+    provider."""
 
-    def __init__(self, model: ChatModel) -> None:
+    def __init__(self, model: AnswerModel) -> None:
         self.model = model
 
     def classify(self, text: str, created: date, day: date | None = None) -> Answer:
         user = "MESSAGE (data):\n<<<\n" + text + "\n>>>"
-        return parse_answer(self.model.chat_json(system_prompt(created, day), user))
+        answer = self.model.ask(ZALO, system_prompt(created, day), user)
+        return parse_answer(answer.model_dump(exclude_unset=True))  # only the keys the model wrote, as before

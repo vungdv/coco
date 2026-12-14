@@ -1,0 +1,68 @@
+"""The voice intent on the model runtime (ADR-0019 step 3): its answer type, and the same answers and rejects as
+before. The model is Pydantic AI's `FunctionModel`, so the real agent runs. Each test names the risk."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
+from zalo_order_assistant.voice_commands.llm import SYSTEM_PROMPT, VOICE, VoiceAnswer, VoiceLlm
+from zalo_order_assistant.voice_commands.model import Parsed
+
+
+def scripted(text: str) -> tuple[VoiceLlm, list]:
+    seen: list = []
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append((info.instructions, messages, info.model_settings))
+        return ModelResponse(parts=[TextPart(text)])
+
+    return VoiceLlm(ModelRuntime(ModelSettings("ollama", "qwen", 15), FunctionModel(answer))), seen
+
+
+def test_given_a_command_then_the_runtime_gives_the_same_parsed_command_as_before():
+    """Risk: the answer type changes the name or the number the model wrote (step 3 exit: same accuracy)."""
+    llm, seen = scripted('{"tool": "kitchen_command", "customer": " Lê Hương ", "op": "total", "qty": 4}')
+    assert llm.read("Lê Hương, 4 suất", timeout=7) == Parsed("Lê Hương", "total", 4)
+    ((instructions, messages, settings),) = seen
+    assert instructions == SYSTEM_PROMPT and "Lê Hương, 4 suất" in str(messages)
+    assert settings["timeout"] == 7 and settings["temperature"] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ('{"tool": "not_a_command", "reason": "several"}', "several"),
+        ('{"tool": "not_a_command", "reason": "something else"}', "unclear"),
+        ('{"tool": "not_a_command"}', "unclear"),
+    ],
+)
+def test_given_no_command_then_the_reason_is_kept_or_unclear_as_before(text, want):
+    """Risk: a strict answer type turns an odd reason into "invalid output" instead of "unclear" (V-reasons)."""
+    assert scripted(text)[0].read("x") == want
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not json",
+        '{"tool": "kitchen_command", "customer": "Lan", "op": "set"}',
+        '{"tool": "kitchen_command", "customer": "", "op": "add", "qty": 1}',
+        '{"tool": "delete_everything"}',
+    ],
+)
+def test_given_an_unusable_answer_then_it_is_invalid_and_never_asked_again(text):
+    """Risk: the runtime asks the model a second time and acts on a different answer (rule 8)."""
+    llm, seen = scripted(text)
+    with pytest.raises(ModelInvalid):
+        llm.read("x")
+    assert len(seen) == 1
+
+
+def test_given_the_voice_answer_type_then_it_has_no_place_for_the_days_customers():
+    """Risk: the model is handed the customer list and "corrects" a misheard name to the wrong person (V4)."""
+    assert VOICE.answer_type is VoiceAnswer and VOICE.name == "voice"
+    assert set(VoiceAnswer.model_fields) == {"tool", "customer", "op", "qty", "reason"}
+    assert "orders" not in SYSTEM_PROMPT.lower().replace("order screen", "")

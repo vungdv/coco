@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 from zalo_order_assistant.events import VN_TZ
-from zalo_order_assistant.shared.model_adapter import OllamaChatModel
+from zalo_order_assistant.shared.model_adapter import ModelRuntime, ModelSettings
 from zalo_order_assistant.voice_commands.apply import plan
 from zalo_order_assistant.voice_commands.llm import VoiceLlm
 from zalo_order_assistant.voice_commands.model import Command, DayOrder, Failed
@@ -23,6 +23,8 @@ from zalo_order_assistant.voice_commands.parser import CommandParser
 
 ROOT = Path(__file__).parents[2]
 MODEL = os.environ.get("VOICE_OLLAMA_MODEL") or "qwen2.5:7b-instruct"
+# How the answer is asked for: "prompted" (the Assistant's) or "native", only to compare the two (step 3).
+MODE = os.environ.get("VOICE_ANSWER_MODE") or "prompted"
 
 
 def run(parser, case, orders):
@@ -40,7 +42,7 @@ def run(parser, case, orders):
 def test_voice_accuracy():
     cases = [json.loads(line) for line in (ROOT / "tests/fixtures/voice_commands.jsonl").read_text().splitlines()]
     orders = tuple(DayOrder(**o) for o in json.loads((ROOT / "tests/fixtures/voice_orders.json").read_text()))
-    parser = CommandParser(VoiceLlm(OllamaChatModel(MODEL, "http://localhost:11434", 60)))
+    parser = CommandParser(VoiceLlm(ModelRuntime(ModelSettings("ollama", MODEL, 60), mode=MODE)))
     rows, latencies, kinds = [], [], Counter()
     for case in cases:
         start = time.monotonic()
@@ -62,7 +64,7 @@ def test_voice_accuracy():
     latencies.sort()
     p95 = latencies[int(len(latencies) * 0.95)]
     report = [
-        f"# Voice command accuracy ({MODEL})", "",
+        f"# Voice command accuracy ({MODEL}, {MODE} answers)", "",
         f"- Cases: {len(cases)} ({valid} should change an order)",
         f"- Fully correct: {kinds['correct']} ({kinds['correct'] / len(cases):.0%})",
         f"- **Wrong actions: {kinds['wrong action']}**",

@@ -23,6 +23,7 @@ from zalo_order_assistant.intake_queue import (
     InMemoryIntakeQueue,
     IntakeEvent,
     Outcome,
+    OutcomeStatus,
     Record,
     SchemaVersionError,
     SqliteIntakeQueue,
@@ -281,6 +282,24 @@ def test_given_an_outcome_with_an_answer_then_its_channel_gets_it_and_closing_er
     q.close("voice", "v1")
     assert q.get("voice", "v1").outcome == Outcome("done", "", "o1")
     assert "Lê Hương" not in repr(Outcome("done", "", "o1", answer))  # never in a log line
+
+
+# --- outcome statuses -----------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", list(OutcomeStatus))
+def test_given_an_outcome_of_each_status_when_it_is_read_back_then_it_has_the_same_outcome_status(rig, q, status):
+    """Risk: a status comes back as plain text or as another status, so a channel or the audit view gets the wrong
+    answer after a restart (order-intake 2.design.md "Outcomes")."""
+    q.put(ev("g1/1"))
+    q.take()
+    q.settle("zalo", "g1/1", Outcome(status, "reason"))
+    q.import_closed([Closed(ev("g1/2", data=None), Outcome(status, "reason"))])
+    assert rig.handed[-1].outcome.status is status
+    q = rig.restart()
+    for id_ in ("g1/1", "g1/2"):
+        assert q.get("zalo", id_).outcome == Outcome(status, "reason")
+        assert q.get("zalo", id_).outcome.status is status  # the member itself, not text that equals it
 
 
 # --- attempts and dead letters --------------------------------------------------------------------------------------
@@ -558,4 +577,50 @@ def test_given_settled_events_then_the_audit_view_lists_those_that_made_no_order
         q.settle("zalo", f"g1/{i}", Outcome(status, "receipt" if status == "not_an_order" else ""))
     rows = sqlite3.connect(path).execute("SELECT key, sent_at, reason, status FROM audit ORDER BY key").fetchall()
     assert rows == [("g1/1", T0.isoformat(), "receipt", "not_an_order"), ("g1/2", T0.isoformat(), "", "skipped")]
+    q.shutdown()
+
+
+def test_given_an_outcome_of_each_status_then_the_sqlite_file_stores_its_text(tmp_path):
+    """Risk: the stored status text changes, so the audit view, the owner's queries and older Assistants no longer
+    read it (ADR-0020 "What must not change")."""
+    import sqlite3
+
+    path = tmp_path / "intake.db"
+    q = SqliteIntakeQueue(path)
+    for status in OutcomeStatus:
+        q.put(ev(status.value))
+        q.take()
+        q.settle("zalo", status.value, Outcome(status, "reason"))
+    q.shutdown()
+    db = sqlite3.connect(path)
+    rows = db.execute("SELECT id, status, typeof(status) FROM events ORDER BY seq").fetchall()
+    audit = db.execute("SELECT status FROM audit ORDER BY key").fetchall()
+    db.close()
+    assert rows == [
+        ("done", "done", "text"),
+        ("skipped", "skipped", "text"),
+        ("not_an_order", "not_an_order", "text"),
+        ("not_applied", "not_applied", "text"),
+        ("failed", "failed", "text"),
+        ("retry_cap", "retry_cap", "text"),
+    ]
+    assert sorted(s for (s,) in audit) == ["failed", "not_an_order", "not_applied", "retry_cap", "skipped"]
+
+
+def test_given_a_stored_status_this_assistant_does_not_know_when_it_is_read_then_it_fails_loudly(tmp_path):
+    """Risk: a status written by a newer Assistant or by hand is passed on as if it were known, and a channel answers
+    its source from a status no code handles."""
+    import sqlite3
+
+    path = tmp_path / "intake.db"
+    q = SqliteIntakeQueue(path)
+    q.put(ev("g1/1"))
+    q.take()
+    q.settle("zalo", "g1/1", Outcome(OutcomeStatus.DONE))
+    db = sqlite3.connect(path)
+    db.execute("UPDATE events SET status = 'dead_letter' WHERE id = 'g1/1'")
+    db.commit()
+    db.close()
+    with pytest.raises(ValueError, match="'dead_letter' is not a valid OutcomeStatus"):
+        q.get("zalo", "g1/1")
     q.shutdown()

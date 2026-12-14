@@ -116,10 +116,11 @@ class VoiceIntent:
         return _failed(VoiceRejection(NOT_UNDERSTOOD, "invalid output"))
 
     def send_failed(self, result: PublishFailed) -> RetryableFailure:
-        state = (
-            PipelineState.PUBLISHER_UNAUTHORIZED if result.status in (401, 403) else PipelineState.PUBLISHER_UNAVAILABLE
+        return RetryableFailure(
+            FailureKind.SYSTEMIC,
+            f"publisher {result.status or result.reason}",
+            PipelineState.for_publisher(result.status),
         )
-        return RetryableFailure(FailureKind.SYSTEMIC, f"publisher {result.status or result.reason}", state)
 
     def crashed(self, case: VoiceCase, stage: str, sent: bool, error: Exception) -> Outcome:
         """A bug must not leave the chef on "working" (V9)."""

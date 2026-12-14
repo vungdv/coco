@@ -4,7 +4,8 @@ Each acked key becomes a closed `('zalo', key)` event, so a re-read message is a
 (order-intake 1.2). Its outcome is the key's latest audit row (status, reason, created time, recorded time) when it
 has one, and `done` when it has none: then an order was saved, and the created time is read from the key. Audit rows
 whose key was never acked are left out: that message is read and handled again, as before. So are keys that are not
-Zalo message keys and keys whose latest audit row cannot be read (a time without its offset, say): each is logged
+Zalo message keys and keys whose latest audit row cannot be read (a time without its offset, or a status that is not
+an `OutcomeStatus`, say): each is logged
 without the key. Such a message is handled again; if its line was already sent, the Order API's idempotency key
 makes the second send a replay, not a second line.
 
@@ -23,11 +24,10 @@ from pathlib import Path
 from zalo_order_assistant.channels.zalo.event import MESSAGE_V1, conversation_key, source_of
 from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.intake_queue.envelope import IntakeEvent
-from zalo_order_assistant.intake_queue.port import Closed, IntakeQueue, Outcome
+from zalo_order_assistant.intake_queue.port import Closed, IntakeQueue, Outcome, OutcomeStatus
 
 log = logging.getLogger(__name__)
 
-DONE = "done"
 _KEY_MS = re.compile(r"/(\d{13})_[^/]*$")  # the reader's message key: <conv>/<ms>_<uid> or <conv>/<ms>_h<hash>
 
 
@@ -68,13 +68,16 @@ def legacy_items(acked_path: Path, audit_path: Path) -> Iterator[Closed]:
             sent_at, reason, status, recorded_at = audit[key]
             try:
                 event = IntakeEvent(id=key, source=source, type=MESSAGE_V1, time=datetime.fromisoformat(sent_at))
-                item = Closed(event, Outcome(status, reason), datetime.fromisoformat(recorded_at))
+                item = Closed(event, Outcome(OutcomeStatus(status), reason), datetime.fromisoformat(recorded_at))
             except (TypeError, ValueError):  # e.g. a time without its offset: skip the row, start anyway
                 log.warning("legacy_row_skipped reason=malformed_audit_row")
                 continue
             yield item
         else:
-            yield Closed(IntakeEvent(id=key, source=source, type=MESSAGE_V1, time=_time_from_key(key)), Outcome(DONE))
+            yield Closed(
+                IntakeEvent(id=key, source=source, type=MESSAGE_V1, time=_time_from_key(key)),
+                Outcome(OutcomeStatus.DONE),
+            )
 
 
 def import_legacy_stores(queue: IntakeQueue, acked_path: Path, audit_path: Path) -> int:

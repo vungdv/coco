@@ -27,12 +27,12 @@ def plan(command: Command, parsed: Parsed, who: Match | NoMatch | Ambiguous) -> 
     if op is Op.SET and qty == 0:
         op, qty = Op.CANCEL, None
     return Order(
-        command.id,
-        name,
-        qty,
-        command.delivery_date,
-        command.transcript,
-        command.created_at,
+        key=command.id,
+        who=name,
+        qty=qty,
+        date=command.delivery_date,
+        message=command.transcript,
+        placed_at=command.created_at,
         customer_id=customer_id,
         op=op,
         source=SOURCE,

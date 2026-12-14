@@ -18,17 +18,9 @@ from zalo_order_assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue.port import DEAD_LETTER, Outcome, Record
+from zalo_order_assistant.intake_queue.port import DEAD_LETTER, Outcome, OutcomeStatus, Record
 from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
-from zalo_order_assistant.order_assistant.outcomes import (
-    FAILED,
-    NOT_APPLIED,
-    SKIPPED,
-    done,
-    failed,
-    not_applied,
-    skipped,
-)
+from zalo_order_assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
 from zalo_order_assistant.order_assistant.zalo.checks import Checked, check
 from zalo_order_assistant.order_assistant.zalo.guards import guard
@@ -108,10 +100,9 @@ class ZaloIntent:
         return failed(f"extractor: invalid output: {error}")
 
     def send_failed(self, result: PublishFailed) -> RetryableFailure:
-        state = (
-            PipelineState.PUBLISHER_UNAUTHORIZED if result.status in (401, 403) else PipelineState.PUBLISHER_UNAVAILABLE
+        return RetryableFailure(
+            FailureKind.SYSTEMIC, _publisher_reason(result), PipelineState.for_publisher(result.status)
         )
-        return RetryableFailure(FailureKind.SYSTEMIC, _publisher_reason(result), state)
 
     def crashed(self, case: ZaloCase, stage: str, sent: bool, error: Exception) -> RetryableFailure | None:
         """A bug must not lose the message: reading it counts a try; sending its line is retried like an outage."""
@@ -134,15 +125,15 @@ class ZaloIntent:
 
     def settled(self, case: ZaloCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
         trace = trace_id(rec.event.traceparent)
-        if outcome.status == SKIPPED:
+        if outcome.status == OutcomeStatus.SKIPPED:
             log.info("message_skipped key=%s reason=%s", rec.id, outcome.reason)
-        elif outcome.status == FAILED:
+        elif outcome.status == OutcomeStatus.FAILED:
             log.warning("message_failed key=%s kind=PERMANENT reason=%s trace_id=%s", rec.id, outcome.reason, trace)
         elif outcome.status == DEAD_LETTER:
             log.warning(
                 "message_failed key=%s kind=PER_MESSAGE attempts=%d: giving up trace_id=%s", rec.id, rec.attempts, trace
             )
-        elif outcome.status == NOT_APPLIED:
+        elif outcome.status == OutcomeStatus.NOT_APPLIED:
             log.warning(
                 "order_not_applied key=%s op=%s date=%s reason=%s trace_id=%s",
                 rec.id,
@@ -151,7 +142,7 @@ class ZaloIntent:
                 outcome.reason,
                 trace,
             )
-        if case is not None and outcome.status != SKIPPED:
+        if case is not None and outcome.status != OutcomeStatus.SKIPPED:
             m = case.message
             if not m.is_self and not m.sender_id:  # keyed by name: a weaker guard, so it is counted
                 log.info("sender_id_missing channel=%s key=%s trace_id=%s", CHANNEL, rec.id, trace)

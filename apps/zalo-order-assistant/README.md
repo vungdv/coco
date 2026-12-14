@@ -87,7 +87,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `BACKFILL_DAYS` | `3` | Days of history read when the chat is opened. |
 | `POLL_INTERVAL_SECONDS` | `2` | How often the chat is read. |
 | `LLM_PROVIDER` | `ollama` | Where Zalo messages are understood: `ollama` (this computer) or `cloudflare` (hosted). Anything else, or a hosted choice without its account or token, stops the start and names the setting. |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. Use a model that does not think (`qwen2.5`, not `qwen3`): Ollama's `/v1` endpoint cannot turn thinking off. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_MODEL` | empty, empty, see [LLM routing](../../docs/architecture/llm-routing.md#2-providers) | Hosted model, read only when `LLM_PROVIDER=cloudflare` or `VOICE_LLM_PROVIDER=cloudflare` (shared by both uses). The token is secret and never logged. |
 | `LLM_TIMEOUT_SECONDS` | `20` | Per message. |
 | `VOICE_LLM_PROVIDER` | `ollama` | Where the chef's spoken commands are understood, separately from `LLM_PROVIDER`: `ollama` (this computer, whatever `LLM_PROVIDER` is) or `cloudflare` (hosted; sends the transcript to Cloudflare, so tell your customers first). Read only while `VOICE_COMMANDS=1`; a wrong value, or a hosted choice without the Cloudflare account or token, stops the start and names the setting. |

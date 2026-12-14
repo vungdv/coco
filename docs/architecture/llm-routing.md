@@ -45,7 +45,7 @@ The full list of settings is in the [Assistant's manual](../../apps/zalo-order-a
 
 ### Local contract
 
-`POST <address>/v1/chat/completions`, Ollama's OpenAI-compatible endpoint, with `response_format: {"type": "json_object"}`, `temperature: 0`, `stream: false`, and the use's prompt as the system message and the quoted text as the user message. The answer is `choices[0].message.content`, read as the intent's answer type. Before order-intake slice 3 the endpoint was `/api/chat` with `format: json` and `think: false`; `think` is no longer sent: this endpoint ignores it, and the default model does not think. A model that thinks is not supported on this route (§5).
+`POST <address>/v1/chat/completions`, Ollama's OpenAI-compatible endpoint, with `response_format: {"type": "json_object"}`, `temperature: 0`, `stream: false`, and the use's prompt as the system message and the quoted text as the user message. The answer is `choices[0].message.content`, read as the intent's answer type. The body also holds `reasoning_effort: "none"`, which turns thinking off for a model that thinks (`qwen3`) and is ignored by others. Before order-intake slice 3 the endpoint was `/api/chat` with `format: json` and `think: false`, which `/v1` ignores.
 
 ### Hosted contract
 
@@ -59,7 +59,7 @@ Every call is one request: no tools, no output retry, no retry inside the provid
 
 ### Failure mapping
 
-Both routes raise the same three kinds, so the Coordinator and the voice worker treat every provider alike. The adapter maps the runtime's errors to them (`failures.py`), with the same kinds and reasons as the clients before slice 3.
+Both routes raise the same three kinds, so the Coordinator and the voice worker treat every provider alike. The adapter maps the runtime's errors to them (`failures.py`), with the same kinds and reasons as the clients before slice 3, apart from two deliberate cases and the names of rare transport errors ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
 
 | Response | Local | Hosted | Kind |
 |---|---|---|---|
@@ -70,7 +70,7 @@ Both routes raise the same three kinds, so the Coordinator and the voice worker 
 | Gateway or service down: every call would fail alike, giving each up would lose it | n/a | 502, 503, 504 | `SYSTEMIC` |
 | Read timeout | yes | yes | `PER_MESSAGE` |
 | Server error | 5xx | 408 or another 5xx | `PER_MESSAGE` |
-| Other client error, no answer, answer that is not JSON, JSON that is not the answer type | yes | yes | `PERMANENT` |
+| Other client error, no answer (empty, a tool call, a body that is not JSON), answer that is not JSON, JSON that is not the answer type | yes | yes | `PERMANENT` |
 
 `SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([zalo-intake design](../specs/zalo-intake/2.design.md#coordinator-rules), voice-commands 6.3–6.4).
 
@@ -95,7 +95,7 @@ Reports are in [`apps/zalo-order-assistant/reports/`](../../apps/zalo-order-assi
 | | [extractor-accuracy-v2](../../apps/zalo-order-assistant/reports/extractor-accuracy-v2.md) | `qwen2.5:7b-instruct`, current prompt | 105 | 100 %, median 1.8 s |
 | | [extractor-accuracy-14b](../../apps/zalo-order-assistant/reports/extractor-accuracy-14b.md) | `qwen2.5:14b-instruct` | 105 | 97 %, median 2.2 s, slowest 22.6 s |
 | Voice command parser | [voice-accuracy-v3](../../apps/zalo-order-assistant/reports/voice-accuracy-v3.md) | `qwen2.5:7b-instruct` | 81 (52 change an order) | 0 wrong actions; 96 % of valid commands done; p95 1.4 s |
-| Both, order-intake slice 3 (Pydantic AI, prompted answers) | [order-intake design](../specs/order-intake/2.design.md#model-runtime) | `qwen2.5:7b-instruct` | 109 messages, 81 commands | The same as before on both: extractor 107/109 with the same two misses; voice 0 wrong actions, 50/52. `qwen2.5:14b-instruct` also the same as before (99/109; 0 wrong actions, 48/52) |
+| Both, order-intake slice 3 (Pydantic AI, prompted answers) | [order-intake design](../specs/order-intake/2.design.md#model-runtime) | `qwen2.5:7b-instruct` | 109 messages, 81 commands | The same as before on both: extractor 107/109 with the same two misses; voice 0 wrong actions, 50/52. `qwen2.5:14b-instruct` also the same as before (99/109; 0 wrong actions, 48/52), and `qwen3:4b` with thinking off (97/109; 1 wrong action, the model's, on both) |
 
 Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass bar for the extractor: [zalo-intake design](../specs/zalo-intake/2.design.md#testing). A hosted model is accepted for a use only when it meets the same bar on the same fixture set (zalo-intake task 15, voice-commands task 10).
 
@@ -109,5 +109,4 @@ Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass 
 | Fixture sets are synthetic and small (105 messages, 81 commands) | A real chat may differ; 100 % on 105 is not a promise | Add real, anonymised cases as they appear |
 | No run-time comparison of providers | Owner switches by trial, on the fixture set | Non-goal (zalo-intake story 9) |
 | The model runtime is a pinned third-party library (Pydantic AI) | A new version can change the request on the wire or the answers; an old one misses fixes | [R-10](risks.md): upgrade at least every three months, only when both accuracy runs match |
-| A local model that thinks (such as `qwen3`) cannot be told not to on Ollama's `/v1` endpoint | It thinks before every answer (17 s for a short one), close to the timeouts | Choose a model that does not think; measure before changing ([order-intake design](../specs/order-intake/2.design.md#model-runtime)) |
 | Hosted use sends customers' text to a third party abroad | Duties as in [R-8](risks.md); the owner's notice to customers | [R-9](risks.md), [Q-SEC-9](quality/security.md) |

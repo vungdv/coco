@@ -208,7 +208,7 @@ def scripted(text: str) -> tuple[Callable, list]:
 
 
 def test_given_the_runtime_then_the_answer_type_gives_the_same_answer_as_before():
-    """Risk: the answer type drops or renames what the model wrote, so validate.py sees something else (step 3)."""
+    """Risk: the answer type drops or renames what the model wrote, so zalo/checks.py sees something else (step 3)."""
     classify, seen = scripted('{"tool": "record_order", "qty": 2, "multipleOrders": false, "extra": 1}')
     assert classify() == ParsedAnswer(True, {"qty": 2, "multipleOrders": False, "extra": 1})
     ((instructions, _),) = seen

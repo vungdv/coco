@@ -290,6 +290,17 @@ def test_an_intent_never_imports_the_other_intent():
             assert not any(m.startswith(f"{PKG}order_assistant.{other}") for m in imports_of(path)), path
 
 
+def test_given_the_entry_point_then_no_module_imports_main_and_logs_imports_nothing_from_the_app():
+    """Risk: a part comes to depend on the wiring, so the dependencies form a cycle, or the log setup needs the parts it
+    must protect before they are built (ADR-0020 §2; AGENTS.md P3.3)."""
+    for path in ROOT.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        # `from zalo_order_assistant import main` names the module too
+        named = {f"{n.module}.{a.name}" for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
+        assert PKG + "main" not in imports_of(path) | named, path
+    assert not any(m.startswith(PKG.rstrip(".")) for m in imports_of(ROOT / "logs.py"))
+
+
 def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():
     """Risk: the board and `claim_voice_command` stop finding lines (ADR-0019 rule 3)."""
     assert Order("k", "Mai", 1, "2026-12-14", "t", SENT).source == "zalo"

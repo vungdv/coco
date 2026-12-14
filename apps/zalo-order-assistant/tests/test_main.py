@@ -1,82 +1,20 @@
-"""T6: configuration, wiring, secret redaction, clean start and stop."""
+"""T6: wiring, clean start and stop."""
 
 from __future__ import annotations
 
-import io
 import logging
 import subprocess
 import sys
 import threading
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, log_startup, setup_logging
-from zalo_order_assistant.order_assistant.voice import VoiceConfig
+from tests.config_env import CLOUDFLARE_ENV, VOICE_ON, env
+from zalo_order_assistant.config import Config
+from zalo_order_assistant.main import build, log_startup
 from zalo_order_assistant.shared.model_adapter import ModelRuntime
 from zalo_order_assistant.zalo_reader import ZaloReader
-
-ENV = {"SUPABASE_URL": "http://127.0.0.1:9/", "SUPABASE_API_KEY": "sk-live-VERY-SECRET"}
-
-
-def env(tmp_path: Path, **extra) -> dict[str, str]:
-    paths = {
-        "AUDIT_DB_PATH": str(tmp_path / "audit.db"),
-        "STATE_DB_PATH": str(tmp_path / "acked.db"),
-        "QUEUE_DB_PATH": str(tmp_path / "intake.db"),
-    }
-    return ENV | paths | extra
-
-
-def test_defaults_match_the_spec(tmp_path):
-    c = Config.from_env(env(tmp_path))
-    assert (c.pipeline.max_attempts, c.pipeline.retry_max_backoff_seconds, c.pipeline.include_own_messages) == (
-        5,
-        60.0,
-        False,
-    )
-    assert (c.reader.zalo_chat, c.reader.backfill_days, c.reader.poll_interval_seconds) == ("", 3.0, 2.0)
-    assert (c.zalo.ollama_url, c.zalo.ollama_model, c.zalo.timeout_seconds) == (
-        "http://localhost:11434",
-        "qwen2.5:7b-instruct",
-        20.0,
-    )
-    assert c.zalo.max_days_ahead == 31 and c.publisher.supabase_url == "http://127.0.0.1:9"
-    assert "VERY-SECRET" not in repr(c)
-    assert PipelineConfig().queue_db_path == Path("./data/intake.db")
-
-
-def test_overrides(tmp_path):
-    c = Config.from_env(
-        env(
-            tmp_path,
-            MAX_ATTEMPTS="3",
-            INCLUDE_OWN_MESSAGES="true",
-            ZALO_CHAT="Bếp",
-            MAX_DAYS_AHEAD="14",
-            RETRY_MAX_BACKOFF_SECONDS="30",
-        )
-    )
-    assert (c.pipeline.max_attempts, c.pipeline.include_own_messages, c.reader.zalo_chat) == (3, True, "Bếp")
-    assert (c.zalo.max_days_ahead, c.pipeline.retry_max_backoff_seconds) == (14, 30.0)
-
-
-def test_supabase_settings_are_required():
-    with pytest.raises(ValueError, match="SUPABASE_URL"):
-        Config.from_env({})
-
-
-@pytest.mark.parametrize("v,b", [("true", True), ("1", True), ("no", False), ("", False), (None, False)])
-def test_env_bool(v, b):
-    assert env_bool(v, False) is b
-
-
-def test_bad_values_are_rejected():
-    with pytest.raises(ValueError):
-        env_bool("maybe", False)
-    with pytest.raises(ValueError):
-        PipelineConfig.from_env({"MAX_ATTEMPTS": "0"})
 
 
 def test_wiring(tmp_path):
@@ -92,23 +30,27 @@ def test_wiring(tmp_path):
     app.queue.shutdown()
 
 
-def test_secrets_are_redacted_from_every_log_line():
-    out = io.StringIO()
-    handler = setup_logging(["sk-live-VERY-SECRET"], stream=out)
-    try:
-        logging.getLogger("x").error("key=%s", "sk-live-VERY-SECRET")
-        try:
-            raise RuntimeError("header x-api-key: sk-live-VERY-SECRET")
-        except RuntimeError:
-            logging.getLogger("x").exception("boom")
-    finally:
-        logging.getLogger().removeHandler(handler)
-    text = out.getvalue()
-    assert "VERY-SECRET" not in text and text.count("***") >= 2
+def test_given_voice_off_when_built_then_no_voice_part_is_wired_and_voice_events_are_skipped(tmp_path):
+    """Risk: with voice off, a voice part is still built and listens or claims, or the voice events left in the file
+    hold Zalo up (order-intake 3.10; ADR-0020 `VoiceWiring.off()`)."""
+    app = build(Config.from_env(env(tmp_path, VOICE_COMMANDS="0")), reader_factory=lambda _m: ReplaySource())
+    assert list(app.assistant.intents) == ["zalo"] and app.assistant._skip == ("voice",)
+    assert app.runner.statuses == (app.status,) and app.voice is None
+    assert "voice" not in app.queue._handlers  # no voice channel listens to the queue
+    app.queue.shutdown()
 
 
-def test_redact_filter_ignores_short_values():
-    assert RedactSecrets(["", "ab"]).secrets == []
+def test_given_voice_on_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_status(tmp_path):
+    """Risk: one voice part is left out of the wiring, so commands are claimed but never handled, handled but never
+    answered, or their state never reaches the console (ADR-0020 `VoiceWiring.on()`)."""
+    app = build(Config.from_env(env(tmp_path, **VOICE_ON)), reader_factory=lambda _m: ReplaySource())
+    voice = app.assistant.intents["voice"]
+    assert list(app.assistant.intents) == ["zalo", "voice"] and app.assistant._skip == ()
+    assert app.runner.statuses == (app.status, voice.status)
+    assert app.voice is not None and app.voice.channel._queue is app.queue
+    assert len(app.queue._handlers["voice"]) == 1  # the voice channel listens, before App.run's recover()
+    assert app.voice._wake == app.runner.wake and app.voice._set_state == voice.status.set
+    app.queue.shutdown()
 
 
 class ReplaySource:
@@ -148,36 +90,6 @@ def test_missing_config_exits_with_a_message(tmp_path):
     assert r.returncode == 2 and "SUPABASE_URL" in r.stderr
 
 
-CLOUDFLARE_ENV = {
-    "LLM_PROVIDER": "cloudflare",
-    "CLOUDFLARE_ACCOUNT_ID": "acct-1",
-    "CLOUDFLARE_API_TOKEN": "cf-TOKEN-1234",
-}
-
-
-def test_given_no_provider_then_the_local_model_is_used(tmp_path):  # 9.2
-    c = Config.from_env(env(tmp_path))
-    assert (c.zalo.provider, c.zalo.model) == ("ollama", "qwen2.5:7b-instruct")
-    assert c.secrets == ["sk-live-VERY-SECRET"]
-
-
-def test_given_hosted_provider_then_its_token_is_a_secret_and_hidden_from_repr(tmp_path):  # 9.1, 9.10
-    c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
-    assert c.zalo.provider == "cloudflare" and c.zalo.model.startswith("@cf/")
-    assert "cf-TOKEN-1234" in c.secrets and "cf-TOKEN-1234" not in repr(c)
-
-
-def test_given_an_unknown_provider_then_start_fails_naming_the_setting(tmp_path):  # 9.3
-    with pytest.raises(ValueError, match="LLM_PROVIDER"):
-        Config.from_env(env(tmp_path, LLM_PROVIDER="openai"))
-
-
-@pytest.mark.parametrize("missing", ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])
-def test_given_hosted_provider_without_credentials_then_start_fails_naming_it(tmp_path, missing):  # 9.4
-    with pytest.raises(ValueError, match=missing):
-        Config.from_env(env(tmp_path, **(CLOUDFLARE_ENV | {missing: ""})))
-
-
 def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tmp_path, caplog):  # 9.11, 9.10
     config = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
     with caplog.at_level(logging.INFO):
@@ -202,9 +114,6 @@ def route(runtime: object) -> str:
         return "cloudflare"
     assert isinstance(runtime.model, OpenAIChatModel) and "/v1" in str(runtime.model.base_url)
     return "ollama"
-
-
-VOICE_ON = {"VOICE_COMMANDS": "1"}
 
 
 def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses(tmp_path):  # 9.2
@@ -287,57 +196,6 @@ def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp
     assert route(app.assistant.intents["zalo"].model) == "ollama"
     assert route(app.assistant.intents["voice"].model) == "cloudflare"
     app.queue.shutdown()
-
-
-def test_given_voice_models_then_voice_settings_win_over_zalo_ones(tmp_path):
-    c = Config.from_env(
-        env(
-            tmp_path,
-            **CLOUDFLARE_ENV,
-            **VOICE_ON,
-            VOICE_LLM_PROVIDER="cloudflare",
-            VOICE_CLOUDFLARE_MODEL="@cf/v",
-            CLOUDFLARE_MODEL="@cf/z",
-            VOICE_OLLAMA_MODEL="v7",
-            OLLAMA_MODEL="z7",
-            VOICE_LLM_TIMEOUT_SECONDS="9",
-        )
-    )
-    assert (c.voice.model, c.zalo.model, c.voice.llm_timeout_seconds) == ("@cf/v", "@cf/z", 9.0)
-
-
-def test_given_voice_on_and_an_unknown_voice_provider_then_start_fails_naming_the_setting(tmp_path):  # voice 9.3
-    with pytest.raises(ValueError, match="VOICE_LLM_PROVIDER"):
-        Config.from_env(env(tmp_path, **VOICE_ON, VOICE_LLM_PROVIDER="openai"))
-
-
-@pytest.mark.parametrize("missing", ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"])
-def test_given_voice_hosted_without_credentials_then_start_fails_naming_it(tmp_path, missing):  # voice 9.3
-    with pytest.raises(ValueError, match=missing):
-        Config.from_env(env(tmp_path, **VOICE_ON, VOICE_LLM_PROVIDER="cloudflare", **(CLOUDFLARE_ENV | {missing: ""})))
-
-
-def test_given_voice_off_then_the_voice_settings_are_not_read(tmp_path):  # voice 9.3
-    c = Config.from_env(env(tmp_path, VOICE_COMMANDS="0", VOICE_LLM_PROVIDER="openai"))
-    assert not c.voice.enabled
-
-
-def test_given_voice_off_when_a_config_is_built_directly_then_a_bad_provider_is_not_checked():  # voice 9.3
-    assert not VoiceConfig(enabled=False, provider="openai").enabled
-    with pytest.raises(ValueError, match="VOICE_LLM_PROVIDER"):
-        VoiceConfig(enabled=True, provider="openai")
-
-
-def test_given_voice_hosted_then_its_token_is_redacted_and_hidden_from_repr(tmp_path):  # voice 9.7
-    c = Config.from_env(
-        env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"})
-    )
-    assert c.voice.cloudflare_api_token in c.secrets and "cf-TOKEN-1234" not in repr(c)
-    assert len(c.secrets) == len(set(c.secrets))
-    out = io.StringIO()
-    setup_logging(c.secrets, stream=out)
-    logging.getLogger("x").error("boom %s", "cf-TOKEN-1234")
-    assert "cf-TOKEN-1234" not in out.getvalue()
 
 
 def test_given_voice_hosted_then_startup_log_shows_voice_provider_and_model_only(tmp_path, caplog):  # voice 9.8

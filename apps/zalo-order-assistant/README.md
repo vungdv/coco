@@ -186,9 +186,9 @@ One input's path through `src/zalo_order_assistant/`, in run order. The [Compone
 5. `order_publisher/` sends that line to the Order API.
 6. The worker settles the event in the queue. The channel closes it; for voice, it first sends the answer back to the board.
 
-`main.py` builds all of these and starts them. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
+`main.py` builds all of these, and `app.py` starts and stops them. `config.py` holds the settings and `logs.py` the log setup. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
 
-Tests mirror this layout: the tests of a package are under the same path in `tests/` (`tests/order_assistant/zalo/` tests `order_assistant/zalo/`). Tests that run several packages together stay at the top of `tests/`: restart (`test_restart.py`, `test_voice_restart.py`), wiring (`test_main.py`) and `e2e/`.
+Tests mirror this layout: the tests of a package are under the same path in `tests/` (`tests/order_assistant/zalo/` tests `order_assistant/zalo/`). Tests that run several packages together stay at the top of `tests/`: restart (`test_restart.py`, `test_voice_restart.py`), wiring (`test_main.py`) and `e2e/`. So do the tests of the modules at the top of the package: `test_config.py` and `test_logs.py`.
 
 ### Verifying the chat search (open check of T5b)
 

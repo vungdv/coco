@@ -28,7 +28,7 @@ from pydantic_ai.models.cloudflare import CloudflareChatModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.openai import OpenAIChatModel
 
-from zalo_order_assistant.main import setup_logging
+from zalo_order_assistant.logs import setup_logging
 from zalo_order_assistant.shared.model_adapter import (
     ModelInvalid,
     ModelQuery,

@@ -20,8 +20,10 @@ import pytest
 import requests
 
 from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
+from zalo_order_assistant.app import App
+from zalo_order_assistant.config import Config
 from zalo_order_assistant.events import PipelineState
-from zalo_order_assistant.main import App, Config, build
+from zalo_order_assistant.main import build
 from zalo_order_assistant.shared.retry import RetryPolicy
 
 pytestmark = pytest.mark.e2e

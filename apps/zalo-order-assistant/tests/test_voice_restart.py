@@ -129,7 +129,7 @@ class Shop:
             queue=self.queue,
             clock=self.clock,
         )
-        self.queue.recover()  # main.py: after the channels subscribed, before anything is taken
+        self.queue.recover()  # app.py: after the channels subscribed, before anything is taken
         return worker
 
     def run_until_crash(self, model):

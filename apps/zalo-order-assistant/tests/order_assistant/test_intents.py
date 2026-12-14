@@ -290,6 +290,43 @@ def test_an_intent_never_imports_the_other_intent():
             assert not any(m.startswith(f"{PKG}order_assistant.{other}") for m in imports_of(path)), path
 
 
+def resolved_imports(path: Path) -> set[str]:
+    """Every module a file imports, by its full name: relative imports are resolved against the file's package, and
+    `from package import name` gives `package.name` too, since the name may be a module."""
+    package = [PKG.rstrip("."), *path.relative_to(ROOT).parent.parts]
+    found: set[str] = set()
+    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if isinstance(n, ast.Import):
+            found |= {a.name for a in n.names}
+        elif isinstance(n, ast.ImportFrom):
+            parent = package[: len(package) - n.level + 1] if n.level else []
+            base = ".".join([*parent, *([n.module] if n.module else [])])
+            found |= {base} | {f"{base}.{a.name}" for a in n.names}
+    return found
+
+
+def under(module: str, *packages: str) -> bool:
+    return any(module == PKG + p or module.startswith(PKG + p + ".") for p in packages)
+
+
+def test_given_the_entry_point_then_no_module_imports_main_and_logs_and_app_import_no_concrete_part():
+    """Risk: a part comes to depend on the wiring, so the dependencies form a cycle; the log setup needs the parts it
+    must protect before they are built; or the run loop depends on how a part is built (ADR-0020 §2; AGENTS.md
+    P3.3)."""
+    for path in ROOT.rglob("*.py"):
+        assert not any(under(m, "main") for m in resolved_imports(path)), path
+    assert not any(m.split(".")[0] == PKG.rstrip(".") for m in resolved_imports(ROOT / "logs.py"))
+    concrete = (
+        "intake_queue.sqlite",
+        "intake_queue.SqliteIntakeQueue",  # the package re-exports it
+        "order_publisher",
+        "order_assistant.zalo",
+        "order_assistant.voice",
+        "zalo_reader",
+    )
+    assert not [m for m in resolved_imports(ROOT / "app.py") if under(m, *concrete)]
+
+
 def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():
     """Risk: the board and `claim_voice_command` stop finding lines (ADR-0019 rule 3)."""
     assert Order("k", "Mai", 1, "2026-12-14", "t", SENT).source == "zalo"

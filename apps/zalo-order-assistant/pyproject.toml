@@ -48,11 +48,15 @@ target-version = "py312"
 extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP"]
+select = ["E", "F", "W", "I", "B", "UP", "C901"]
+
+[tool.ruff.lint.mccabe]
+# Fitness function of Q-MNT-3 (ADR-0020): no function more complex than `to_model_error`, a flat mapping at 12.
+max-complexity = 12
 
 [tool.mypy]
 python_version = "3.12"
-packages = ["zalo_order_assistant"]
+files = ["src", "scripts"]
 mypy_path = "src"
 check_untyped_defs = true
 warn_unused_ignores = true

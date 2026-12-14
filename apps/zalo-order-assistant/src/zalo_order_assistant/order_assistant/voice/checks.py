@@ -11,7 +11,8 @@ import re
 import unicodedata
 from datetime import date
 
-from zalo_order_assistant.order_assistant.language.day_words import plain, resolve
+from zalo_order_assistant.order_assistant.language.day_words import resolve
+from zalo_order_assistant.order_assistant.language.words import forms, plain
 from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection
 
 NOT_UNDERSTOOD = "not_understood"
@@ -19,27 +20,31 @@ OPS = ("total", "add", "reduce", "cancel", "delete")
 _TOKEN = re.compile(r"\w+")
 
 
-def _forms(*words: str) -> frozenset[str]:
-    """Written with its diacritics, or fully without them."""
-    return frozenset(words) | frozenset(plain(w) for w in words)
-
-
 OP_WORDS = {
-    "add": _forms("thêm"),
-    "reduce": _forms("bớt", "giảm", "trừ"),
-    "cancel": _forms("huỷ", "hủy"),
-    "delete": _forms("xoá", "xóa"),
+    "add": forms("thêm"),
+    "reduce": forms("bớt", "giảm", "trừ"),
+    "cancel": forms("huỷ", "hủy"),
+    "delete": forms("xoá", "xóa"),
 }
 DIGITS = {
     word: value
     for value, names in enumerate(
-        (("một", "mốt"), ("hai",), ("ba",), ("bốn", "tư"), ("năm", "lăm"), ("sáu",), ("bảy", "bẩy"), ("tám",),
-         ("chín",)),
+        (
+            ("một", "mốt"),
+            ("hai",),
+            ("ba",),
+            ("bốn", "tư"),
+            ("năm", "lăm"),
+            ("sáu",),
+            ("bảy", "bẩy"),
+            ("tám",),
+            ("chín",),
+        ),
         start=1,
     )
-    for word in _forms(*names)
+    for word in forms(*names)
 }
-TEN, TENS = _forms("mười"), _forms("mươi")
+TEN, TENS = forms("mười"), forms("mươi")
 
 
 def _tokens(text: str) -> list[str]:
@@ -88,7 +93,7 @@ def numbers(text: str) -> list[int]:
 def said_ops(text: str) -> set[str]:
     tokens = _tokens(text)
     found = {op for op, words in OP_WORDS.items() if words & set(tokens)}
-    if any(a in _forms("không") and b in _forms("lấy") for a, b in zip(tokens, tokens[1:], strict=False)):
+    if any(a in forms("không") and b in forms("lấy") for a, b in zip(tokens, tokens[1:], strict=False)):
         found.add("cancel")
     return found
 

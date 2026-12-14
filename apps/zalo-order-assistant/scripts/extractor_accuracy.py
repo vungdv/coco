@@ -21,6 +21,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from zalo_order_assistant.events import FailureKind, Message, Order
+from zalo_order_assistant.intake_queue.port import Outcome
 from zalo_order_assistant.order_assistant import RetryableFailure
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_assistant.status import LaneStatus
@@ -48,7 +49,8 @@ def run_case(intent: ZaloIntent, case: dict) -> dict:
         f"fixture/{case['id']}", "fixture", "Khách", False, case["text"], datetime.fromisoformat(case["created"])
     )
     t0 = time.monotonic()
-    zalo_case = ZaloCase(m)
+    zalo_case = ZaloCase.of(m)  # as ZaloIntent.open() builds it
+    e: Order | Outcome | RetryableFailure
     try:
         e = read_line(intent, zalo_case)
     except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:

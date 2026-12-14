@@ -60,7 +60,7 @@ class ScriptedZalo(ZaloIntent):
 
 
 def extract_now(intent: ZaloIntent, message: Message) -> OrderExtracted | NotAnOrder | ExtractFailed:
-    case = ZaloCase(message)
+    case = ZaloCase.of(message)
     result = intent.admit(case)
     if result is None:
         try:

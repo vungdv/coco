@@ -3,13 +3,39 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
-from zalo_order_assistant.events import Message
+from zalo_order_assistant.events import VN_TZ, Message
+
+NO_DAY = date.min  # `created` when `sent_at` has no day in Vietnam: no zone, or out of range
 
 
 @dataclass
 class ZaloCase:
+    """Built once, by `ZaloIntent.open()` through `ZaloCase.of`. Later steps read it and change only `day`.
+
+    - `created` is the day the message was written, in Vietnam. A `sent_at` with no zone has no such day, so
+      `created` is then `NO_DAY`. `guard()` fails every case created before 2020 (`extractor: invalid created
+      date`), `NO_DAY` among them, so no later step reads it. `open()` does not raise for it: that would settle the
+      event as `invalid event`, and an own message must still be skipped by `admit()` first.
+    - `day` is the delivery day the message names, if it names one. `guard()` sets it: it is the only field a step
+      sets.
+    """
+
     message: Message
-    created: date | None = None  # the day the message was written, in Vietnam (set by the guards)
-    day: date | None = None  # the delivery day the message names, if it names one (set by the guards)
+    created: date
+    day: date | None = None
+
+    @classmethod
+    def of(cls, message: Message) -> ZaloCase:
+        return cls(message, created_day(message.sent_at))
+
+
+def created_day(sent_at: datetime | None) -> date:
+    """The day `sent_at` falls on in Vietnam; `NO_DAY` when it has none."""
+    if sent_at is None or sent_at.tzinfo is None:
+        return NO_DAY
+    try:
+        return sent_at.astimezone(VN_TZ).date()
+    except OverflowError:  # within a day of year 1 or 9999
+        return NO_DAY

@@ -29,7 +29,6 @@ def resolve(case: ZaloCase, checked: Checked) -> Order | Outcome:
     m = case.message
     if m.is_self and not m.sender_id and checked.op is not Op.ADD:
         return not_applied(NO_SENDER_ID)
-    assert case.created is not None, "the guards run first"
     when = case.day or case.created  # FR-6b: no day word -> the created date
     model_day = parse_model_date(checked.model_date)
     if model_day is not None and model_day != when:  # the model invented or miscounted a day: resolver wins

@@ -53,7 +53,7 @@ class ZaloIntent:
         self.include_own_messages, self.max_days_ahead = include_own_messages, max_days_ahead
 
     def open(self, rec: Record) -> ZaloCase:
-        return ZaloCase(to_message(rec.event))
+        return ZaloCase.of(to_message(rec.event))
 
     def invalid(self) -> Outcome:
         return failed(INVALID_EVENT)
@@ -72,7 +72,6 @@ class ZaloIntent:
         return guard(case, self.max_days_ahead)
 
     def ask(self, case: ZaloCase, timeout: float | None) -> ZaloAnswer:
-        assert case.created is not None, "the guards run first"
         return self.model.ask(
             ZALO_QUERY, system_prompt(case.created, case.day), user_prompt(case.message.text), timeout=timeout
         )

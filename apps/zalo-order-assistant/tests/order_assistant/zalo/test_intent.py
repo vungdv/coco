@@ -17,7 +17,9 @@ from tests.order_assistant.zalo.reading import (
     ScriptedZalo,
     extract_now,
 )
+from zalo_order_assistant.channels.zalo import to_event as zalo_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Message, Op
+from zalo_order_assistant.intake_queue.port import Record, State
 from zalo_order_assistant.order_assistant.language.calendar import (
     check_range,
     day_month,
@@ -26,6 +28,7 @@ from zalo_order_assistant.order_assistant.language.calendar import (
     next_weekday,
     plus_days,
 )
+from zalo_order_assistant.order_assistant.outcomes import skipped
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.zalo import ZaloConfig, ZaloIntent
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
@@ -440,6 +443,17 @@ def test_failure_kinds(exc, kind):
 def test_missing_or_bogus_created_date_is_permanent(sent_at):
     e = run(Answer(True, {"qty": 1}), sent_at=sent_at)
     assert e == ExtractFailed("g1/1", FailureKind.PERMANENT, "invalid created date")
+
+
+def test_given_an_own_message_whose_sent_at_is_naive_when_it_is_handled_then_it_is_skipped_with_own_message():
+    """Risk: building the case reads the day of a time with no zone and raises, so the worker settles an own message
+    as `invalid event` instead of skipping it (ADR-0020 §3)."""
+    own = Message("g1/1", "Bếp", "Chủ quán", True, "mai lấy 2 phần", datetime(2026, 11, 23, 9, 30, tzinfo=VN_TZ))
+    event = zalo_event(own, "00-" + "1" * 32 + "-" + "2" * 16 + "-01")
+    object.__setattr__(event, "time", datetime(2026, 11, 23, 9, 30))  # naive: the envelope refuses it, a bug may not
+    intent = ScriptedZalo(Answer(True, {"qty": 2}))
+    case = intent.open(Record(event, State.PROCESSING))  # what the worker does first, then admit()
+    assert intent.admit(case) == skipped("own message") and intent.calls == 0
 
 
 def test_crash_is_reported_as_per_message():

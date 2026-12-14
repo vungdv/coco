@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -358,3 +359,24 @@ def test_given_voice_off_then_startup_log_has_no_voice_provider_line(tmp_path, c
     with caplog.at_level(logging.INFO):
         log_startup(Config.from_env(env(tmp_path)))
     assert "voice provider=" not in caplog.text
+
+
+def test_given_a_setting_only_the_model_runtime_can_check_then_the_start_stops_with_a_configuration_error(
+    monkeypatch, capsys
+):
+    """Risk: a bad OLLAMA_URL found while building ends the start with a raw traceback instead of naming the setting
+    (zalo-intake 9.3). The real .env is not read."""
+    import zalo_order_assistant.main as main_module
+
+    def bad_build(*args, **kwargs):
+        raise ValueError("OLLAMA_URL is not a valid address")
+
+    monkeypatch.setattr(main_module, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(main_module.Config, "from_env", classmethod(lambda cls: SimpleNamespace(secrets=[])))
+    monkeypatch.setattr(main_module, "setup_logging", lambda *a, **k: None)
+    monkeypatch.setattr(main_module, "log_startup", lambda config: None)
+    monkeypatch.setattr(main_module, "build", bad_build)
+    with pytest.raises(SystemExit) as e:
+        main_module.main()
+    assert e.value.code == 2
+    assert "configuration error: OLLAMA_URL is not a valid address" in capsys.readouterr().err

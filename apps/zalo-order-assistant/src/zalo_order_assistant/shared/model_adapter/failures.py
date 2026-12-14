@@ -6,7 +6,7 @@
 | Timeout before the request was sent (`connect`, `pool`) | unavailable ("ConnectTimeout") | same |
 | Timeout while sending (`write`) | unavailable ("ConnectionError") | same |
 | Other timeout (no answer in time) | timeout ("timeout") | same |
-| Connection refused, reset or broken | unavailable ("ConnectionError") | same |
+| Connection refused, reset or broken; a proxy that refuses the connection | unavailable ("ConnectionError") | same |
 | Other transport error (decoding, protocol, redirects), invalid address | timeout (its class name) | same |
 | No answer: empty or not JSON, a tool call, a body or response that cannot be read | invalid ("not json") | same |
 | JSON that is not the answer type | invalid ("unknown tool") | same |
@@ -50,9 +50,10 @@ def to_failure(error: AgentRunError, provider: str) -> Failure:
             return ModelUnavailable("ConnectionError")
         return ModelTimeout("timeout")
     if isinstance(error, ModelConnectionError):
-        if error.phase is not None:  # refused, reset or broken connection
+        root = _root(error)
+        if error.phase is not None or root == "ProxyError":  # refused, reset or broken; a proxy refusing CONNECT
             return ModelUnavailable("ConnectionError")
-        return ModelTimeout(_root(error))  # decoding, protocol, redirects: as requests' other errors before
+        return ModelTimeout(root)  # decoding, protocol, redirects: as requests' other errors before
     if isinstance(error, ModelRequestTimeout):
         return ModelTimeout("timeout")
     if isinstance(error, UnexpectedModelBehavior):  # also the empty or malformed response errors of the API

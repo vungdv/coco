@@ -16,6 +16,7 @@ the global tracer provider, which exports nothing until one is configured (TD-5)
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Literal, cast
 
 from opentelemetry.trace import TracerProvider
@@ -31,6 +32,8 @@ from zalo_order_assistant.shared.model_adapter.failures import NOT_JSON, to_fail
 from zalo_order_assistant.shared.model_adapter.intent import Intent
 from zalo_order_assistant.shared.model_adapter.providers import build_model
 from zalo_order_assistant.shared.model_adapter.settings import ModelSettings
+
+log = logging.getLogger(__name__)
 
 Mode = Literal["prompted", "native"]
 # Chosen by measurement (order-intake 2.design.md "Model runtime"); "native" asks the provider to hold the answer to
@@ -70,8 +73,11 @@ class ModelRuntime:
             )
         except AgentRunError as e:
             raise to_failure(e, self.settings.provider) from None  # the cause may hold the provider's text
-        except (AttributeError, KeyError, IndexError, TypeError):  # a response the runtime cannot read, e.g. a
-            raise ModelInvalid(NOT_JSON) from None  # null choice: no answer, as before
+        except (AttributeError, KeyError, IndexError, TypeError) as e:  # a response the runtime cannot read, e.g.
+            # a null choice: no answer, as before. Logged, since a bug would look the same; the class only, as the
+            # message may hold the answer
+            log.error("model_response_unreadable intent=%s error=%s", intent.name, type(e).__name__)
+            raise ModelInvalid(NOT_JSON) from None
         return cast(A, result.output)
 
     def _agent(self, intent: Intent[Any]) -> Agent[None, Any]:

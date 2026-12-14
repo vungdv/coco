@@ -224,6 +224,7 @@ COMMON = [
     (httpx2.DecodingError, ModelTimeout, "DecodingError"),
     (httpx2.TooManyRedirects, ModelTimeout, "TooManyRedirects"),
     (httpx2.UnsupportedProtocol, ModelTimeout, "UnsupportedProtocol"),
+    (httpx2.ProxyError, ModelUnavailable, "ConnectionError"),  # a proxy that refuses CONNECT (407, 502)
     ("not json", ModelInvalid, "not json"),
     ('{"tool": "maybe"}', ModelInvalid, "unknown tool"),
     # no answer at all, as before: an empty or undecodable body, no content, a tool call, a null choice
@@ -330,6 +331,17 @@ def test_given_a_runtime_error_with_no_http_reply_then_it_maps_as_documented(err
     """Risk: a runtime error the fake transport cannot produce maps to another kind (failures.py table)."""
     failure = to_failure(error, "ollama")
     assert isinstance(failure, kind) and str(failure) == reason
+
+
+def test_given_a_response_the_runtime_cannot_read_then_it_is_invalid_and_logged_with_its_class_only(caplog):
+    """Risk: a bug in the runtime or here looks like a model's bad answer, a silent permanent "not json"; or the log
+    line carries the answer."""
+    wire = Wire(httpx2.Response(200, json=_response(None)))
+    with caplog.at_level(logging.ERROR), pytest.raises(ModelInvalid, match="^not json$"):
+        runtime(LOCAL, wire).ask(ASK, "s", "u")
+    (record,) = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert record.getMessage() == "model_response_unreadable intent=test error=AttributeError"
+    assert record.exc_info is None
 
 
 def test_given_a_bad_ollama_address_then_no_runtime_is_built_and_the_setting_is_named():

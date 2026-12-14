@@ -41,3 +41,14 @@ ADR-0017's decision that the voice worker stays on Ollama is superseded. The res
 - Bad: with `VOICE_LLM_PROVIDER=cloudflare` the chef's transcript, which can name a customer, goes to Cloudflare. The model still never sees the day's customer list (voice-commands V4). The owner opts in, and the notice to customers of [R-9](../risks.md) covers it.
 - Bad: a hosted voice model adds an internet round trip to the 15 s voice timeout; it must be measured before use (voice-commands task 10).
 - Bad: a mixed setup (Zalo hosted, voice local, or the reverse) needs both Ollama and a Cloudflare token to be right; start-up checks each use only for its own provider.
+
+### Amendment: the runtime's model replaces the `ChatModel` port (ADR-0019 step 3, 2026-12-13)
+
+What changed in the code, and what did not:
+
+- **Changed.** The port is `AnswerModel.ask(intent, instructions, prompt, *, timeout)`. A "use" is an intent: its name (`zalo`, `voice`) and its answer type, a Pydantic model of the JSON object its prompt asks for. `ModelRuntime` runs each call through Pydantic AI. `create_model_runtime(settings)` builds the runtime with the Pydantic AI model of the use's provider. `OllamaChatModel`, `CloudflareChatModel` and `create_chat_model` are gone.
+- **Changed.** The local provider is now called on Ollama's OpenAI-compatible endpoint (`/v1/chat/completions`), not `/api/chat`, and `think: false` is no longer sent: that endpoint cannot turn thinking off, so the local model must be one that does not think, as the default is. The hosted endpoint is the same as before.
+- **Kept.** The settings and their names, the three failure kinds with the same mapping and reasons per provider, and no fallback from one provider to the other.
+- **Kept.** Each use's prompt, `parse_answer` and checks, the extractor's `Llm` port and its facade names. The model still never sees the day's customers.
+
+How each call is asked (prompted answers, one request, no tools, no output retries), and why: [order-intake design](../../specs/order-intake/2.design.md#model-runtime) and [LLM routing](../llm-routing.md).

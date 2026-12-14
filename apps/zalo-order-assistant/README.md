@@ -87,7 +87,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `BACKFILL_DAYS` | `3` | Days of history read when the chat is opened. |
 | `POLL_INTERVAL_SECONDS` | `2` | How often the chat is read. |
 | `LLM_PROVIDER` | `ollama` | Where Zalo messages are understood: `ollama` (this computer) or `cloudflare` (hosted). Anything else, or a hosted choice without its account or token, stops the start and names the setting. |
-| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. Use a model that does not think (`qwen2.5`, not `qwen3`): Ollama's `/v1` endpoint cannot turn thinking off. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_MODEL` | empty, empty, see [LLM routing](../../docs/architecture/llm-routing.md#2-providers) | Hosted model, read only when `LLM_PROVIDER=cloudflare` or `VOICE_LLM_PROVIDER=cloudflare` (shared by both uses). The token is secret and never logged. |
 | `LLM_TIMEOUT_SECONDS` | `20` | Per message. |
 | `VOICE_LLM_PROVIDER` | `ollama` | Where the chef's spoken commands are understood, separately from `LLM_PROVIDER`: `ollama` (this computer, whatever `LLM_PROVIDER` is) or `cloudflare` (hosted; sends the transcript to Cloudflare, so tell your customers first). Read only while `VOICE_COMMANDS=1`; a wrong value, or a hosted choice without the Cloudflare account or token, stops the start and names the setting. |
@@ -167,7 +167,10 @@ uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
 uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite reports/extractor-accuracy.md (local model)
 #   --provider cloudflare   measure the hosted model (needs the CLOUDFLARE_* settings; sends the fixtures to Cloudflare; writes reports/extractor-accuracy-cloudflare.md)
+#   --mode native           compare JSON-schema answers with the prompted ones the assistant uses (also VOICE_ANSWER_MODE=native for the voice run)
 ```
+
+Every model call runs through Pydantic AI, pinned to one version in `pyproject.toml` and `uv.lock` ([risk R-10](../../docs/architecture/risks.md)). Upgrade it at least once every three months, and only when both accuracy runs above (`-m llm` for voice, `scripts/extractor_accuracy.py` for Zalo) match the last reports on every provider in use. Its update check and banner are turned off in `shared/model_adapter/`.
 
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.
 

@@ -318,6 +318,7 @@ def test_given_the_entry_point_then_no_module_imports_main_and_logs_and_app_impo
     assert not any(m.split(".")[0] == PKG.rstrip(".") for m in resolved_imports(ROOT / "logs.py"))
     concrete = (
         "intake_queue.sqlite",
+        "intake_queue.SqliteIntakeQueue",  # the package re-exports it
         "order_publisher",
         "order_assistant.zalo",
         "order_assistant.voice",

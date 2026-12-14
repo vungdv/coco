@@ -9,7 +9,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from tests.order_extractor.zalo_reading import (
+from tests.order_assistant.zalo.reading import (
     Answer,
     ExtractFailed,
     NotAnOrder,

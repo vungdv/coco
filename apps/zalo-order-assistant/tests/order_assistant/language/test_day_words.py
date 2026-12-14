@@ -7,7 +7,7 @@ from datetime import date, datetime
 
 import pytest
 
-from tests.order_extractor.zalo_reading import Answer, NotAnOrder, OrderExtracted, ScriptedZalo, extract_now
+from tests.order_assistant.zalo.reading import Answer, NotAnOrder, OrderExtracted, ScriptedZalo, extract_now
 from zalo_order_assistant.events import VN_TZ, Message
 from zalo_order_assistant.order_assistant.language.day_words import Resolution, plain, resolve
 

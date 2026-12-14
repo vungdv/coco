@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import requests
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import extractor_accuracy  # noqa: E402
 from extractor_accuracy import evaluate, load_cases, report, summary  # noqa: E402
 

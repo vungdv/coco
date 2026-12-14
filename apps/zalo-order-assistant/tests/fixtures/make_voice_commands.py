@@ -1,4 +1,4 @@
-"""Writes tests/fixtures/voice_commands.jsonl (spec v3 §8). Run: uv run python tests/voice_commands/make_fixtures.py
+"""Writes tests/fixtures/voice_commands.jsonl (spec v3 §8). Run: uv run python tests/fixtures/make_voice_commands.py
 
 Each case: a transcript and what must happen against ORDERS on 2026-11-28. `qty`/`customer_id` are what is sent.
 """

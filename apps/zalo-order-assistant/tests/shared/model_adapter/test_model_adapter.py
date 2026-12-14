@@ -21,6 +21,8 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pydantic import BaseModel
+from pydantic_ai import Agent
+from pydantic_ai.exceptions import AgentRunError, ModelAPIError, ModelRequestTimeout, UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.cloudflare import CloudflareChatModel
 from pydantic_ai.models.function import AgentInfo, FunctionModel
@@ -37,6 +39,7 @@ from zalo_order_assistant.shared.model_adapter import (
     create_model_runtime,
 )
 from zalo_order_assistant.shared.model_adapter import runtime as runtime_module
+from zalo_order_assistant.shared.model_adapter.failures import to_failure
 from zalo_order_assistant.shared.model_adapter.providers import build_model
 
 
@@ -65,6 +68,8 @@ class Wire:
             raise reply(f"boom {TOKEN}", request=request)
         if isinstance(reply, int):
             return httpx2.Response(reply, json={"error": {"message": f"refused {TOKEN} mai 2 phần"}})
+        if isinstance(reply, httpx2.Response):
+            return reply
         return httpx2.Response(200, json=_completion(str(reply)))
 
     @property
@@ -73,13 +78,25 @@ class Wire:
 
 
 def _completion(content: str) -> dict:
-    return {
-        "id": "x",
-        "object": "chat.completion",
-        "created": 1,
-        "model": "m",
-        "choices": [{"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
-    }
+    return _response({"role": "assistant", "content": content})
+
+
+def _response(message: dict | None) -> dict:
+    choice = None if message is None else {"index": 0, "finish_reason": "stop", "message": message}
+    return {"id": "x", "object": "chat.completion", "created": 1, "model": "m", "choices": [choice]}
+
+
+def body(content: bytes) -> httpx2.Response:
+    """A 200 whose body is the given bytes, said to be JSON."""
+    return httpx2.Response(200, content=content, headers={"content-type": "application/json"})
+
+
+def answer(**message: Any) -> httpx2.Response:
+    """A 200 completion with the given assistant message fields."""
+    return httpx2.Response(200, json=_response({"role": "assistant", **message}))
+
+
+TOOL_CALL = [{"id": "c1", "type": "function", "function": {"name": "record_order", "arguments": "{}"}}]
 
 
 def runtime(settings: ModelSettings, wire: Wire, **kw) -> ModelRuntime:
@@ -115,6 +132,8 @@ def test_given_a_local_model_then_the_answer_is_typed_and_the_request_keeps_its_
         {"role": "user", "content": "the message"},
     ]
     assert "tools" not in body and body.get("stream") is False
+    # /v1 ignores `think`; this keeps a thinking model (qwen3) from thinking past the timeout, as `think: false` did
+    assert body["reasoning_effort"] == "none"
 
 
 def test_given_a_hosted_model_then_the_answer_is_typed_and_the_request_keeps_its_shape():
@@ -127,6 +146,7 @@ def test_given_a_hosted_model_then_the_answer_is_typed_and_the_request_keeps_its
     body = wire.body
     assert (body["model"], body["temperature"], body["response_format"]) == ("@cf/m", 0, {"type": "json_object"})
     assert [m["role"] for m in body["messages"]] == ["system", "user"] and "tools" not in body
+    assert "reasoning_effort" not in body  # Ollama's switch only; Workers AI is asked as before
 
 
 @pytest.mark.parametrize("settings", [LOCAL, HOSTED], ids=["local", "hosted"])
@@ -198,8 +218,24 @@ COMMON = [
     (httpx2.ReadTimeout, ModelTimeout, "timeout"),
     (httpx2.ReadError, ModelUnavailable, "ConnectionError"),
     (httpx2.RemoteProtocolError, ModelUnavailable, "ConnectionError"),
+    (httpx2.PoolTimeout, ModelUnavailable, "ConnectTimeout"),
+    (httpx2.WriteTimeout, ModelUnavailable, "ConnectionError"),
+    (httpx2.WriteError, ModelUnavailable, "ConnectionError"),
+    (httpx2.DecodingError, ModelTimeout, "DecodingError"),
+    (httpx2.TooManyRedirects, ModelTimeout, "TooManyRedirects"),
+    (httpx2.UnsupportedProtocol, ModelTimeout, "UnsupportedProtocol"),
     ("not json", ModelInvalid, "not json"),
     ('{"tool": "maybe"}', ModelInvalid, "unknown tool"),
+    # no answer at all, as before: an empty or undecodable body, no content, a tool call, a null choice
+    (body(b""), ModelInvalid, "not json"),
+    (body(b"{oops"), ModelInvalid, "not json"),
+    (answer(content=None), ModelInvalid, "not json"),
+    (answer(content=""), ModelInvalid, "not json"),
+    (answer(content="  "), ModelInvalid, "not json"),
+    (answer(content="", reasoning="thinking only"), ModelInvalid, "not json"),
+    (answer(content=None, tool_calls=TOOL_CALL), ModelInvalid, "not json"),
+    (answer(content='{"tool": "yes"}', tool_calls=TOOL_CALL), ModelInvalid, "not json"),
+    (httpx2.Response(200, json=_response(None)), ModelInvalid, "not json"),
 ]
 
 
@@ -245,13 +281,62 @@ def test_given_a_hosted_failure_then_it_maps_to_the_same_kind_and_reason_as_befo
 
 def test_given_a_response_with_no_answer_then_it_is_invalid():
     """Risk: an empty or malformed response from the provider is retried for ever as if it were a timeout."""
+    wire = Wire(httpx2.Response(200, json={"id": "x", "object": "chat.completion", "created": 1, "model": "m"}))
+    with pytest.raises(ModelInvalid, match="^not json$"):
+        runtime(LOCAL, wire).ask(ASK, "s", "u")
 
-    def empty(request: httpx2.Request) -> httpx2.Response:
-        return httpx2.Response(200, json={"id": "x", "object": "chat.completion", "created": 1, "model": "m"})
 
-    client = httpx2.AsyncClient(transport=httpx2.MockTransport(empty))
-    with pytest.raises(ModelInvalid):
-        ModelRuntime(LOCAL, build_model(LOCAL, http_client=client)).ask(ASK, "s", "u")
+@pytest.mark.parametrize("settings", [LOCAL, HOSTED], ids=["local", "hosted"])
+def test_given_a_tool_call_reply_then_the_tool_call_limit_stops_it_after_one_request(settings, monkeypatch):
+    """Risk: the model calls a tool it was never offered and the runtime goes on (looks it up, asks again) instead of
+    stopping at the limit of no tool calls (rule 5 and 8)."""
+    seen: list[type] = []
+    real = runtime_module.to_failure
+    monkeypatch.setattr(runtime_module, "to_failure", lambda e, p: (seen.append(type(e)), real(e, p))[1])
+    wire = Wire(answer(content=None, tool_calls=TOOL_CALL))
+    with pytest.raises(ModelInvalid, match="^not json$"):
+        runtime(settings, wire).ask(ASK, "s", "u")
+    assert len(wire.requests) == 1 and seen == [UsageLimitExceeded]
+
+
+def test_given_any_call_then_it_runs_with_one_request_no_tool_calls_and_no_retry(monkeypatch):
+    """Risk: a limit of rule 8 is dropped from the call, and only the model's good behaviour keeps it to one request."""
+    calls: list[dict] = []
+    real = Agent.run_sync
+
+    def spy(self, *args, **kwargs):
+        calls.append(kwargs)
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(Agent, "run_sync", spy)
+    model, _ = scripted('{"tool": "yes"}')
+    ModelRuntime(LOCAL, model).ask(ASK, "s", "u", timeout=3)
+    (kwargs,) = calls
+    limits = kwargs["usage_limits"]
+    assert (limits.request_limit, limits.tool_calls_limit) == (1, 0)
+    assert kwargs["model_settings"] == {"temperature": 0, "timeout": 3, "max_retries": 0}
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "reason"),
+    [
+        (ModelRequestTimeout("m", 3.0, setting="request_timeout"), ModelTimeout, "timeout"),
+        (ModelAPIError("m", "the SDK failed"), ModelTimeout, "ModelAPIError"),
+        (UsageLimitExceeded("limit"), ModelInvalid, "not json"),
+        (AgentRunError("other"), ModelInvalid, "AgentRunError"),
+    ],
+)
+def test_given_a_runtime_error_with_no_http_reply_then_it_maps_as_documented(error, kind, reason):
+    """Risk: a runtime error the fake transport cannot produce maps to another kind (failures.py table)."""
+    failure = to_failure(error, "ollama")
+    assert isinstance(failure, kind) and str(failure) == reason
+
+
+def test_given_a_bad_ollama_address_then_no_runtime_is_built_and_the_setting_is_named():
+    """Risk: an `OLLAMA_URL` with a bad port raises the HTTP client's own error, which nothing above knows (before
+    this step: every message failed one try at a time)."""
+    with pytest.raises(ValueError, match="^OLLAMA_URL is not a valid address$"):
+        create_model_runtime(ModelSettings("ollama", "qwen", 5, "http://o:abc"))
 
 
 # --- privacy (9.10, Q-SEC-4, NFR-1) ---------------------------------------------------------------------------------
@@ -280,6 +365,18 @@ def test_given_a_failing_hosted_call_logged_with_traceback_then_the_token_is_abs
         logging.getLogger().removeHandler(handler)
     text = out.getvalue()
     assert "hosted call failed" in text and TOKEN not in text
+
+
+def test_given_a_hosted_call_at_info_then_no_line_shows_the_url_or_the_account():
+    """Risk: the runtime's HTTP client logs every request URL, which holds the Cloudflare account id (Q-SEC-4)."""
+    out = io.StringIO()
+    handler = setup_logging([TOKEN], stream=out)
+    try:
+        runtime(HOSTED, Wire('{"tool": "yes"}')).ask(ASK, "s", "u")
+    finally:
+        logging.getLogger().removeHandler(handler)
+    assert logging.getLogger("httpx2").getEffectiveLevel() == logging.WARNING
+    assert "acct" not in out.getvalue() and "cloudflare.com" not in out.getvalue()
 
 
 def test_given_a_call_then_genai_spans_are_made_without_the_prompt_or_the_answer():

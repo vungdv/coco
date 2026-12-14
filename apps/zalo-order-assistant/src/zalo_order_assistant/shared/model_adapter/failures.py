@@ -3,11 +3,13 @@
 | Runtime error | Ollama | Workers AI |
 |---|---|---|
 | HTTP status | 404 unavailable ("model missing"); 5xx timeout; other invalid | see below |
-| Timeout before the request was sent (`connect`, `pool`) | unavailable | unavailable |
-| Other timeout (no answer in time) | timeout | timeout |
-| Other connection error | unavailable | unavailable |
-| Answer not JSON, or an empty or malformed response | invalid ("not json") | invalid ("not json") |
-| JSON that is not the answer type | invalid ("unknown tool") | invalid ("unknown tool") |
+| Timeout before the request was sent (`connect`, `pool`) | unavailable ("ConnectTimeout") | same |
+| Timeout while sending (`write`) | unavailable ("ConnectionError") | same |
+| Other timeout (no answer in time) | timeout ("timeout") | same |
+| Connection refused, reset or broken | unavailable ("ConnectionError") | same |
+| Other transport error (decoding, protocol, redirects), invalid address | timeout (its class name) | same |
+| No answer: empty or not JSON, a tool call, a body or response that cannot be read | invalid ("not json") | same |
+| JSON that is not the answer type | invalid ("unknown tool") | same |
 
 Workers AI by status: 401, 403, 404, 429, 502, 503, 504 unavailable; 408 and other 5xx timeout; other invalid.
 No other provider is ever tried (ADR-0018, no fallback). The messages are fixed words and status codes, never the
@@ -25,6 +27,7 @@ from pydantic_ai.exceptions import (
     ModelTimeoutError,
     ToolRetryError,
     UnexpectedModelBehavior,
+    UsageLimitExceeded,
 )
 
 from zalo_order_assistant.shared.model_adapter.errors import ModelInvalid, ModelTimeout, ModelUnavailable
@@ -41,17 +44,26 @@ def to_failure(error: AgentRunError, provider: str) -> Failure:
     if isinstance(error, ModelHTTPError):
         return _status(error.status_code, provider)
     if isinstance(error, ModelTimeoutError):
-        # not sent at all: the provider is not there, as a refused connection (before: requests.ConnectTimeout)
-        return ModelUnavailable("ConnectTimeout") if error.phase in ("connect", "pool") else ModelTimeout("timeout")
+        if error.phase in ("connect", "pool"):  # never sent: the provider is not there (before: ConnectTimeout)
+            return ModelUnavailable("ConnectTimeout")
+        if error.phase == "write":  # as requests reported it, a broken connection
+            return ModelUnavailable("ConnectionError")
+        return ModelTimeout("timeout")
     if isinstance(error, ModelConnectionError):
-        return ModelUnavailable("ConnectionError")
+        if error.phase is not None:  # refused, reset or broken connection
+            return ModelUnavailable("ConnectionError")
+        return ModelTimeout(_root(error))  # decoding, protocol, redirects: as requests' other errors before
     if isinstance(error, ModelRequestTimeout):
         return ModelTimeout("timeout")
     if isinstance(error, UnexpectedModelBehavior):  # also the empty or malformed response errors of the API
         return ModelInvalid(_shape(error))
+    if isinstance(error, UsageLimitExceeded):  # the only one reachable: a tool call, which is no answer (rule 5)
+        return ModelInvalid(NOT_JSON)
     if isinstance(error, ModelAPIError):
+        if isinstance(error.__cause__, ValueError):  # a 200 whose body is not JSON (JSON or Unicode decode error)
+            return ModelInvalid(NOT_JSON)
         return ModelTimeout(type(error).__name__)
-    return ModelInvalid(type(error).__name__)  # e.g. a usage limit: never retried
+    return ModelInvalid(type(error).__name__)
 
 
 def _status(status: int, provider: str) -> Failure:
@@ -75,6 +87,15 @@ def _shape(error: UnexpectedModelBehavior) -> str:
     if not isinstance(cause, ToolRetryError):
         return NOT_JSON  # the response itself was empty or malformed
     details = cause.tool_retry.content
-    if isinstance(details, list) and any(isinstance(d, dict) and d.get("type") == "json_invalid" for d in details):
+    if not isinstance(details, list):  # no text at all ("Please return text."): an empty or blank answer
         return NOT_JSON
-    return UNKNOWN_TOOL
+    if any(isinstance(d, dict) and d.get("type") == "json_invalid" for d in details):
+        return NOT_JSON
+    return UNKNOWN_TOOL  # JSON, but not of the answer type
+
+
+def _root(error: BaseException) -> str:
+    """The class name of the transport library's error under the runtime's and the SDK's wrappers."""
+    while error.__cause__ is not None:
+        error = error.__cause__
+    return type(error).__name__

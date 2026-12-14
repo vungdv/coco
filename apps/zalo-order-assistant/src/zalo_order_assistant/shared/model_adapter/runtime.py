@@ -26,7 +26,8 @@ from pydantic_ai.exceptions import AgentRunError
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings as RunSettings
 
-from zalo_order_assistant.shared.model_adapter.failures import to_failure
+from zalo_order_assistant.shared.model_adapter.errors import ModelInvalid
+from zalo_order_assistant.shared.model_adapter.failures import NOT_JSON, to_failure
 from zalo_order_assistant.shared.model_adapter.intent import Intent
 from zalo_order_assistant.shared.model_adapter.providers import build_model
 from zalo_order_assistant.shared.model_adapter.settings import ModelSettings
@@ -69,6 +70,8 @@ class ModelRuntime:
             )
         except AgentRunError as e:
             raise to_failure(e, self.settings.provider) from None  # the cause may hold the provider's text
+        except (AttributeError, KeyError, IndexError, TypeError):  # a response the runtime cannot read, e.g. a
+            raise ModelInvalid(NOT_JSON) from None  # null choice: no answer, as before
         return cast(A, result.output)
 
     def _agent(self, intent: Intent[Any]) -> Agent[None, Any]:

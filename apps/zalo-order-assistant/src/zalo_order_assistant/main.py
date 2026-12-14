@@ -124,6 +124,8 @@ def setup_logging(secrets: list[str], level: str = "INFO", stream: TextIO | None
     root.handlers[:] = [handler]
     root.setLevel(level)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
+    # the model runtime's HTTP client logs each request URL at INFO; the hosted one holds the account id
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     return handler
 
 
@@ -230,7 +232,11 @@ def main() -> None:
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
     log_startup(config)
-    app = build(config, on_status=status_printer())
+    try:
+        app = build(config, on_status=status_printer())
+    except ValueError as exc:  # a setting only the model runtime can check, such as OLLAMA_URL
+        print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
+        raise SystemExit(2) from exc
 
     def stop(signum: int, _frame: object) -> None:
         log.info("stopping (signal %d)", signum)

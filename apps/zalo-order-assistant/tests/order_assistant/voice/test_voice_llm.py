@@ -14,8 +14,8 @@ from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.voice import VoiceIntent
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase
-from zalo_order_assistant.order_assistant.voice.model import Parsed
-from zalo_order_assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, VOICE, VoiceAnswer, parse_answer
+from zalo_order_assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, VOICE_QUERY, VoiceAnswer, parse_answer
+from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
 
 
@@ -78,6 +78,6 @@ def test_given_an_unusable_answer_then_it_is_invalid_and_never_asked_again(text)
 
 def test_given_the_voice_answer_type_then_it_has_no_place_for_the_days_customers():
     """Risk: the model is handed the customer list and "corrects" a misheard name to the wrong person (V4)."""
-    assert VOICE.answer_type is VoiceAnswer and VOICE.name == "voice"
+    assert VOICE_QUERY.answer_type is VoiceAnswer and VOICE_QUERY.name == "voice"
     assert set(VoiceAnswer.model_fields) == {"tool", "customer", "op", "qty", "reason"}
     assert "orders" not in SYSTEM_PROMPT.lower().replace("order screen", "")

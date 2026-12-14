@@ -18,8 +18,8 @@ from zalo_order_assistant.intake_queue import InMemoryIntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.voice import VoiceIntent
-from zalo_order_assistant.order_assistant.voice.model import Parsed
 from zalo_order_assistant.order_assistant.voice.prompt import VoiceAnswer
+from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.retry import RetryPolicy
 
 

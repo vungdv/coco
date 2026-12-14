@@ -1,4 +1,4 @@
-"""Model adapter: the intent record, one runtime per use built from its settings, one router (ADR-0018 as amended by
+"""Model adapter: the query record, one runtime per use built from its settings, one router (ADR-0018 as amended by
 ADR-0019 step 3). Knows providers and HTTP, not orders."""
 
 import os
@@ -8,9 +8,14 @@ import os
 os.environ.setdefault("PYDANTIC_AI_NO_VERSION_CHECK", "1")
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
-from zalo_order_assistant.shared.model_adapter.errors import ModelInvalid, ModelTimeout, ModelUnavailable  # noqa: E402
-from zalo_order_assistant.shared.model_adapter.intent import Intent  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.errors import (  # noqa: E402
+    ModelError,
+    ModelInvalid,
+    ModelTimeout,
+    ModelUnavailable,
+)
 from zalo_order_assistant.shared.model_adapter.port import AnswerModel  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.query import ModelQuery  # noqa: E402
 from zalo_order_assistant.shared.model_adapter.router import create_model_runtime  # noqa: E402
 from zalo_order_assistant.shared.model_adapter.runtime import ModelRuntime  # noqa: E402
 from zalo_order_assistant.shared.model_adapter.settings import (  # noqa: E402
@@ -28,8 +33,9 @@ __all__ = [
     "OLLAMA",
     "PROVIDERS",
     "AnswerModel",
-    "Intent",
+    "ModelError",
     "ModelInvalid",
+    "ModelQuery",
     "ModelRuntime",
     "ModelSettings",
     "ModelTimeout",

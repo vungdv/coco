@@ -17,8 +17,7 @@ from zalo_order_assistant.events import Op, Order
 from zalo_order_assistant.intake_queue.port import Outcome
 from zalo_order_assistant.order_assistant.outcomes import not_applied
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
-from zalo_order_assistant.order_assistant.zalo.checks import Checked
-from zalo_order_assistant.order_assistant.zalo.validate import parse_model_date
+from zalo_order_assistant.order_assistant.zalo.checks import Checked, parse_model_date
 
 MESSAGE_MAX_CHARS = 2000
 NO_SENDER_ID = "no_sender_id"

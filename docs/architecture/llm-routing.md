@@ -59,7 +59,7 @@ Every call is one request: no tools, no output retry, no retry inside the provid
 
 ### Failure mapping
 
-Both routes raise the same three kinds, so the Order Assistant treats every provider alike. The adapter maps the runtime's errors to them (`failures.py`), with the same kinds and reasons as the clients before slice 3, apart from two deliberate cases and the names of rare transport errors ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
+Both routes raise the same three kinds, so the Order Assistant treats every provider alike. The adapter maps the runtime's errors to them (`error_map.py`), with the same kinds and reasons as the clients before slice 3, apart from two deliberate cases and the names of rare transport errors ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
 
 | Response | Local | Hosted | Kind |
 |---|---|---|---|

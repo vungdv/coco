@@ -20,11 +20,11 @@ from typing import Any
 
 from zalo_order_assistant.events import FailureKind, Order, PublishFailed, PublishResult
 from zalo_order_assistant.intake_queue.port import IntakeQueue, Outcome, Record, State, StateError
-from zalo_order_assistant.order_assistant.intent import AnyIntent, Failure
+from zalo_order_assistant.order_assistant.intent import AnyIntent, RetryableFailure
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_line import order_from_line, order_to_line
 from zalo_order_assistant.ports import LinePublisher
-from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
+from zalo_order_assistant.shared.model_adapter import ModelError
 from zalo_order_assistant.shared.retry import RetryPolicy
 from zalo_order_assistant.shared.trace_context import trace_id, traced
 
@@ -135,7 +135,7 @@ class OrderAssistant:
             return
         try:
             read = read_line(t.intent, t.case, left)
-        except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
+        except ModelError as error:
             self._apply(t, t.intent.model_failed(t.case, error))
             return
         except Exception as error:
@@ -150,14 +150,14 @@ class OrderAssistant:
         result = self._send(t, order)
         if isinstance(result, PublishResult) and (other := t.intent.fallback(order, result)) is not None:
             order, result = other, self._send(t, other)
-        if isinstance(result, Failure | Outcome):
+        if isinstance(result, RetryableFailure | Outcome):
             self._apply(t, result)
         elif isinstance(result, PublishFailed) and result.kind is FailureKind.SYSTEMIC:
             self._apply(t, t.intent.send_failed(result))
         else:
             self._settle(t, t.intent.concluded(t.case, order, result))
 
-    def _send(self, t: _Try, order: Order) -> PublishResult | Failure | Outcome:
+    def _send(self, t: _Try, order: Order) -> PublishResult | RetryableFailure | Outcome:
         """Store the line, then send it with at most the time left."""
         left = self._left(t)
         if left is not None and left < MIN_CALL_SECONDS:
@@ -169,7 +169,7 @@ class OrderAssistant:
         except Exception as error:
             return self._crashed(t, "send", error)
 
-    def _crashed(self, t: _Try, stage: str, error: Exception) -> Failure | Outcome:
+    def _crashed(self, t: _Try, stage: str, error: Exception) -> RetryableFailure | Outcome:
         answer = t.intent.crashed(t.case, stage, t.sent, error)
         if answer is None:  # the intent does not handle it: an unclean exit, which counts a try at the next start
             raise error
@@ -180,13 +180,13 @@ class OrderAssistant:
 
     # --- endings ------------------------------------------------------------------------------------------------------
 
-    def _apply(self, t: _Try, result: Failure | Outcome) -> None:
+    def _apply(self, t: _Try, result: RetryableFailure | Outcome) -> None:
         if isinstance(result, Outcome):
             self._settle(t, result)
         else:
             self._retry(t, result)
 
-    def _retry(self, t: _Try, failure: Failure) -> None:
+    def _retry(self, t: _Try, failure: RetryableFailure) -> None:
         channel = t.rec.channel
         if failure.state:
             t.intent.status.set(failure.state)

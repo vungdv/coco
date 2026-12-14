@@ -29,9 +29,8 @@ from zalo_order_assistant.order_assistant.language.calendar import (
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.zalo import ZaloConfig, ZaloIntent
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
-from zalo_order_assistant.order_assistant.zalo.prompt import Answer as ModelAnswer
-from zalo_order_assistant.order_assistant.zalo.prompt import parse_answer, system_prompt
-from zalo_order_assistant.order_assistant.zalo.validate import Rejected, Valid, parse_qty, parse_stated_qty, validate
+from zalo_order_assistant.order_assistant.zalo.checks import Rejected, Valid, parse_qty, parse_stated_qty, validate
+from zalo_order_assistant.order_assistant.zalo.prompt import ParsedAnswer, parse_answer, system_prompt
 from zalo_order_assistant.shared.model_adapter import (
     ModelInvalid,
     ModelRuntime,
@@ -201,7 +200,7 @@ def scripted(text: str) -> tuple[Callable, list]:
     runtime = ModelRuntime(ModelSettings("ollama", "qwen", 5), FunctionModel(answer))
     intent = ZaloIntent(runtime, LaneStatus("zalo"))
 
-    def classify() -> ModelAnswer:
+    def classify() -> ParsedAnswer:
         case = ZaloCase(message(text="x"), created=MON)
         return parse_answer(intent.ask(case, None).model_dump(exclude_unset=True))
 
@@ -211,7 +210,7 @@ def scripted(text: str) -> tuple[Callable, list]:
 def test_given_the_runtime_then_the_answer_type_gives_the_same_answer_as_before():
     """Risk: the answer type drops or renames what the model wrote, so validate.py sees something else (step 3)."""
     classify, seen = scripted('{"tool": "record_order", "qty": 2, "multipleOrders": false, "extra": 1}')
-    assert classify() == ModelAnswer(True, {"qty": 2, "multipleOrders": False, "extra": 1})
+    assert classify() == ParsedAnswer(True, {"qty": 2, "multipleOrders": False, "extra": 1})
     ((instructions, _),) = seen
     assert "2026-11-23" in instructions
 
@@ -232,12 +231,12 @@ def test_given_an_unusable_answer_then_it_is_invalid_with_the_same_reason_as_bef
 
 
 def test_parse_answer():
-    assert parse_answer({"tool": "ignore_message", "reason": "chat"}) == ModelAnswer(False, {"reason": "chat"})
+    assert parse_answer({"tool": "ignore_message", "reason": "chat"}) == ParsedAnswer(False, {"reason": "chat"})
 
 
 def test_parse_answer_checks_the_op_Z10():
-    assert parse_answer({"tool": "record_order", "op": "cancel"}) == ModelAnswer(True, {"op": "cancel"})
-    assert parse_answer({"tool": "record_order", "qty": 1}) == ModelAnswer(True, {"qty": 1})  # no op: an add
+    assert parse_answer({"tool": "record_order", "op": "cancel"}) == ParsedAnswer(True, {"op": "cancel"})
+    assert parse_answer({"tool": "record_order", "qty": 1}) == ParsedAnswer(True, {"qty": 1})  # no op: an add
     for bad in ("delete", "ADD", 1, ""):
         with pytest.raises(ModelInvalid):
             parse_answer({"tool": "record_order", "op": bad, "qty": 1})
@@ -337,7 +336,7 @@ def test_note_is_extracted_without_qty_for_the_named_or_created_day_4_10(text, d
 
 def test_prompt_offers_note_and_parse_answer_accepts_it_4_10():
     assert '"note"' in system_prompt(MON) and "ít cơm" in system_prompt(MON)
-    assert parse_answer({"tool": "record_order", "op": "note"}) == ModelAnswer(True, {"op": "note"})
+    assert parse_answer({"tool": "record_order", "op": "note"}) == ParsedAnswer(True, {"op": "note"})
 
 
 def test_prompt_tells_the_model_a_numberless_set_word_or_bare_khong_is_a_note_4_10():

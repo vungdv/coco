@@ -15,12 +15,12 @@ from pydantic import BaseModel, ConfigDict
 
 from zalo_order_assistant.events import Op
 from zalo_order_assistant.order_assistant.language.calendar import WEEKDAY_NAMES, day_word_table
-from zalo_order_assistant.shared.model_adapter import Intent, ModelInvalid
+from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelQuery
 
 
 class ZaloAnswer(BaseModel):
     """The answer type of the Zalo intent: the JSON object the prompt asks for. Only its shape is checked here (an
-    object naming one of the two tools); what it says is checked by `parse_answer` and validate.py, as before, so
+    object naming one of the two tools); what it says is checked by `parse_answer` and checks.py, as before, so
     an odd value is the same reject as before and is never asked again."""
 
     model_config = ConfigDict(extra="allow")
@@ -33,11 +33,11 @@ class ZaloAnswer(BaseModel):
     reason: Any = None
 
 
-ZALO = Intent("zalo", ZaloAnswer)
+ZALO_QUERY = ModelQuery("zalo", ZaloAnswer)
 
 
 @dataclass(frozen=True)
-class Answer:
+class ParsedAnswer:
     is_order: bool
     args: dict  # record_order: op?, qty?, date?, multipleOrders?; ignore_message: reason
 
@@ -110,13 +110,13 @@ or
 {{"tool": "ignore_message", "reason": one of {", ".join(f'"{r}"' for r in IGNORE_REASONS)}}}"""
 
 
-def parse_answer(obj: object) -> Answer:
+def parse_answer(obj: object) -> ParsedAnswer:
     if not isinstance(obj, dict) or obj.get("tool") not in ("record_order", "ignore_message"):
         raise ModelInvalid("unknown tool")
     args = {k: v for k, v in obj.items() if k != "tool"}
     if obj["tool"] == "record_order" and args.get("op") not in (None, *OPS):  # spec v2 Z10
         raise ModelInvalid("unknown op")
-    return Answer(obj["tool"] == "record_order", args)
+    return ParsedAnswer(obj["tool"] == "record_order", args)
 
 
 def user_prompt(text: str) -> str:

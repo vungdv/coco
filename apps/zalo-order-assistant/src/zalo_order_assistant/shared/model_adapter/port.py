@@ -6,14 +6,14 @@ from typing import Protocol
 
 from pydantic import BaseModel
 
-from zalo_order_assistant.shared.model_adapter.intent import Intent
+from zalo_order_assistant.shared.model_adapter.query import ModelQuery
 
 
 class AnswerModel(Protocol):
     def ask[A: BaseModel](
-        self, intent: Intent[A], instructions: str, prompt: str, *, timeout: float | None = None
+        self, query: ModelQuery[A], instructions: str, prompt: str, *, timeout: float | None = None
     ) -> A:
-        """One request, one answer of the intent's type. Raises ModelUnavailable, ModelTimeout or ModelInvalid.
+        """One request, one answer of the query's type. Raises ModelUnavailable, ModelTimeout or ModelInvalid.
 
         `timeout` caps this call below the configured timeout (a voice command's time left); None keeps the
         configured one."""

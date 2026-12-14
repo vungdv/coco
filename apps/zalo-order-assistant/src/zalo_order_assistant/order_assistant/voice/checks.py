@@ -12,7 +12,7 @@ import unicodedata
 from datetime import date
 
 from zalo_order_assistant.order_assistant.language.day_words import plain, resolve
-from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
+from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection
 
 NOT_UNDERSTOOD = "not_understood"
 OPS = ("total", "add", "reduce", "cancel", "delete")
@@ -93,25 +93,25 @@ def said_ops(text: str) -> set[str]:
     return found
 
 
-def check(answer: Parsed, transcript: str, delivery_date: str, created: date) -> Parsed | Failed:
+def check(answer: Parsed, transcript: str, delivery_date: str, created: date) -> Parsed | VoiceRejection:
     """V5 (a) name, (b) op word, (c) number, then V3: a day said must be the day on screen."""
     transcript = unicodedata.normalize("NFC", transcript)
     rest = without_name(transcript, unicodedata.normalize("NFC", answer.customer))
     if rest is None:
-        return Failed(NOT_UNDERSTOOD, "name not said")
+        return VoiceRejection(NOT_UNDERSTOOD, "name not said")
     if answer.op not in OPS or said_ops(rest) != ({answer.op} if answer.op != "total" else set()):
-        return Failed(NOT_UNDERSTOOD, "unclear change")
+        return VoiceRejection(NOT_UNDERSTOOD, "unclear change")
     day = resolve(rest, created, 366)
     if day.reason or (day.date is not None and day.date.isoformat() != delivery_date):
-        return Failed(NOT_UNDERSTOOD, "day_word")
+        return VoiceRejection(NOT_UNDERSTOOD, "day_word")
     if day.date is not None:  # "ngày 28", "thứ 7": its digits are not the quantity, so refuse rather than guess
         rest = re.sub(r"(?i)\b(ngày|ngay|thứ|thu)\s+\w+|\d+/\d+(/\d+)?", " ", rest)
     said = numbers(rest)
     if answer.op in ("cancel", "delete"):
         # "huỷ 1 phần" is not a whole-order cancel
-        return Parsed(answer.customer, answer.op) if not said else Failed(NOT_UNDERSTOOD, "bad quantity")
+        return Parsed(answer.customer, answer.op) if not said else VoiceRejection(NOT_UNDERSTOOD, "bad quantity")
     low = 0 if answer.op == "total" else 1
     qty = answer.qty
     if type(qty) is not int or not low <= qty <= 99 or set(said) != {qty}:
-        return Failed(NOT_UNDERSTOOD, "bad quantity")
+        return VoiceRejection(NOT_UNDERSTOOD, "bad quantity")
     return Parsed(answer.customer, answer.op, qty)

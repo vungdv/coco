@@ -1,4 +1,4 @@
-"""The runtime's errors mapped to the three failure kinds, as before this step (spec zalo-intake 9.7-9.9).
+"""The runtime's errors mapped to the three kinds of `ModelError`, as before this step (spec zalo-intake 9.7-9.9).
 
 | Runtime error | Ollama | Workers AI |
 |---|---|---|
@@ -30,17 +30,15 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
 )
 
-from zalo_order_assistant.shared.model_adapter.errors import ModelInvalid, ModelTimeout, ModelUnavailable
+from zalo_order_assistant.shared.model_adapter.errors import ModelError, ModelInvalid, ModelTimeout, ModelUnavailable
 from zalo_order_assistant.shared.model_adapter.settings import CLOUDFLARE
 
 # every call would fail alike: token refused, rate limit or quota, gateway or service down, model missing
 CLOUDFLARE_SYSTEMIC = frozenset({401, 403, 404, 429, 502, 503, 504})
 NOT_JSON, UNKNOWN_TOOL = "not json", "unknown tool"
 
-Failure = ModelUnavailable | ModelTimeout | ModelInvalid
 
-
-def to_failure(error: AgentRunError, provider: str) -> Failure:
+def to_model_error(error: AgentRunError, provider: str) -> ModelError:
     if isinstance(error, ModelHTTPError):
         return _status(error.status_code, provider)
     if isinstance(error, ModelTimeoutError):
@@ -67,7 +65,7 @@ def to_failure(error: AgentRunError, provider: str) -> Failure:
     return ModelInvalid(type(error).__name__)
 
 
-def _status(status: int, provider: str) -> Failure:
+def _status(status: int, provider: str) -> ModelError:
     name = "cloudflare" if provider == CLOUDFLARE else "ollama"
     if provider == CLOUDFLARE:
         if status in CLOUDFLARE_SYSTEMIC:

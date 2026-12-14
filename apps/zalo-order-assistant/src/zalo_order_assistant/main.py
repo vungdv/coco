@@ -19,9 +19,9 @@ from typing import TextIO
 
 from dotenv import find_dotenv, load_dotenv
 
-from zalo_order_assistant.channels.voice import CHANNEL as VOICE
+from zalo_order_assistant.channels.voice import CHANNEL as VOICE_CHANNEL
 from zalo_order_assistant.channels.voice import VoiceChannel, VoiceCommandClient, VoicePoller
-from zalo_order_assistant.channels.zalo import CHANNEL as ZALO
+from zalo_order_assistant.channels.zalo import CHANNEL as ZALO_CHANNEL
 from zalo_order_assistant.channels.zalo import ZaloChannel, import_legacy_stores
 from zalo_order_assistant.intake_queue import IntakeQueue, SqliteIntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
@@ -179,7 +179,7 @@ class App:
 def warn_voice_held(queue: IntakeQueue) -> None:
     """Voice is off but the file still holds voice commands from a run that had it on (order-intake 3.10): they wait,
     untouched, for a start with voice on, and Zalo is not held behind them. Counts only, never text or a name."""
-    s = queue.stats().get(VOICE)
+    s = queue.stats().get(VOICE_CHANNEL)
     if s is not None and (s.open or s.settled_unclosed):
         log.warning("voice_events_held voice=OFF open=%d unacked=%d", s.open, s.settled_unclosed)
 
@@ -198,7 +198,7 @@ def build(
     retry = RetryPolicy(max_seconds=config.pipeline.retry_max_backoff_seconds)  # every outbound call's
     publisher = SupabaseOrderPublisher(config.publisher)
 
-    status = PipelineStatus(lambda: _open(queue, ZALO), on_status)
+    status = PipelineStatus(lambda: _open(queue, ZALO_CHANNEL), on_status)
     zalo = ZaloIntent(
         create_model_runtime(config.zalo.model_settings),
         status,
@@ -218,7 +218,7 @@ def build(
         [zalo, voice_intent] if voice_intent else [zalo],
         publisher,
         retry=retry,
-        skip=() if voice_intent else (VOICE,),  # voice off: its leftover events wait, Zalo goes on
+        skip=() if voice_intent else (VOICE_CHANNEL,),  # voice off: its leftover events wait, Zalo goes on
     )
     runner = Runner(
         assistant,

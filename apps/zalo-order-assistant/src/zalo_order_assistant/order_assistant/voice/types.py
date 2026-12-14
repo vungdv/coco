@@ -15,8 +15,8 @@ class Parsed:
 
 
 @dataclass(frozen=True)
-class Failed:
-    """The `result` of a failed command (§4.4)."""
+class VoiceRejection:
+    """A command the voice intent refuses, with the `result` the board gets for it (§4.4)."""
 
     error: str
     detail: str = field(default="", repr=False)  # may be the spoken name: PATCH body only, never logs

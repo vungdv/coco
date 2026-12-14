@@ -7,22 +7,22 @@ from dataclasses import replace
 
 from zalo_order_assistant.channels.voice.event import Command
 from zalo_order_assistant.events import Op, Order
-from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
 from zalo_order_assistant.order_assistant.voice.names import Ambiguous, Match, NoMatch
+from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection
 
 SOURCE = "voice"
 _OPS = {"total": Op.SET, "add": Op.ADD, "reduce": Op.REDUCE, "cancel": Op.CANCEL, "delete": Op.DELETE}
 
 
-def plan(command: Command, parsed: Parsed, who: Match | NoMatch | Ambiguous) -> Order | Failed:
+def plan(command: Command, parsed: Parsed, who: Match | NoMatch | Ambiguous) -> Order | VoiceRejection:
     if isinstance(who, Ambiguous):
-        return Failed("ambiguous", parsed.customer, who.names)
+        return VoiceRejection("ambiguous", parsed.customer, who.names)
     if isinstance(who, Match):
         name, customer_id = who.customer_name, who.customer_id
     elif parsed.op in ("total", "add"):  # a walk-in: the backend keys it by the name
         name, customer_id = " ".join(w[:1].upper() + w[1:] for w in parsed.customer.split()), ""
     else:
-        return Failed("not_found", parsed.customer)
+        return VoiceRejection("not_found", parsed.customer)
     op, qty = _OPS[parsed.op], parsed.qty
     if op is Op.SET and qty == 0:
         op, qty = Op.CANCEL, None

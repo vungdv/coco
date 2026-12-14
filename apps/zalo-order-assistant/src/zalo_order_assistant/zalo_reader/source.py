@@ -1,4 +1,4 @@
-"""ZaloReader colleague: polls Zalo Web on its own thread and pushes each new text message to the Coordinator.
+"""ZaloReader colleague: polls Zalo Web on its own thread and pushes each new text message to the Zalo channel.
 
 Emits `MessageReceived` once per message per run to the Zalo channel, which puts it in the intake queue (a duplicate
 stores nothing), and `ReaderState` on every state change. Gives up, with a fatal `ReaderState`, only when the
@@ -55,7 +55,7 @@ class ZaloReader:
                 if not self.run_once():
                     return
                 self._stopping.wait(self.poll_interval)
-        except Exception as exc:  # never die silently: tell the Coordinator
+        except Exception as exc:  # never die silently: tell the Order Assistant
             log.exception("reader_crashed error_type=%s", type(exc).__name__)
             self._mediator.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
 

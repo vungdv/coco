@@ -1,7 +1,7 @@
-"""Shared data types: the messages, orders and events passed between the Coordinator, the Zalo channel and the
-colleagues (zalo-intake 2.design.md, order-intake 2.design.md).
+"""Shared data types: the messages, orders and results passed between the channels, the Order Assistant and the Order
+API client (zalo-intake 2.design.md, order-intake 2.design.md).
 
-Data only, no logic. Every colleague and the Coordinator may import this module; nothing else is shared.
+Data only, no logic.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class Order:
     source: str = "zalo"  # with `key`, the backend's idempotency key
 
 
-# --- Reader -> Coordinator ------------------------------------------------------------------------------------------
+# --- Zalo reader -> Zalo channel ------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -86,31 +86,21 @@ class MessageReceived:
 @dataclass(frozen=True)
 class ReaderState:
     state: ReaderStatus
-    fatal: bool = False  # True when the Reader gave up (browser restarts exhausted): the Coordinator stops
+    fatal: bool = False  # True when the Reader gave up (browser restarts exhausted): the Assistant stops
 
 
-# --- Extractor -> Coordinator ---------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class OrderExtracted:
-    order: Order
+# --- Channel -> Order Assistant -------------------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class NotAnOrder:
-    key: str
-    reason: str
+class EventQueued:
+    """A channel put a new event in the intake queue: the Order Assistant takes the next one if it is idle."""
 
 
-@dataclass(frozen=True)
-class ExtractFailed:
-    key: str
-    kind: FailureKind
-    reason: str = ""
+Event = MessageReceived | ReaderState | EventQueued
 
 
-# --- Publisher -> Coordinator ---------------------------------------------------------------------------------------
+# --- Order API client -> Order Assistant ----------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -129,37 +119,10 @@ class PublishFailed:
 
 @dataclass(frozen=True)
 class OrderNotApplied:
-    """The backend stored nothing: there was no open order to reduce, set or cancel (spec v2 Z8)."""
+    """The backend stored nothing: there was no open order to reduce, set, cancel, delete or note (spec v2 Z8)."""
 
     key: str
     reason: str
 
 
-# --- Channel -> Coordinator -----------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class EventQueued:
-    """A channel put a new event in the intake queue: the Coordinator takes the next one if it is idle."""
-
-
-# --- Coordinator internal -------------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class RetryDue:
-    key: str
-
-
-Event = (
-    MessageReceived
-    | ReaderState
-    | OrderExtracted
-    | NotAnOrder
-    | ExtractFailed
-    | OrderPublished
-    | OrderNotApplied
-    | PublishFailed
-    | EventQueued
-    | RetryDue
-)
+PublishResult = OrderPublished | OrderNotApplied | PublishFailed

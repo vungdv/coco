@@ -90,7 +90,7 @@ class InMemoryIntakeQueue:
             row = self._rows.get((channel, id))
             return row.record() if row else None
 
-    def take(self, channel: str | None = None, *, skip: Collection[str] = ()) -> Record | None:
+    def take(self, *, skip: Collection[str] = ()) -> Record | None:
         with self._lock:
             heads: dict[str, _Row] = {}
             for row in sorted(self._rows.values(), key=lambda r: r.seq):
@@ -100,7 +100,7 @@ class InMemoryIntakeQueue:
             head = choose_head(
                 [Head(r.event.channel, r.seq, r.state, r.not_before) for r in heads.values()], self._clock(), skip
             )
-            if head is None or (channel is not None and head.channel != channel):
+            if head is None:
                 return None
             row = by_seq[head.seq]
             row.state = State.PROCESSING

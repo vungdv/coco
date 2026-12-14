@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from zalo_order_assistant.events import Op
-from zalo_order_assistant.order_extractor.calendar import INVALID_DATE
+from zalo_order_assistant.order_assistant.language.calendar import INVALID_DATE
 
 MAX_QTY = 99  # sanity bound: a larger number is a phone number or an address the model misread, not portions
 BAD_QUANTITY = "bad quantity"
@@ -70,7 +70,7 @@ def parse_model_date(raw: object) -> date | None | str:
 def validate(args: dict) -> Valid | Rejected:
     """The model's record_order arguments. The date is not taken from the model: see day_words.resolve.
 
-    `op` was already checked by llm.parse_answer (spec v2 Z10); a missing op is an add (the v1 answer shape).
+    `op` was already checked by prompt.parse_answer (spec v2 Z10); a missing op is an add (the v1 answer shape).
     add: a missing qty is 1 (FR-5). reduce: a stated qty 1..99. set: a stated qty 0..99, and set 0 is sent as
     cancel. cancel and note: no qty (spec v2 Z3, zalo-intake 4.10).
     """

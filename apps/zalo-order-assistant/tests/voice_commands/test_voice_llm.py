@@ -3,29 +3,44 @@ before. The model is Pydantic AI's `FunctionModel`, so the real agent runs. Each
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from zalo_order_assistant.channels.voice import Command
+from zalo_order_assistant.events import VN_TZ
+from zalo_order_assistant.order_assistant.status import LaneStatus
+from zalo_order_assistant.order_assistant.voice import VoiceIntent
+from zalo_order_assistant.order_assistant.voice.case import VoiceCase
+from zalo_order_assistant.order_assistant.voice.model import Parsed
+from zalo_order_assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, VOICE, VoiceAnswer, parse_answer
 from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
-from zalo_order_assistant.voice_commands.llm import SYSTEM_PROMPT, VOICE, VoiceAnswer, VoiceLlm
-from zalo_order_assistant.voice_commands.model import Parsed
 
 
-def scripted(text: str) -> tuple[VoiceLlm, list]:
+def scripted(text: str):
+    """The intent's use of the model through the real runtime: `read(transcript, timeout)` asks and reads the
+    answer's shape."""
     seen: list = []
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         seen.append((info.instructions, messages, info.model_settings))
         return ModelResponse(parts=[TextPart(text)])
 
-    return VoiceLlm(ModelRuntime(ModelSettings("ollama", "qwen", 15), FunctionModel(answer))), seen
+    intent = VoiceIntent(ModelRuntime(ModelSettings("ollama", "qwen", 15), FunctionModel(answer)), LaneStatus("voice"))
+
+    def read(transcript: str, timeout: float | None = None):
+        case = VoiceCase(Command("c1", transcript, "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)))
+        return parse_answer(intent.ask(case, timeout).model_dump(exclude_unset=True))
+
+    return read, seen
 
 
 def test_given_a_command_then_the_runtime_gives_the_same_parsed_command_as_before():
     """Risk: the answer type changes the name or the number the model wrote (step 3 exit: same accuracy)."""
-    llm, seen = scripted('{"tool": "kitchen_command", "customer": " Lê Hương ", "op": "total", "qty": 4}')
-    assert llm.read("Lê Hương, 4 suất", timeout=7) == Parsed("Lê Hương", "total", 4)
+    read, seen = scripted('{"tool": "kitchen_command", "customer": " Lê Hương ", "op": "total", "qty": 4}')
+    assert read("Lê Hương, 4 suất", timeout=7) == Parsed("Lê Hương", "total", 4)
     ((instructions, messages, settings),) = seen
     assert instructions == SYSTEM_PROMPT and "Lê Hương, 4 suất" in str(messages)
     assert settings["timeout"] == 7 and settings["temperature"] == 0
@@ -41,7 +56,7 @@ def test_given_a_command_then_the_runtime_gives_the_same_parsed_command_as_befor
 )
 def test_given_no_command_then_the_reason_is_kept_or_unclear_as_before(text, want):
     """Risk: a strict answer type turns an odd reason into "invalid output" instead of "unclear" (V-reasons)."""
-    assert scripted(text)[0].read("x") == want
+    assert scripted(text)[0]("x") == want
 
 
 @pytest.mark.parametrize(
@@ -55,9 +70,9 @@ def test_given_no_command_then_the_reason_is_kept_or_unclear_as_before(text, wan
 )
 def test_given_an_unusable_answer_then_it_is_invalid_and_never_asked_again(text):
     """Risk: the runtime asks the model a second time and acts on a different answer (rule 8)."""
-    llm, seen = scripted(text)
+    read, seen = scripted(text)
     with pytest.raises(ModelInvalid):
-        llm.read("x")
+        read("x")
     assert len(seen) == 1
 
 

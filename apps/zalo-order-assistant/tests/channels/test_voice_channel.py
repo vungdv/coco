@@ -10,11 +10,18 @@ from datetime import datetime
 
 import pytest
 
-from zalo_order_assistant.channels.voice import CHANNEL, COMMAND_V1, VoiceChannel, to_command, to_event
+from zalo_order_assistant.channels.voice import (
+    CHANNEL,
+    COMMAND_V1,
+    ApiError,
+    Command,
+    DayOrder,
+    VoiceChannel,
+    to_command,
+    to_event,
+)
 from zalo_order_assistant.events import VN_TZ, FailureKind
 from zalo_order_assistant.intake_queue import DEAD_LETTER, InMemoryIntakeQueue, IntakeEvent, Outcome, State
-from zalo_order_assistant.voice_commands.client import ApiError
-from zalo_order_assistant.voice_commands.model import Command, DayOrder
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7, False), DayOrder("", "Minh", 2, True))
@@ -64,7 +71,7 @@ def channel(q, api, clock) -> VoiceChannel:
 
 
 def settle(q, cid="c1", outcome=None):
-    rec = q.take(CHANNEL)
+    rec = q.take()
     assert rec is not None and rec.id == cid
     q.settle(CHANNEL, cid, outcome or Outcome("done", "", "o1", DONE))
 
@@ -130,7 +137,7 @@ def test_given_a_voice_event_not_closed_then_the_channel_claims_nothing_new(rig,
     ch = channel(q, api, clock)
     ch.claim()
     if stage != "queued":
-        q.take(CHANNEL)
+        q.take()
     if stage == "settled":
         q.settle(CHANNEL, "c1", Outcome("done", "", "o1", DONE))
     assert ch.holding() and ch.claim() is None
@@ -189,7 +196,7 @@ def test_given_an_ack_that_keeps_failing_then_only_the_voice_channel_is_held_unt
         with pytest.raises(ApiError):
             ch.ack_next()
         assert q.get(CHANNEL, "c1").state is State.SETTLED and ch.holding() and ch.claim() is None
-    assert q.take("zalo").id == "g1/1"  # a settled voice event does not hold the Zalo consumer
+    assert q.take().id == "g1/1"  # a settled voice event does not hold the Zalo message
     ch.ack_next()
     assert q.get(CHANNEL, "c1").state is State.CLOSED and ch.claim().id == "c2"
 
@@ -255,7 +262,7 @@ def test_given_a_dead_lettered_event_then_the_ack_says_failed_or_result_unknown_
     ch = channel(q, api, clock)
     ch.claim()
     for _ in range(3):
-        q.take(CHANNEL)
+        q.take()
         if sent:
             q.mark_sent(CHANNEL, "c1", {"key": "c1"})
         q.release(CHANNEL, "c1", delay=0, count_attempt=True, reason="model timeout")
@@ -287,7 +294,7 @@ def test_given_a_duplicate_of_an_open_event_then_nothing_new_is_put_and_nothing_
     ch = channel(q, api, clock)
     ch.receive(command(), TP)
     if stage == "processing":
-        q.take(CHANNEL)
+        q.take()
     rec = ch.receive(command(), "00-" + "c" * 32 + "-" + "d" * 16 + "-01")
     assert rec.state.value == stage and api.finished == [] and ch.unacked() == 0
     assert q.get(CHANNEL, "c1").event.traceparent == TP
@@ -316,7 +323,7 @@ def test_given_a_duplicate_of_a_closed_event_then_it_is_answered_result_unknown_
     settle(q)
     ch.ack_next()
     rec = ch.receive(command(), TP)
-    assert rec.state is State.CLOSED and q.take(CHANNEL) is None and ch.unacked() == 0
+    assert rec.state is State.CLOSED and q.take() is None and ch.unacked() == 0
     assert api.finished[-1][:3] == ("c1", "failed", {"error": "result_unknown", "detail": "answered before"})
 
 

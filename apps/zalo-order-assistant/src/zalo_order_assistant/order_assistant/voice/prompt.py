@@ -1,4 +1,5 @@
-"""The model reads one chef command: who, what and how many (spec v3 §4.1, §4.2).
+"""The `voice` intent's question to the model: who, what and how many in one chef command (spec v3 §4.1, §4.2). Its
+instructions, its answer type and the shape of the answer.
 
 It never sees the day's customer list (V4): matching is done in code, so a misheard name cannot be "corrected" to
 the wrong person.
@@ -10,9 +11,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from zalo_order_assistant.shared.model_adapter import AnswerModel, Intent, ModelInvalid
-from zalo_order_assistant.voice_commands.checks import OPS
-from zalo_order_assistant.voice_commands.model import Parsed
+from zalo_order_assistant.order_assistant.voice.checks import OPS
+from zalo_order_assistant.order_assistant.voice.model import Parsed
+from zalo_order_assistant.shared.model_adapter import Intent, ModelInvalid
 
 REASONS = ("unclear", "several")
 
@@ -82,13 +83,5 @@ def parse_answer(obj: object) -> Parsed | str:
     return Parsed(customer.strip(), op, obj.get("qty"))
 
 
-class VoiceLlm:
-    """Builds the prompt, asks the model for the voice intent's answer, checks it. Knows no provider."""
-
-    def __init__(self, model: AnswerModel) -> None:
-        self.model = model
-
-    def read(self, transcript: str, timeout: float | None = None) -> Parsed | str:
-        user = "COMMAND (data):\n<<<\n" + transcript + "\n>>>"
-        answer = self.model.ask(VOICE, SYSTEM_PROMPT, user, timeout=timeout)
-        return parse_answer(answer.model_dump(exclude_unset=True))
+def user_prompt(transcript: str) -> str:
+    return "COMMAND (data):\n<<<\n" + transcript + "\n>>>"

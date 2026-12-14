@@ -13,13 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from zalo_order_assistant.events import VN_TZ
-from zalo_order_assistant.shared.model_adapter import ModelRuntime, ModelSettings
-from zalo_order_assistant.voice_commands.apply import plan
-from zalo_order_assistant.voice_commands.llm import VoiceLlm
-from zalo_order_assistant.voice_commands.model import Command, DayOrder, Failed
-from zalo_order_assistant.voice_commands.names import resolve_customer
-from zalo_order_assistant.voice_commands.parser import CommandParser
+from zalo_order_assistant.channels.voice import Command, DayOrder
+from zalo_order_assistant.events import VN_TZ, Order
+from zalo_order_assistant.order_assistant.reading import read_line
+from zalo_order_assistant.order_assistant.status import LaneStatus
+from zalo_order_assistant.order_assistant.voice import VoiceIntent
+from zalo_order_assistant.order_assistant.voice.case import VoiceCase
+from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
 
 ROOT = Path(__file__).parents[2]
 MODEL = os.environ.get("VOICE_OLLAMA_MODEL") or "qwen2.5:7b-instruct"
@@ -27,26 +27,27 @@ MODEL = os.environ.get("VOICE_OLLAMA_MODEL") or "qwen2.5:7b-instruct"
 MODE = os.environ.get("VOICE_ANSWER_MODE") or "prompted"
 
 
-def run(parser, case, orders):
+def run(intent, case, orders):
     command = Command("c", case["transcript"], "2026-11-28", datetime(2026, 11, 28, 9, tzinfo=VN_TZ), orders)
-    parsed = parser.parse(command)
-    if isinstance(parsed, Failed):
-        return {"outcome": "failed", "error": parsed.error}
-    order = plan(command, parsed, resolve_customer(parsed.customer, orders))
-    if isinstance(order, Failed):
-        return {"outcome": "failed", "error": order.error}
-    return {"outcome": "done", "op": order.op.value, "qty": order.qty, "customer_id": order.customer_id}
+    voice_case = VoiceCase(command)
+    try:
+        read = read_line(intent, voice_case)
+    except ModelInvalid as error:
+        read = intent.model_failed(voice_case, error)
+    if not isinstance(read, Order):
+        return {"outcome": "failed", "error": read.reason}
+    return {"outcome": "done", "op": read.op.value, "qty": read.qty, "customer_id": read.customer_id}
 
 
 @pytest.mark.llm
 def test_voice_accuracy():
     cases = [json.loads(line) for line in (ROOT / "tests/fixtures/voice_commands.jsonl").read_text().splitlines()]
     orders = tuple(DayOrder(**o) for o in json.loads((ROOT / "tests/fixtures/voice_orders.json").read_text()))
-    parser = CommandParser(VoiceLlm(ModelRuntime(ModelSettings("ollama", MODEL, 60), mode=MODE)))
+    intent = VoiceIntent(ModelRuntime(ModelSettings("ollama", MODEL, 60), mode=MODE), LaneStatus("voice"))
     rows, latencies, kinds = [], [], Counter()
     for case in cases:
         start = time.monotonic()
-        got = run(parser, case, orders)
+        got = run(intent, case, orders)
         latencies.append(time.monotonic() - start)
         want = case["expect"]
         if got == want:

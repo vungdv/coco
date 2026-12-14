@@ -70,6 +70,7 @@ Each time something changes, the console prints a line like:
 | Two different days in one message ("mai 2 phần, kia 1 phần") | Ignored, noted. Ask the customer to send one message per order. |
 | An invalid date ("31/11") or one more than `MAX_DAYS_AHEAD` days ahead | Ignored, noted. |
 | Your own account's messages (`INCLUDE_OWN_MESSAGES=false`) | Ignored, noted. Type orders for customers in the Supabase app instead. |
+| Your own account's messages (`INCLUDE_OWN_MESSAGES=true`) | Only new or extra portions are saved, under your account's name. A change (fewer, a new total, a cancel, a note) is not saved: noted as `not_applied` with `no_sender_id`. |
 | Images, stickers, files | Skipped. |
 
 A change with no day word ("bớt 1 phần") applies to the day the message was written. A customer who ordered "mai 2 phần" and writes "bớt 1 phần" the same evening should say "mai bớt 1 phần"; otherwise the change is `not_applied` until the backend learns to find the next open order ([order-ledger](../../docs/specs/order-ledger/1.requirements.md) 9.1, planned).
@@ -142,7 +143,7 @@ sqlite3 -header -column data/intake.db \
 | Status | Meaning |
 |---|---|
 | `not_an_order` | Chat, a question, a receipt, a past day, several days, an invalid date, beyond the horizon, a change with no number (`bad quantity`), or a change the message does not say in words (`unclear change`) (see `reason`). |
-| `not_applied` | A reduce, set or cancel with no open order for that customer and day (`no_open_order`): already delivered, never ordered, or the order is on another day. Check with the customer and fix it in the Supabase app. |
+| `not_applied` | A reduce, set, cancel or note with no open order for that customer and day (`no_open_order`): already delivered, never ordered, or the order is on another day. Or a change written by the shop's own account (`no_sender_id`). Check with the customer and fix it in the Supabase app. |
 | `skipped` | From the shop's own account, or the sender's name could not be read. |
 | `failed` | Supabase refused the order as invalid (`publisher 422`), the message key was already stored with other content (`publisher 409: idempotency_conflict`, after a crash and a different second answer; the first line stands), or the model answer was unusable. |
 | `retry_cap` | The model timed out `MAX_ATTEMPTS` times on this message, or (reason `interrupted`) the assistant crashed or lost power while handling it on its last try. |
@@ -174,7 +175,7 @@ Every model call runs through Pydantic AI, pinned to one version in `pyproject.t
 
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.
 
-Layout ([design](../../docs/specs/zalo-intake/2.design.md)): `coordinator.py` is the mediator, with all retry and ack rules. `zalo_reader/`, `order_extractor/` and `order_publisher/` are the three colleagues, and `main.py` wires them.
+Layout ([design](../../docs/specs/order-intake/2.design.md)): `channels/` puts each Zalo message and spoken command in `intake_queue/`; `order_assistant/` takes them one at a time, with one intent per channel (`order_assistant/zalo/`, `order_assistant/voice/`); `order_publisher/` sends the line; `main.py` wires them. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
 
 ### Verifying the chat search (open check of T5b)
 
@@ -225,7 +226,7 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | The app shows "Chưa rõ đã ghi chưa — kiểm tra đơn" (`result_unknown`) | The command was sent to Supabase but no answer came back (Supabase slow or unreachable, or the assistant stopped at that moment). It may or may not have been saved: look at the customer's order on the board and say it again only if it did not change |
 | The app shows "Không thực hiện được lệnh" after about two minutes | The model or Supabase stayed down for the whole command; nothing was sent. Say it again once `[status] voice=` is back to normal |
 
-Each command the tool claims waits in `data/intake.db` (channel `voice`) until the app has its answer, so stopping with Ctrl+C or a crash loses none: the next start finishes it, or answers `result_unknown` if it had already been sent. The tool holds at most one voice command at a time, and a voice command goes before the next Zalo message. A command that cannot finish ends about 105 seconds after it was claimed, inside the app's 2-minute limit. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer. If you turn voice off (`VOICE_COMMANDS=0`) while a command is still waiting, Zalo messages go on as usual, a WARNING `voice_events_held` gives the number of commands kept, and they are finished the next time voice is on.
+Each command the tool claims waits in `data/intake.db` (channel `voice`) until the app has its answer, so stopping with Ctrl+C or a crash loses none: the next start finishes it, or answers `result_unknown` if it had already been sent. The tool holds at most one voice command at a time, and a voice command goes before the next Zalo message; it may wait for the one Zalo message being handled. A command that cannot finish ends about 105 seconds after it was claimed, inside the app's 2-minute limit. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer. If you turn voice off (`VOICE_COMMANDS=0`) while a command is still waiting, Zalo messages go on as usual, a WARNING `voice_events_held` gives the number of commands kept, and they are finished the next time voice is on.
 
 **Updating:** this version answers "check the order" with the Voice Command API 1.1.0. Deploy `supabase/functions/voice-commands` first, then update this tool. With an older function the tool still works, but the board says "couldn't be applied" (`voice_result_unknown_refused` in the log) where it would say "check the order".
 

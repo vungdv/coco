@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from concurrent.futures import Executor, Future
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -45,21 +44,6 @@ class MockSupabase:
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
 
-class Inline(Executor):
-    def submit(self, fn, /, *args, **kwargs):
-        f: Future = Future()
-        f.set_result(fn(*args, **kwargs))
-        return f
-
-
-class Recorder:
-    def __init__(self) -> None:
-        self.events: list = []
-
-    def notify(self, e) -> None:
-        self.events.append(e)
-
-
 @pytest.fixture(scope="module")
 def _server():
     m = MockSupabase()
@@ -73,9 +57,8 @@ def sb(_server):
     return _server
 
 
-def publisher(url: str, rec: Recorder | None = None) -> SupabaseOrderPublisher:
-    cfg = PublisherConfig(url, API_KEY, timeout_seconds=2)
-    return SupabaseOrderPublisher(rec or Recorder(), cfg, executor=Inline())
+def publisher(url: str) -> SupabaseOrderPublisher:
+    return SupabaseOrderPublisher(PublisherConfig(url, API_KEY, timeout_seconds=2))
 
 
 def test_payload_maps_fields_and_never_sends_delivered():
@@ -156,33 +139,11 @@ def test_given_a_cap_below_the_configured_timeout_then_the_post_waits_at_most_th
 
     s = Session()
     cfg = PublisherConfig("http://x", API_KEY, timeout_seconds=2)
-    p = SupabaseOrderPublisher(Recorder(), cfg, session=s)  # type: ignore[arg-type]
+    p = SupabaseOrderPublisher(cfg, session=s)  # type: ignore[arg-type]
     p.publish_now(ORDER, timeout=0.5)
     p.publish_now(ORDER, timeout=9)
     p.publish_now(ORDER)
     assert s.timeouts == [0.5, 2, 2]
-
-
-def test_publish_reports_through_the_mediator(sb):
-    rec = Recorder()
-    publisher(sb.url, rec).publish(ORDER)
-    assert rec.events == [OrderPublished(ORDER.key)]
-
-
-def test_crash_in_worker_is_reported_not_lost():
-    rec = Recorder()
-    p = publisher("http://x", rec)
-    p.publish_now = lambda o: 1 / 0  # type: ignore[method-assign]
-    p.publish(ORDER)
-    assert isinstance(rec.events[0], PublishFailed) and rec.events[0].kind is FailureKind.SYSTEMIC
-
-
-def test_real_worker_thread_returns_at_once(sb):
-    rec = Recorder()
-    p = SupabaseOrderPublisher(rec, PublisherConfig(sb.url, API_KEY, 2))
-    p.publish(ORDER)
-    p._pool.shutdown(wait=True)
-    assert rec.events == [OrderPublished(ORDER.key)]
 
 
 def test_secrets_and_text_are_never_logged(sb, caplog):
@@ -240,9 +201,8 @@ def test_no_open_order_is_not_applied_and_not_a_failure(sb):
     from dataclasses import replace
 
     sb.status, sb.body = 409, problem("no_open_order")
-    rec = Recorder()
-    publisher(sb.url, rec).publish(replace(ORDER, op=Op.REDUCE, qty=1))
-    assert rec.events == [OrderNotApplied(ORDER.key, "no_open_order")]
+    result = publisher(sb.url).publish_now(replace(ORDER, op=Op.REDUCE, qty=1))
+    assert result == OrderNotApplied(ORDER.key, "no_open_order")
 
 
 def test_idempotency_conflict_is_permanent_with_its_code(sb):

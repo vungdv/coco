@@ -10,20 +10,26 @@ never logged.
 409 answers carry a Problem Details `error`: `no_open_order` (a change with nothing open to change, nothing stored)
 becomes OrderNotApplied; `idempotency_conflict` (the key was stored with other content) is a permanent failure.
 
-Runs on its own worker thread: `publish()` returns at once and the result arrives as an event.
+One call, one result: the caller (the Order Assistant) decides what happens next, with its retry policy.
 """
 
 from __future__ import annotations
 
 import logging
 import os
-from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 import requests
 
-from zalo_order_assistant.events import FailureKind, Op, Order, OrderNotApplied, OrderPublished, PublishFailed
-from zalo_order_assistant.ports import Mediator
+from zalo_order_assistant.events import (
+    FailureKind,
+    Op,
+    Order,
+    OrderNotApplied,
+    OrderPublished,
+    PublishFailed,
+    PublishResult,
+)
 
 log = logging.getLogger(__name__)
 
@@ -31,8 +37,6 @@ SOURCE = "zalo"
 MESSAGE_MAX_CHARS = 2000
 PERMANENT_STATUSES = frozenset({400, 405, 422})
 NO_OPEN_ORDER = "no_open_order"
-
-PublishResult = OrderPublished | OrderNotApplied | PublishFailed
 
 
 @dataclass(frozen=True)
@@ -116,30 +120,9 @@ def _problem_error(resp: requests.Response) -> str | None:
 
 
 class SupabaseOrderPublisher:
-    def __init__(
-        self,
-        mediator: Mediator,
-        config: PublisherConfig,
-        *,
-        session: requests.Session | None = None,
-        executor: Executor | None = None,
-    ) -> None:
-        self._mediator = mediator
+    def __init__(self, config: PublisherConfig, *, session: requests.Session | None = None) -> None:
         self._cfg = config
         self._http = session or requests.Session()
-        self._pool = executor or ThreadPoolExecutor(max_workers=1, thread_name_prefix="publisher")
-
-    def publish(self, order: Order, traceparent: str | None = None) -> None:
-        self._pool.submit(self._run, order, traceparent)
-
-    def _run(self, order: Order, traceparent: str | None = None) -> None:
-        event: PublishResult
-        try:
-            event = self.publish_now(order, traceparent)
-        except Exception as exc:  # a bug must not lose the message: report it, the Coordinator retries
-            log.exception("publisher_crashed key=%s error_type=%s", order.key, type(exc).__name__)
-            event = PublishFailed(order.key, FailureKind.SYSTEMIC, None, type(exc).__name__)
-        self._mediator.notify(event)
 
     def publish_now(
         self, order: Order, traceparent: str | None = None, *, timeout: float | None = None
@@ -180,7 +163,3 @@ class SupabaseOrderPublisher:
                 trace,
             )
         return event
-
-    def close(self) -> None:
-        if isinstance(self._pool, ThreadPoolExecutor):
-            self._pool.shutdown(wait=False, cancel_futures=True)

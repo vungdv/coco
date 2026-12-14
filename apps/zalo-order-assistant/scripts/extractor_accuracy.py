@@ -1,4 +1,4 @@
-"""Run the fixture set through the OrderExtractor with the configured model and write an accuracy report (T4).
+"""Run the fixture set through the `zalo` intent with the configured model and write an accuracy report (T4).
 
     uv run python scripts/extractor_accuracy.py [--provider ollama|cloudflare] [--out FILE]
                                                 [--label "after T4a"] [--mode prompted|native]
@@ -15,14 +15,23 @@ import argparse
 import json
 import os
 import time
-from concurrent.futures import Executor, Future
 from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
 
-from zalo_order_assistant.events import ExtractFailed, Message, OrderExtracted
-from zalo_order_assistant.order_extractor import ExtractorConfig, create_extractor
+from zalo_order_assistant.events import FailureKind, Message, Order
+from zalo_order_assistant.order_assistant import Failure
+from zalo_order_assistant.order_assistant.reading import read_line
+from zalo_order_assistant.order_assistant.status import LaneStatus
+from zalo_order_assistant.order_assistant.zalo import ZaloConfig, ZaloIntent
+from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
+from zalo_order_assistant.shared.model_adapter import (
+    ModelInvalid,
+    ModelTimeout,
+    ModelUnavailable,
+    create_model_runtime,
+)
 from zalo_order_assistant.shared.model_adapter import runtime as model_runtime
 from zalo_order_assistant.shared.model_adapter.settings import PROVIDERS
 
@@ -30,29 +39,21 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "messages.jsonl"
 
 
-class _Inline(Executor):
-    def submit(self, fn, /, *args, **kwargs):
-        f: Future = Future()
-        f.set_result(fn(*args, **kwargs))
-        return f
-
-
-class _Null:
-    def notify(self, e) -> None: ...
-
-
 def load_cases(path: Path = FIXTURES) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def run_case(extractor, case: dict) -> dict:
+def run_case(intent: ZaloIntent, case: dict) -> dict:
     m = Message(
         f"fixture/{case['id']}", "fixture", "Khách", False, case["text"], datetime.fromisoformat(case["created"])
     )
     t0 = time.monotonic()
-    e = extractor.extract_now(m)
+    zalo_case = ZaloCase(m)
+    try:
+        e = read_line(intent, zalo_case)
+    except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
+        e = intent.model_failed(zalo_case, error)
     exp = case["expect"]
-    got_order = isinstance(e, OrderExtracted)
     row = {
         "id": case["id"],
         "text": case["text"],
@@ -60,10 +61,12 @@ def run_case(extractor, case: dict) -> dict:
         "expect": exp,
         "seconds": round(time.monotonic() - t0, 2),
     }
-    if isinstance(e, ExtractFailed):
-        row.update(got=f"FAILED {e.kind}: {e.reason}", ok_class=False, ok_op=False, ok_qty=False, ok_date=False)
-    elif got_order:
-        o = e.order
+    if isinstance(e, Failure) or (not isinstance(e, Order) and e.status == "failed"):
+        kind = e.kind if isinstance(e, Failure) else FailureKind.PERMANENT
+        got = f"FAILED {kind}: {e.reason.removeprefix('extractor: ')}"
+        row.update(got=got, ok_class=False, ok_op=False, ok_qty=False, ok_date=False)
+    elif isinstance(e, Order):
+        o = e
         row.update(
             got=f"{o.op.value} qty={o.qty} date={o.date}",
             ok_class=exp["order"],
@@ -83,10 +86,12 @@ def run_case(extractor, case: dict) -> dict:
     return row
 
 
-def evaluate(config: ExtractorConfig | None = None) -> list[dict]:
-    extractor = create_extractor(_Null(), config or ExtractorConfig.from_env())
-    extractor._pool = _Inline()  # synchronous for the report
-    return [run_case(extractor, c) for c in load_cases()]
+def evaluate(config: ZaloConfig | None = None) -> list[dict]:
+    config = config or ZaloConfig.from_env()
+    intent = ZaloIntent(
+        create_model_runtime(config.model_settings), LaneStatus("fixtures"), max_days_ahead=config.max_days_ahead
+    )
+    return [run_case(intent, c) for c in load_cases()]
 
 
 def summary(rows: list[dict]) -> dict:
@@ -168,7 +173,7 @@ def main() -> None:
     env = dict(os.environ)
     if args.provider:
         env["LLM_PROVIDER"] = args.provider
-    cfg = ExtractorConfig.from_env(env)
+    cfg = ZaloConfig.from_env(env)
     out = args.out or default_out(cfg.provider)
     rows = evaluate(cfg)
     Path(out).write_text(report(rows, cfg.model, args.label, cfg.provider), encoding="utf-8")

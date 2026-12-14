@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import logging
-from concurrent.futures import Executor, Future
 from datetime import date, datetime
 
 import pytest
 
-from zalo_order_assistant.events import VN_TZ, Message, NotAnOrder, OrderExtracted
-from zalo_order_assistant.order_extractor import OrderExtractor
-from zalo_order_assistant.order_extractor.day_words import Resolution, plain, resolve
-from zalo_order_assistant.order_extractor.llm import Answer
+from tests.order_extractor.zalo_reading import Answer, NotAnOrder, OrderExtracted, ScriptedZalo, extract_now
+from zalo_order_assistant.events import VN_TZ, Message
+from zalo_order_assistant.order_assistant.language.day_words import Resolution, plain, resolve
 
 MON = date(2026, 11, 23)
 D = date.fromisoformat
@@ -160,26 +158,9 @@ def test_resolution_type():
 # --- the extractor uses the resolver, not the model, for the date ----------------------------------------------
 
 
-class FakeLlm:
-    def __init__(self, answer):
-        self.answer, self.calls = answer, 0
-
-    def classify(self, text, created, day=None):
-        self.calls += 1
-        return self.answer
-
-
-class Inline(Executor):
-    def submit(self, fn, /, *args, **kwargs):
-        f: Future = Future()
-        f.set_result(fn(*args, **kwargs))
-        return f
-
-
 def extract(text: str, answer: Answer, created: datetime = datetime(2026, 11, 23, 9, tzinfo=VN_TZ)):
-    llm = FakeLlm(answer)
-    ex = OrderExtractor(None, llm, executor=Inline())  # type: ignore[arg-type]
-    return ex.extract_now(Message("g1/1", "Bếp", "Mai", False, text, created)), llm
+    intent = ScriptedZalo(answer)
+    return extract_now(intent, Message("g1/1", "Bếp", "Mai", False, text, created)), intent
 
 
 @pytest.mark.parametrize(

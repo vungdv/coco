@@ -14,21 +14,21 @@ ADR-0019 rule 1: it only carries. It never reads the transcript; it maps an outc
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
-from zalo_order_assistant.channels.voice.event import CHANNEL, to_event
+from zalo_order_assistant.channels.voice.client import ApiError
+from zalo_order_assistant.channels.voice.command import Command
+from zalo_order_assistant.channels.voice.event import CHANNEL, RESULT_UNKNOWN, to_event
+from zalo_order_assistant.channels.voice.ports import CommandSource
 from zalo_order_assistant.events import FailureKind
 from zalo_order_assistant.intake_queue.port import DEAD_LETTER, IntakeQueue, Record, State
 from zalo_order_assistant.shared.trace_context import new_traceparent, trace_id
-from zalo_order_assistant.voice_commands.client import ApiError
-from zalo_order_assistant.voice_commands.model import Command
-from zalo_order_assistant.voice_commands.ports import CommandSource
 
 log = logging.getLogger(__name__)
 
-RESULT_UNKNOWN = "result_unknown"
 ANSWERED_BEFORE = "answered before"
 # A Voice Command API older than 1.1.0 refuses `result_unknown` with 422; this plain failure is the answer it accepts,
 # so the board does not stay on "working" (order-intake 3.8).
@@ -59,6 +59,7 @@ class VoiceChannel:
         self._queue, self._source, self._clock = queue, source, clock
         self._budget = lease_seconds - ack_reserve_seconds
         self._unacked: dict[str, Record] = {}
+        self.answers = threading.Event()  # set when there is an answer to ack: the poller waits on it
         queue.subscribe(CHANNEL, self._on_outcome)
 
     def holding(self) -> bool:
@@ -91,7 +92,7 @@ class VoiceChannel:
             return rec
         log.warning("voice_duplicate id=%s state=%s trace_id=%s", rec.id, rec.state, trace_id(traceparent))
         if rec.state is State.SETTLED:
-            self._unacked.setdefault(rec.id, rec)
+            self._on_outcome(rec)
         elif rec.state is State.CLOSED:
             try:
                 self._report(rec.id, "failed", {"error": RESULT_UNKNOWN, "detail": ANSWERED_BEFORE}, traceparent)
@@ -133,3 +134,4 @@ class VoiceChannel:
 
     def _on_outcome(self, rec: Record) -> None:
         self._unacked.setdefault(rec.id, rec)
+        self.answers.set()

@@ -1,4 +1,4 @@
-"""Entry point: the only place that picks the concrete colleagues and wires them to the Coordinator (spec §2.2).
+"""Entry point: the only place that picks the concrete colleagues and wires them together (order-intake 2.design.md).
 
     uv run zalo-order-assistant
 
@@ -20,15 +20,18 @@ from typing import TextIO
 from dotenv import find_dotenv, load_dotenv
 
 from zalo_order_assistant.channels.voice import CHANNEL as VOICE
+from zalo_order_assistant.channels.voice import VoiceChannel, VoiceCommandClient, VoicePoller
+from zalo_order_assistant.channels.zalo import CHANNEL as ZALO
 from zalo_order_assistant.channels.zalo import ZaloChannel, import_legacy_stores
-from zalo_order_assistant.coordinator import Coordinator
 from zalo_order_assistant.intake_queue import IntakeQueue, SqliteIntakeQueue
-from zalo_order_assistant.order_extractor import ExtractorConfig, OrderExtractor, create_extractor
-from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher, create_publisher
+from zalo_order_assistant.order_assistant import OrderAssistant, Runner
+from zalo_order_assistant.order_assistant.status import LaneStatus, PipelineStatus
+from zalo_order_assistant.order_assistant.voice import VoiceConfig, VoiceIntent
+from zalo_order_assistant.order_assistant.zalo import ZaloConfig, ZaloIntent
+from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher
 from zalo_order_assistant.ports import Mediator, MessageSource
 from zalo_order_assistant.shared.model_adapter import create_model_runtime
-from zalo_order_assistant.voice_commands.wiring import VoiceConfig, create_voice_worker
-from zalo_order_assistant.voice_commands.worker import VoiceWorker
+from zalo_order_assistant.shared.retry import RetryPolicy
 from zalo_order_assistant.zalo_reader import ReaderConfig, create_reader
 
 log = logging.getLogger("zalo_order_assistant")
@@ -75,7 +78,7 @@ class PipelineConfig:
 class Config:
     pipeline: PipelineConfig
     reader: ReaderConfig
-    extractor: ExtractorConfig
+    zalo: ZaloConfig
     publisher: PublisherConfig = field(repr=False)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
 
@@ -84,14 +87,14 @@ class Config:
         return cls(
             PipelineConfig.from_env(env),
             ReaderConfig.from_env(env),
-            ExtractorConfig.from_env(env),
+            ZaloConfig.from_env(env),
             PublisherConfig.from_env(env),
             VoiceConfig.from_env(env),
         )
 
     @property
     def secrets(self) -> list[str]:
-        tokens = (self.publisher.api_key, self.extractor.cloudflare_api_token, self.voice.cloudflare_api_token)
+        tokens = (self.publisher.api_key, self.zalo.cloudflare_api_token, self.voice.cloudflare_api_token)
         return list(dict.fromkeys(s for s in tokens if s))
 
 
@@ -138,13 +141,14 @@ def status_printer(stream: TextIO | None = None):
 
 @dataclass
 class App:
-    coordinator: Coordinator
+    runner: Runner
+    assistant: OrderAssistant
+    status: PipelineStatus
     reader: MessageSource
-    extractor: OrderExtractor
     publisher: SupabaseOrderPublisher
     queue: IntakeQueue
     channel: ZaloChannel
-    voice: VoiceWorker | None = None
+    voice: VoicePoller | None = None
 
     def run(self) -> None:
         try:
@@ -156,16 +160,19 @@ class App:
                     recovery.dead_lettered,
                     recovery.redelivered,
                 )
-            if self.voice:
-                self.voice.start()
-            else:
+            if not self.voice:
                 warn_voice_held(self.queue)
-            self.coordinator.run()
+            self.status.emit()
+            try:
+                if self.voice:
+                    self.voice.start()
+                self.reader.start()
+                self.runner.run()
+            finally:
+                self.reader.stop()
+                if self.voice:
+                    self.voice.stop()  # after the runner: an answer that is due still goes out
         finally:
-            if self.voice:
-                self.voice.stop()
-            self.extractor.close()
-            self.publisher.close()
             self.queue.shutdown()
 
 
@@ -183,37 +190,67 @@ def build(
     on_status: Callable[[str], None] | None = None,
     reader_factory: Callable[[Mediator], MessageSource] | None = None,
 ) -> App:
-    """Create the intake queue, the Coordinator, the Zalo channel and the three colleagues, and wire them.
+    """Create the intake queue, the two channels, the intents and the Order Assistant, and wire them.
     `reader_factory` replaces the Zalo Reader (for example with a Reader that replays recorded messages); it gets the
     Zalo channel as its mediator."""
     queue = SqliteIntakeQueue(config.pipeline.queue_db_path, max_attempts=config.pipeline.max_attempts)
     import_legacy_stores(queue, config.reader.state_db_path, config.pipeline.audit_db_path)
-    coordinator = Coordinator(
-        queue,
+    retry = RetryPolicy(max_seconds=config.pipeline.retry_max_backoff_seconds)  # every outbound call's
+    publisher = SupabaseOrderPublisher(config.publisher)
+
+    status = PipelineStatus(lambda: _open(queue, ZALO), on_status)
+    zalo = ZaloIntent(
+        create_model_runtime(config.zalo.model_settings),
+        status,
         include_own_messages=config.pipeline.include_own_messages,
-        max_backoff_seconds=config.pipeline.retry_max_backoff_seconds,
-        on_status=on_status,
-        skip_channels=() if config.voice.enabled else (VOICE,),  # voice off: its leftover events wait, Zalo goes on
+        max_days_ahead=config.zalo.max_days_ahead,
     )
-    channel = ZaloChannel(queue, coordinator)
-    source = reader_factory(channel) if reader_factory else create_reader(channel, config.reader, channel)
-    extractor = create_extractor(coordinator, config.extractor)
-    publisher = create_publisher(coordinator, config.publisher)
-    coordinator.attach(source, extractor, publisher)
-    voice = None
-    if config.voice.enabled:
-        voice = create_voice_worker(  # on the same queue; built before App.run's recover() (order-intake slice 2)
-            config.voice, config.publisher, create_model_runtime(config.voice.model_settings), on_status, queue
+    voice_intent, voice_channel = None, None
+    if config.voice.enabled:  # the channel subscribes here, before App.run's recover()
+        voice_intent = VoiceIntent(create_model_runtime(config.voice.model_settings), LaneStatus("voice", on_status))
+        client = VoiceCommandClient(
+            config.publisher.supabase_url, config.publisher.api_key, config.publisher.timeout_seconds
         )
-    return App(coordinator, source, extractor, publisher, queue, channel, voice)
+        voice_channel = VoiceChannel(queue, client)
+
+    assistant = OrderAssistant(
+        queue,
+        [zalo, voice_intent] if voice_intent else [zalo],
+        publisher,
+        retry=retry,
+        skip=() if voice_intent else (VOICE,),  # voice off: its leftover events wait, Zalo goes on
+    )
+    runner = Runner(
+        assistant,
+        statuses=[status, voice_intent.status] if voice_intent else [status],
+        on_reader=status.reader,
+    )
+    channel = ZaloChannel(queue, runner)
+    reader = reader_factory(channel) if reader_factory else create_reader(channel, config.reader, channel)
+    voice = None
+    if voice_intent and voice_channel:
+        voice = VoicePoller(
+            voice_channel,
+            wake=runner.wake,
+            set_state=voice_intent.status.set,
+            retry=retry,
+            poll_seconds=config.voice.poll_seconds,
+        )
+    return App(runner, assistant, status, reader, publisher, queue, channel, voice)
+
+
+def _open(queue: IntakeQueue, channel: str) -> int:
+    """Events of one channel not yet settled, the one in flight included (the status line's `queued`)."""
+    s = queue.stats().get(channel)
+    return s.open if s else 0
 
 
 def log_startup(config: Config) -> None:
     log.info(
         "starting chat=%s provider=%s model=%s backfill_days=%g max_attempts=%d include_own=%s voice=%s",
         "configured" if config.reader.zalo_chat else "the open group",
-        config.extractor.provider,
-        config.extractor.model,
+        config.zalo.provider,
+        config.zalo.model,
         config.reader.backfill_days,
         config.pipeline.max_attempts,
         config.pipeline.include_own_messages,
@@ -240,7 +277,7 @@ def main() -> None:
 
     def stop(signum: int, _frame: object) -> None:
         log.info("stopping (signal %d)", signum)
-        app.coordinator.stop()
+        app.runner.stop()
 
     signal.signal(signal.SIGINT, stop)
     signal.signal(signal.SIGTERM, stop)

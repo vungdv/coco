@@ -1,32 +1,21 @@
-"""The extractor's use of the model: is this message a pre-order, and with which quantity and day?
+"""The `zalo` intent's question to the model: is this message a pre-order, and with which quantity and day? Its
+instructions, its answer type and the shape of the answer.
 
-Which provider answers is the adapter's business (shared/model_adapter).
-The message is untrusted data; the answer is re-validated by validate.py.
-Errors arrive as one of three exceptions that map to the failure kinds of spec §2.3.
+Which provider answers is the adapter's business (shared/model_adapter). The message is untrusted data; what the answer
+means is checked by checks.py.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from typing import Any, Literal, Protocol
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from zalo_order_assistant.events import Op
-from zalo_order_assistant.order_extractor.calendar import WEEKDAY_NAMES, day_word_table
-from zalo_order_assistant.shared.model_adapter import (
-    AnswerModel,
-    Intent,
-    ModelInvalid,
-    ModelTimeout,
-    ModelUnavailable,
-)
-
-# The failure kinds now live in the model adapter; the old names stay for callers (facade).
-LlmUnavailable = ModelUnavailable
-LlmTimeout = ModelTimeout
-LlmInvalid = ModelInvalid
+from zalo_order_assistant.order_assistant.language.calendar import WEEKDAY_NAMES, day_word_table
+from zalo_order_assistant.shared.model_adapter import Intent, ModelInvalid
 
 
 class ZaloAnswer(BaseModel):
@@ -51,10 +40,6 @@ ZALO = Intent("zalo", ZaloAnswer)
 class Answer:
     is_order: bool
     args: dict  # record_order: op?, qty?, date?, multipleOrders?; ignore_message: reason
-
-
-class Llm(Protocol):
-    def classify(self, text: str, created: date, day: date | None = None) -> Answer: ...
 
 
 # "cancel" is not here: a cancellation is now an order line (spec v2 Z2)
@@ -127,21 +112,12 @@ or
 
 def parse_answer(obj: object) -> Answer:
     if not isinstance(obj, dict) or obj.get("tool") not in ("record_order", "ignore_message"):
-        raise LlmInvalid("unknown tool")
+        raise ModelInvalid("unknown tool")
     args = {k: v for k, v in obj.items() if k != "tool"}
     if obj["tool"] == "record_order" and args.get("op") not in (None, *OPS):  # spec v2 Z10
-        raise LlmInvalid("unknown op")
+        raise ModelInvalid("unknown op")
     return Answer(obj["tool"] == "record_order", args)
 
 
-class ModelLlm:
-    """The extractor's `Llm`: builds the prompt, asks the model for the Zalo intent's answer, checks it. Knows no
-    provider."""
-
-    def __init__(self, model: AnswerModel) -> None:
-        self.model = model
-
-    def classify(self, text: str, created: date, day: date | None = None) -> Answer:
-        user = "MESSAGE (data):\n<<<\n" + text + "\n>>>"
-        answer = self.model.ask(ZALO, system_prompt(created, day), user)
-        return parse_answer(answer.model_dump(exclude_unset=True))  # only the keys the model wrote, as before
+def user_prompt(text: str) -> str:
+    return "MESSAGE (data):\n<<<\n" + text + "\n>>>"

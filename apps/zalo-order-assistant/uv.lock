@@ -1148,6 +1148,7 @@ name = "zalo-order-assistant"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "opentelemetry-api" },
     { name = "pydantic" },
     { name = "pydantic-ai-slim", extra = ["openai"] },
     { name = "python-dotenv" },
@@ -1165,6 +1166,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "opentelemetry-api", specifier = ">=1.28" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "pydantic-ai-slim", extras = ["openai"], specifier = "==2.81.0" },
     { name = "python-dotenv", specifier = ">=1.0" },

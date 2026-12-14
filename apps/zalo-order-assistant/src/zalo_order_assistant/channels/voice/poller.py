@@ -65,18 +65,24 @@ class VoicePoller:
 
     def run(self) -> None:
         try:
-            while True:
-                self.channel.answers.clear()
-                if self.ack():
-                    continue
-                if self._stopping.is_set():
-                    return
-                if self.channel.holding():  # the Order Assistant has it: wait for its outcome
-                    self._idle(self._held_check_seconds)
-                elif not self.claim():
-                    self._idle(self._poll_seconds)
+            while (idle := self.turn()) is not None:
+                if idle:
+                    self._idle(idle)
         except Stopped:
             pass  # a held command stays in the queue, with no try counted; the next start goes on
+
+    def turn(self) -> float | None:
+        """One turn of the loop, without its idle wait: send the answer that is due, else claim when nothing is held.
+        Returns how long to idle before the next turn (0: not at all), or None to end. It waits only between the tries
+        of a failing claim or ack, and then may raise Stopped."""
+        self.channel.answers.clear()  # before looking: an answer that arrives from here on ends the idle wait
+        if self.ack():
+            return 0.0
+        if self._stopping.is_set():
+            return None
+        if self.channel.holding():  # the Order Assistant has it: wait for its outcome
+            return self._held_check_seconds
+        return 0.0 if self.claim() else self._poll_seconds
 
     def ack(self) -> bool:
         """Send the oldest answer that is due and close its event. False when none is due."""

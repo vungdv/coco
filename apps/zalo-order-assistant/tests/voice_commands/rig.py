@@ -1,9 +1,10 @@
 """The voice lane for tests, built from the production parts: the intake queue, the voice channel and its poller, the
 `voice` intent, the Order Assistant and its runner. Only the Voice Command API, the model and the Order API are fakes.
 
-`run_once` drives the same parts in one thread, so a fake clock can stand for every wait: ack what is settled, try the
-voice event that is due, wait for its retry, and claim only when nothing voice is held. `start` and `stop` run the
-production threads. Test support only.
+The loop is the production one: `run` is `VoicePoller.run`, and `run_once` takes its turns (`VoicePoller.turn`), so
+what is acked, claimed or waited for is decided there and nowhere else. In one thread, the poller's waits are the Order
+Assistant's turn, and a fake clock can stand for every wait. `start` and `stop` run the production threads. Test support
+only.
 """
 
 from __future__ import annotations
@@ -20,9 +21,6 @@ from zalo_order_assistant.order_assistant.voice import VoiceIntent
 from zalo_order_assistant.order_assistant.voice.model import Parsed
 from zalo_order_assistant.order_assistant.voice.prompt import VoiceAnswer
 from zalo_order_assistant.shared.retry import RetryPolicy
-
-POLL_SECONDS = 2.0
-HELD_CHECK_SECONDS = 0.5
 
 
 class ScriptedModel:
@@ -62,51 +60,53 @@ class VoiceRig:
             self.queue, [intent], publisher, retry=RetryPolicy(), skip=("zalo",), clock=clock
         )
         self.runner = Runner(self.assistant, statuses=[status], tick_seconds=0.01)
-        self.poller = VoicePoller(
-            self.channel, wake=self.runner.wake, set_state=status.set, retry=RetryPolicy(), wait=wait
-        )
-        self._wait = wait
+        self._status, self._wait = status, wait
+        self.poller = self._poller(wait=self._worker_turn)
         self._main: threading.Thread | None = None
+
+    def _poller(self, wait) -> VoicePoller:
+        return VoicePoller(
+            self.channel, wake=self.runner.wake, set_state=self._status.set, retry=RetryPolicy(), wait=wait
+        )
 
     # --- one thread ---------------------------------------------------------------------------------------------------
 
-    def run_once(self) -> bool:
-        """Finish what the voice lane holds, or claim one command and finish it. False when there was nothing."""
-        if self._drain():
-            return True
-        if not self.poller.claim():
-            return False
-        self._drain()
-        return True
-
     def run(self) -> None:
-        try:
-            while not self.poller.stopping:
-                if not self.run_once():
-                    self.poller.sleep(POLL_SECONDS)
-        except Stopped:
-            pass
+        self.poller.run()
 
-    def _drain(self) -> bool:
+    def run_once(self) -> bool:
+        """Turns of the production loop until one command is answered and closed. False when there was none."""
         did = False
-        while True:
-            if self.channel.unacked():
-                self.poller.ack()
-            elif self.poller.stopping:
-                raise Stopped
-            elif self.assistant.step():
-                if delay := self.assistant.due_in():
-                    self.poller.sleep(delay)
-            elif self.channel.has_open():
-                self.poller.sleep(self.assistant.due_in() or HELD_CHECK_SECONDS)
-                continue
-            else:
-                return did
-            did = True
+        try:
+            while True:
+                if did and not self.channel.holding():
+                    return True
+                holding = self.channel.holding()
+                idle = self.poller.turn()
+                assert idle is not None, "asked to stop"
+                if not idle:
+                    did = True
+                elif not holding:  # the claim brought nothing
+                    return did
+                else:
+                    self.poller.sleep(idle)
+        except Stopped:
+            return did
+
+    def _worker_turn(self, seconds: float) -> bool:
+        """The poller's wait. While a command is open this is when the Order Assistant runs: it tries what is due, and
+        the wait is then the one until its retry. True when asked to stop."""
+        if self.channel.has_open() and not self.poller.stopping:
+            tried = self.assistant.step()
+            seconds = self.assistant.due_in() or (0.0 if tried else seconds)
+        if not seconds:
+            return self.poller.stopping
+        return self._wait(seconds) if self._wait else False
 
     # --- the production threads ---------------------------------------------------------------------------------------
 
     def start(self) -> None:
+        self.poller = self._poller(wait=self._wait)  # real threads: the runner's is the worker's turn
         self.poller.start()
         self._main = threading.Thread(target=self.runner.run, name="assistant", daemon=True)
         self._main.start()

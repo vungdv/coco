@@ -17,7 +17,7 @@ from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, OrderPublished
 from zalo_order_assistant.intake_queue import SqliteIntakeQueue, State
-from zalo_order_assistant.order_assistant.voice.model import Parsed
+from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelUnavailable
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)

@@ -12,8 +12,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict
 
 from zalo_order_assistant.order_assistant.voice.checks import OPS
-from zalo_order_assistant.order_assistant.voice.model import Parsed
-from zalo_order_assistant.shared.model_adapter import Intent, ModelInvalid
+from zalo_order_assistant.order_assistant.voice.types import Parsed
+from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelQuery
 
 REASONS = ("unclear", "several")
 
@@ -67,7 +67,7 @@ class VoiceAnswer(BaseModel):
     reason: Any = None
 
 
-VOICE = Intent("voice", VoiceAnswer)
+VOICE_QUERY = ModelQuery("voice", VoiceAnswer)
 
 
 def parse_answer(obj: object) -> Parsed | str:

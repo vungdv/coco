@@ -21,7 +21,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from zalo_order_assistant.events import FailureKind, Message, Order
-from zalo_order_assistant.order_assistant import Failure
+from zalo_order_assistant.order_assistant import RetryableFailure
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.zalo import ZaloConfig, ZaloIntent
@@ -61,8 +61,8 @@ def run_case(intent: ZaloIntent, case: dict) -> dict:
         "expect": exp,
         "seconds": round(time.monotonic() - t0, 2),
     }
-    if isinstance(e, Failure) or (not isinstance(e, Order) and e.status == "failed"):
-        kind = e.kind if isinstance(e, Failure) else FailureKind.PERMANENT
+    if isinstance(e, RetryableFailure) or (not isinstance(e, Order) and e.status == "failed"):
+        kind = e.kind if isinstance(e, RetryableFailure) else FailureKind.PERMANENT
         got = f"FAILED {kind}: {e.reason.removeprefix('extractor: ')}"
         row.update(got=got, ok_class=False, ok_op=False, ok_qty=False, ok_date=False)
     elif isinstance(e, Order):

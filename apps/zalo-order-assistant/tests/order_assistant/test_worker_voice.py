@@ -16,8 +16,8 @@ from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied,
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.voice import VoiceConfig, VoiceIntent
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase
-from zalo_order_assistant.order_assistant.voice.model import Parsed
 from zalo_order_assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, parse_answer
+from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.order_publisher.publisher import build_payload
 from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 

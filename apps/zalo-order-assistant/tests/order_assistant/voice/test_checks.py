@@ -6,8 +6,8 @@ import pytest
 
 from zalo_order_assistant.channels.voice import DayOrder
 from zalo_order_assistant.order_assistant.voice.checks import check, numbers
-from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
 from zalo_order_assistant.order_assistant.voice.names import Ambiguous, Match, NoMatch, resolve_customer
+from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection
 
 ORDERS = [
     DayOrder("zalo:111", "Lê Hương"), DayOrder("zalo:222", "Hương Giang"), DayOrder("zalo:333", "Chị Mai"),
@@ -90,7 +90,7 @@ def test_given_what_was_said_then_it_passes(text, customer, op, qty):
     ],
 )
 def test_given_something_the_text_does_not_say_then_refused(text, customer, op, qty, detail):
-    assert checked(text, customer, op, qty) == Failed("not_understood", detail)
+    assert checked(text, customer, op, qty) == VoiceRejection("not_understood", detail)
 
 
 def test_given_the_day_said_is_the_day_on_screen_then_it_passes():

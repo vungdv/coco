@@ -17,7 +17,7 @@ from zalo_order_assistant.intake_queue.port import Outcome, Record
 
 
 @dataclass(frozen=True)
-class Failure:
+class RetryableFailure:
     """A try that failed and is worth another: the retry policy decides when, and the kind whether it counts."""
 
     kind: FailureKind  # SYSTEMIC counts no try; PER_MESSAGE counts one
@@ -78,9 +78,9 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         ...
 
     # --- failures -----------------------------------------------------------------------------------------------------
-    def model_failed(self, case: Case, error: Exception) -> Failure | Outcome: ...
-    def send_failed(self, result: PublishFailed) -> Failure: ...
-    def crashed(self, case: Case, stage: str, sent: bool, error: Exception) -> Failure | Outcome | None:
+    def model_failed(self, case: Case, error: Exception) -> RetryableFailure | Outcome: ...
+    def send_failed(self, result: PublishFailed) -> RetryableFailure: ...
+    def crashed(self, case: Case, stage: str, sent: bool, error: Exception) -> RetryableFailure | Outcome | None:
         """A bug while handling ("read" or "send"). None lets it escape: an unclean exit, which counts a try."""
         ...
 
@@ -89,7 +89,7 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         ...
 
     # --- what it records ----------------------------------------------------------------------------------------------
-    def retry_event(self, failure: Failure) -> str | None:
+    def retry_event(self, failure: RetryableFailure) -> str | None:
         """The log event name of a retry, or None to log nothing."""
         ...
 

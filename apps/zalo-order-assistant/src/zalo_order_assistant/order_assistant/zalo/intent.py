@@ -19,7 +19,7 @@ from zalo_order_assistant.events import (
     PublishFailed,
 )
 from zalo_order_assistant.intake_queue.port import DEAD_LETTER, Outcome, Record
-from zalo_order_assistant.order_assistant.intent import Failure, Status
+from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import (
     FAILED,
     NOT_APPLIED,
@@ -32,7 +32,7 @@ from zalo_order_assistant.order_assistant.outcomes import (
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
 from zalo_order_assistant.order_assistant.zalo.checks import Checked, check
 from zalo_order_assistant.order_assistant.zalo.guards import guard
-from zalo_order_assistant.order_assistant.zalo.prompt import ZALO, ZaloAnswer, system_prompt, user_prompt
+from zalo_order_assistant.order_assistant.zalo.prompt import ZALO_QUERY, ZaloAnswer, system_prompt, user_prompt
 from zalo_order_assistant.order_assistant.zalo.resolve import resolve
 from zalo_order_assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
 from zalo_order_assistant.shared.trace_context import trace_id
@@ -74,7 +74,7 @@ class ZaloIntent:
     def ask(self, case: ZaloCase, timeout: float | None) -> ZaloAnswer:
         assert case.created is not None, "the guards run first"
         return self.model.ask(
-            ZALO, system_prompt(case.created, case.day), user_prompt(case.message.text), timeout=timeout
+            ZALO_QUERY, system_prompt(case.created, case.day), user_prompt(case.message.text), timeout=timeout
         )
 
     def check(self, case: ZaloCase, answer: ZaloAnswer) -> Checked | Outcome:
@@ -96,39 +96,41 @@ class ZaloIntent:
             return not_applied(result.reason)
         return failed(_publisher_reason(result))
 
-    def model_failed(self, case: ZaloCase, error: Exception) -> Failure | Outcome:
+    def model_failed(self, case: ZaloCase, error: Exception) -> RetryableFailure | Outcome:
         key = case.message.key
         if isinstance(error, ModelUnavailable):
             log.warning("extract_failed key=%s kind=SYSTEMIC reason=%s", key, error)
-            return Failure(FailureKind.SYSTEMIC, f"extractor: {error}", PipelineState.EXTRACTOR_UNAVAILABLE)
+            return RetryableFailure(FailureKind.SYSTEMIC, f"extractor: {error}", PipelineState.EXTRACTOR_UNAVAILABLE)
         if isinstance(error, ModelTimeout):
             log.warning("extract_failed key=%s kind=PER_MESSAGE reason=%s", key, error)
-            return Failure(FailureKind.PER_MESSAGE, f"extractor: {error}")
+            return RetryableFailure(FailureKind.PER_MESSAGE, f"extractor: {error}")
         assert isinstance(error, ModelInvalid)
         log.warning("extract_failed key=%s kind=PERMANENT reason=%s", key, error)
         return failed(f"extractor: invalid output: {error}")
 
-    def send_failed(self, result: PublishFailed) -> Failure:
+    def send_failed(self, result: PublishFailed) -> RetryableFailure:
         state = (
             PipelineState.PUBLISHER_UNAUTHORIZED if result.status in (401, 403) else PipelineState.PUBLISHER_UNAVAILABLE
         )
-        return Failure(FailureKind.SYSTEMIC, _publisher_reason(result), state)
+        return RetryableFailure(FailureKind.SYSTEMIC, _publisher_reason(result), state)
 
-    def crashed(self, case: ZaloCase, stage: str, sent: bool, error: Exception) -> Failure | None:
+    def crashed(self, case: ZaloCase, stage: str, sent: bool, error: Exception) -> RetryableFailure | None:
         """A bug must not lose the message: reading it counts a try; sending its line is retried like an outage."""
         name, key = type(error).__name__, case.message.key
         if stage == "read":
             log.error("extractor_crashed key=%s error_type=%s", key, name, exc_info=error)
-            return Failure(FailureKind.PER_MESSAGE, f"extractor: crash {name}")
+            return RetryableFailure(FailureKind.PER_MESSAGE, f"extractor: crash {name}")
         if stage == "send":
             log.error("publisher_crashed key=%s error_type=%s", key, name, exc_info=error)
-            return Failure(FailureKind.SYSTEMIC, f"publisher network: {name}", PipelineState.PUBLISHER_UNAVAILABLE)
+            return RetryableFailure(
+                FailureKind.SYSTEMIC, f"publisher network: {name}", PipelineState.PUBLISHER_UNAVAILABLE
+            )
         return None
 
     def expired(self, case: ZaloCase, sent: bool, reason: str) -> Outcome:
         raise AssertionError("a Zalo message has no deadline")
 
-    def retry_event(self, failure: Failure) -> str | None:
+    def retry_event(self, failure: RetryableFailure) -> str | None:
         return "message_retry" if failure.kind is FailureKind.PER_MESSAGE else None
 
     def settled(self, case: ZaloCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:

@@ -23,21 +23,21 @@ from zalo_order_assistant.events import (
     PublishFailed,
 )
 from zalo_order_assistant.intake_queue.port import Outcome, Record
-from zalo_order_assistant.order_assistant.intent import Failure, Status
+from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import done, failed
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase
 from zalo_order_assistant.order_assistant.voice.checks import NOT_UNDERSTOOD, check
 from zalo_order_assistant.order_assistant.voice.guards import guard
-from zalo_order_assistant.order_assistant.voice.model import Failed, Parsed
 from zalo_order_assistant.order_assistant.voice.names import resolve_customer
 from zalo_order_assistant.order_assistant.voice.prompt import (
     SYSTEM_PROMPT,
-    VOICE,
+    VOICE_QUERY,
     VoiceAnswer,
     parse_answer,
     user_prompt,
 )
 from zalo_order_assistant.order_assistant.voice.resolve import add_instead, done_result, plan
+from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection
 from zalo_order_assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
 from zalo_order_assistant.shared.trace_context import trace_id
 
@@ -58,7 +58,7 @@ class VoiceIntent:
         return VoiceCase(*to_command(rec.event), traceparent=rec.event.traceparent)
 
     def invalid(self) -> Outcome:
-        return _failed(Failed(ASSISTANT_ERROR, "invalid event"))
+        return _failed(VoiceRejection(ASSISTANT_ERROR, "invalid event"))
 
     def deadline(self, case: VoiceCase) -> float | None:
         return case.deadline
@@ -72,21 +72,21 @@ class VoiceIntent:
 
     def ask(self, case: VoiceCase, timeout: float | None) -> VoiceAnswer:
         transcript = case.command.transcript.strip()
-        return self.model.ask(VOICE, SYSTEM_PROMPT, user_prompt(transcript), timeout=timeout)
+        return self.model.ask(VOICE_QUERY, SYSTEM_PROMPT, user_prompt(transcript), timeout=timeout)
 
     def check(self, case: VoiceCase, answer: VoiceAnswer) -> Parsed | Outcome:
         read = parse_answer(answer.model_dump(exclude_unset=True))
         if isinstance(read, str):  # not a command, for the reason the model gives
-            return _failed(Failed(NOT_UNDERSTOOD, read))
+            return _failed(VoiceRejection(NOT_UNDERSTOOD, read))
         command = case.command
         checked = check(
             read, command.transcript.strip(), command.delivery_date, command.created_at.astimezone(VN_TZ).date()
         )
-        return _failed(checked) if isinstance(checked, Failed) else checked
+        return _failed(checked) if isinstance(checked, VoiceRejection) else checked
 
     def resolve(self, case: VoiceCase, checked: Parsed) -> Order | Outcome:
         order = plan(case.command, checked, resolve_customer(checked.customer, case.command.orders))
-        return _failed(order) if isinstance(order, Failed) else order
+        return _failed(order) if isinstance(order, VoiceRejection) else order
 
     def fallback(self, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Order | None:
         """V8: a total with nothing open, or a replay of a run that already fell back (the key holds that add), is
@@ -104,22 +104,22 @@ class VoiceIntent:
             body = result.body or {}
             return done(str(body.get("id")) if body.get("id") else None, done_result(body))
         if isinstance(result, OrderNotApplied):
-            return _failed(Failed("no_open_order"))
-        return _failed(Failed("order_api_error", f"{result.status} {result.reason}"))
+            return _failed(VoiceRejection("no_open_order"))
+        return _failed(VoiceRejection("order_api_error", f"{result.status} {result.reason}"))
 
-    def model_failed(self, case: VoiceCase, error: Exception) -> Failure | Outcome:
+    def model_failed(self, case: VoiceCase, error: Exception) -> RetryableFailure | Outcome:
         if isinstance(error, ModelUnavailable):
-            return Failure(FailureKind.SYSTEMIC, "model unavailable", PipelineState.EXTRACTOR_UNAVAILABLE)
+            return RetryableFailure(FailureKind.SYSTEMIC, "model unavailable", PipelineState.EXTRACTOR_UNAVAILABLE)
         if isinstance(error, ModelTimeout):
-            return Failure(FailureKind.PER_MESSAGE, "model timeout")
+            return RetryableFailure(FailureKind.PER_MESSAGE, "model timeout")
         assert isinstance(error, ModelInvalid)
-        return _failed(Failed(NOT_UNDERSTOOD, "invalid output"))
+        return _failed(VoiceRejection(NOT_UNDERSTOOD, "invalid output"))
 
-    def send_failed(self, result: PublishFailed) -> Failure:
+    def send_failed(self, result: PublishFailed) -> RetryableFailure:
         state = (
             PipelineState.PUBLISHER_UNAUTHORIZED if result.status in (401, 403) else PipelineState.PUBLISHER_UNAVAILABLE
         )
-        return Failure(FailureKind.SYSTEMIC, f"publisher {result.status or result.reason}", state)
+        return RetryableFailure(FailureKind.SYSTEMIC, f"publisher {result.status or result.reason}", state)
 
     def crashed(self, case: VoiceCase, stage: str, sent: bool, error: Exception) -> Outcome:
         """A bug must not leave the chef on "working" (V9)."""
@@ -135,14 +135,14 @@ class VoiceIntent:
         """`result_unknown` if a line went out with no final answer, else an assistant error."""
         if sent:
             return failed(RESULT_UNKNOWN, {"error": RESULT_UNKNOWN, "detail": reason})
-        return _failed(Failed(ASSISTANT_ERROR, reason))
+        return _failed(VoiceRejection(ASSISTANT_ERROR, reason))
 
-    def retry_event(self, failure: Failure) -> str | None:
+    def retry_event(self, failure: RetryableFailure) -> str | None:
         return "voice_retry"
 
     def settled(self, case: VoiceCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
         pass  # the worker's `event_settled` line records the decision; the channel acks it
 
 
-def _failed(why: Failed) -> Outcome:
+def _failed(why: VoiceRejection) -> Outcome:
     return failed(why.error, why.result())

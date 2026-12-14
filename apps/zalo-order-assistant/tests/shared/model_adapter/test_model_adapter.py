@@ -30,8 +30,8 @@ from pydantic_ai.models.openai import OpenAIChatModel
 
 from zalo_order_assistant.main import setup_logging
 from zalo_order_assistant.shared.model_adapter import (
-    Intent,
     ModelInvalid,
+    ModelQuery,
     ModelRuntime,
     ModelSettings,
     ModelTimeout,
@@ -39,7 +39,7 @@ from zalo_order_assistant.shared.model_adapter import (
     create_model_runtime,
 )
 from zalo_order_assistant.shared.model_adapter import runtime as runtime_module
-from zalo_order_assistant.shared.model_adapter.failures import to_failure
+from zalo_order_assistant.shared.model_adapter.error_map import to_model_error
 from zalo_order_assistant.shared.model_adapter.providers import build_model
 
 
@@ -48,7 +48,7 @@ class Reply(BaseModel):
     n: Any = None
 
 
-ASK = Intent("test", Reply)
+ASK = ModelQuery("test", Reply)
 TOKEN = "cf-SECRET-TOKEN"
 LOCAL = ModelSettings("ollama", "qwen", 5, "http://o/")
 HOSTED = ModelSettings("cloudflare", "@cf/m", 5, cloudflare_account_id="acct", cloudflare_api_token=TOKEN)
@@ -292,8 +292,8 @@ def test_given_a_tool_call_reply_then_the_tool_call_limit_stops_it_after_one_req
     """Risk: the model calls a tool it was never offered and the runtime goes on (looks it up, asks again) instead of
     stopping at the limit of no tool calls (rule 5 and 8)."""
     seen: list[type] = []
-    real = runtime_module.to_failure
-    monkeypatch.setattr(runtime_module, "to_failure", lambda e, p: (seen.append(type(e)), real(e, p))[1])
+    real = runtime_module.to_model_error
+    monkeypatch.setattr(runtime_module, "to_model_error", lambda e, p: (seen.append(type(e)), real(e, p))[1])
     wire = Wire(answer(content=None, tool_calls=TOOL_CALL))
     with pytest.raises(ModelInvalid, match="^not json$"):
         runtime(settings, wire).ask(ASK, "s", "u")
@@ -328,8 +328,8 @@ def test_given_any_call_then_it_runs_with_one_request_no_tool_calls_and_no_retry
     ],
 )
 def test_given_a_runtime_error_with_no_http_reply_then_it_maps_as_documented(error, kind, reason):
-    """Risk: a runtime error the fake transport cannot produce maps to another kind (failures.py table)."""
-    failure = to_failure(error, "ollama")
+    """Risk: a runtime error the fake transport cannot produce maps to another kind (error_map.py table)."""
+    failure = to_model_error(error, "ollama")
     assert isinstance(failure, kind) and str(failure) == reason
 
 

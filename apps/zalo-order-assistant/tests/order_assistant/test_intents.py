@@ -38,7 +38,7 @@ from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, 
 from zalo_order_assistant.order_assistant import OrderAssistant
 from zalo_order_assistant.order_assistant.status import LaneStatus, PipelineStatus
 from zalo_order_assistant.order_assistant.voice import VoiceIntent
-from zalo_order_assistant.order_assistant.voice.model import Parsed
+from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.order_assistant.zalo import ZaloIntent
 from zalo_order_assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
 from zalo_order_assistant.shared.retry import RetryPolicy

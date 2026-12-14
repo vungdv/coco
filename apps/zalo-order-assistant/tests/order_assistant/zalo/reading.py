@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from zalo_order_assistant.events import FailureKind, Message, Order
-from zalo_order_assistant.order_assistant import Failure
+from zalo_order_assistant.order_assistant import RetryableFailure
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.zalo import ZaloIntent
@@ -73,7 +73,7 @@ def extract_now(intent: ZaloIntent, message: Message) -> OrderExtracted | NotAnO
         return OrderExtracted(result)
     assert result is not None
     reason = result.reason.removeprefix("extractor: ")
-    if isinstance(result, Failure):
+    if isinstance(result, RetryableFailure):
         return ExtractFailed(message.key, result.kind, reason)
     if result.status == "failed":
         return ExtractFailed(message.key, FailureKind.PERMANENT, reason)

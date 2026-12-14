@@ -38,7 +38,9 @@ class Rejected:
 
 
 def _as_int(raw: object) -> int | None:
-    """The model's number as an int: a whole float or a string of digits counts, a bool does not. None otherwise."""
+    """The model's number as an int: a whole float or a string of digits counts, a bool does not. None otherwise.
+
+    A digit string that `int()` cannot read, such as "²", raises ValueError, as it did before `_as_int`."""
     if isinstance(raw, bool):
         return None
     if isinstance(raw, float) and raw.is_integer():

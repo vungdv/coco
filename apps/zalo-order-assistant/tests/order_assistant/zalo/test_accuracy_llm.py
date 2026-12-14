@@ -53,9 +53,9 @@ def test_report_names_the_provider_it_measured():
 
 
 def test_given_a_fixture_case_when_the_script_reads_it_then_the_case_has_its_created_day_as_open_builds_it():
-    """Guards the accuracy script against a `ZaloCase` it cannot build (it is not type-checked): no model needed."""
+    """The accuracy script builds its case as `open()` does, with the created day, and reads it: no model needed."""
     intent = ScriptedZalo(Answer(True, {"qty": 2}))
-    case = load_cases()[2]  # "mai lấy 2 phần", created 2026-11-23: an add of 2 for 2026-11-24
+    case = next(c for c in load_cases() if c["id"] == 3)  # "mai lấy 2 phần", created 2026-11-23: 2 for the 24th
     row = extractor_accuracy.run_case(intent, case)
     assert intent.created == date(2026, 11, 23)
     assert row["got"] == "add qty=2 date=2026-11-24"

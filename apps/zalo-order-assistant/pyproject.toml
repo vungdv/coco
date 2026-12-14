@@ -56,7 +56,7 @@ max-complexity = 12
 
 [tool.mypy]
 python_version = "3.12"
-packages = ["zalo_order_assistant"]
+files = ["src", "scripts"]
 mypy_path = "src"
 check_untyped_defs = true
 warn_unused_ignores = true

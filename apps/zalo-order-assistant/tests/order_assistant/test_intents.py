@@ -21,7 +21,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 import zalo_order_assistant
-from tests.voice_commands.rig import VoiceRig
+from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import Command, DayOrder, to_event
 from zalo_order_assistant.channels.zalo import to_event as zalo_event
 from zalo_order_assistant.events import (

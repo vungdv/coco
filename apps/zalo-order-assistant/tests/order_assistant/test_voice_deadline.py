@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from tests.voice_commands.rig import VoiceRig
+from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import ApiError, Command, DayOrder, to_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
 from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, State

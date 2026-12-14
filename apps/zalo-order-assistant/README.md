@@ -175,7 +175,20 @@ Every model call runs through Pydantic AI, pinned to one version in `pyproject.t
 
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.
 
-Layout ([design](../../docs/specs/order-intake/2.design.md)): `channels/` puts each Zalo message and spoken command in `intake_queue/`; `order_assistant/` takes them one at a time, with one intent per channel (`order_assistant/zalo/`, `order_assistant/voice/`); `order_publisher/` sends the line; `main.py` wires them. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
+### Code map
+
+One input's path through `src/zalo_order_assistant/`, in run order. The [Components](../../docs/specs/order-intake/2.design.md#components) diagram shows the same path.
+
+1. `zalo_reader/` reads the group chat in Zalo Web. `channels/voice/` claims spoken commands from the Voice Command API.
+2. `channels/zalo/` and `channels/voice/` put each input in `intake_queue/` as a CloudEvent.
+3. `order_assistant/worker.py` takes one event at a time and picks its intent from the event's source.
+4. The intent, `order_assistant/zalo/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
+5. `order_publisher/` sends that line to the Order API.
+6. The worker settles the event in the queue. The channel closes it; for voice, it first sends the answer back to the board.
+
+`main.py` builds all of these and starts them. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
+
+Tests mirror this layout: the tests of a package are under the same path in `tests/` (`tests/order_assistant/zalo/` tests `order_assistant/zalo/`). Tests that run several packages together stay at the top of `tests/`: restart (`test_restart.py`, `test_voice_restart.py`), wiring (`test_main.py`) and `e2e/`.
 
 ### Verifying the chat search (open check of T5b)
 

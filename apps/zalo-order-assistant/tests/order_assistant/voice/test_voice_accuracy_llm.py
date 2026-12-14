@@ -21,7 +21,7 @@ from zalo_order_assistant.order_assistant.voice import VoiceIntent
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase
 from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
 
-ROOT = Path(__file__).parents[2]
+ROOT = Path(__file__).parents[3]
 MODEL = os.environ.get("VOICE_OLLAMA_MODEL") or "qwen2.5:7b-instruct"
 # How the answer is asked for: "prompted" (the Assistant's) or "native", only to compare the two (step 3).
 MODE = os.environ.get("VOICE_ANSWER_MODE") or "prompted"

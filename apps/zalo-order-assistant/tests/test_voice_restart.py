@@ -13,7 +13,7 @@ from datetime import datetime
 
 import pytest
 
-from tests.voice_commands.rig import VoiceRig
+from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, OrderPublished
 from zalo_order_assistant.intake_queue import SqliteIntakeQueue, State

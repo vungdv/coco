@@ -293,3 +293,13 @@ def test_an_intent_never_imports_the_other_intent():
 def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():
     """Risk: the board and `claim_voice_command` stop finding lines (ADR-0019 rule 3)."""
     assert Order("k", "Mai", 1, "2026-12-14", "t", SENT).source == "zalo"
+
+
+def test_an_intent_imports_only_the_event_contract_of_its_own_channel():
+    """Risk: an intent comes to depend on how its channel claims or answers, so a change to the adapter changes what
+    an input means (order-intake 2.design.md "Components")."""
+    for mine in ("zalo", "voice"):
+        for path in (ROOT / "order_assistant" / mine).rglob("*.py"):
+            for module in imports_of(path):
+                if module.startswith(PKG + "channels"):
+                    assert module == f"{PKG}channels.{mine}.event", (path.name, module)

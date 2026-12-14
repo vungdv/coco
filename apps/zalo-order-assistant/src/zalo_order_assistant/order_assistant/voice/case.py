@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from zalo_order_assistant.channels.voice.command import Command
+from zalo_order_assistant.channels.voice.event import Command
 
 
 @dataclass

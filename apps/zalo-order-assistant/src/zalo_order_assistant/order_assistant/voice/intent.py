@@ -11,8 +11,7 @@ from __future__ import annotations
 
 import logging
 
-from zalo_order_assistant.channels.voice.channel import RESULT_UNKNOWN
-from zalo_order_assistant.channels.voice.event import CHANNEL, to_command
+from zalo_order_assistant.channels.voice.event import CHANNEL, RESULT_UNKNOWN, to_command
 from zalo_order_assistant.events import (
     VN_TZ,
     FailureKind,

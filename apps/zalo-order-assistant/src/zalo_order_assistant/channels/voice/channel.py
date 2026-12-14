@@ -21,7 +21,7 @@ from typing import Any
 
 from zalo_order_assistant.channels.voice.client import ApiError
 from zalo_order_assistant.channels.voice.command import Command
-from zalo_order_assistant.channels.voice.event import CHANNEL, to_event
+from zalo_order_assistant.channels.voice.event import CHANNEL, RESULT_UNKNOWN, to_event
 from zalo_order_assistant.channels.voice.ports import CommandSource
 from zalo_order_assistant.events import FailureKind
 from zalo_order_assistant.intake_queue.port import DEAD_LETTER, IntakeQueue, Record, State
@@ -29,7 +29,6 @@ from zalo_order_assistant.shared.trace_context import new_traceparent, trace_id
 
 log = logging.getLogger(__name__)
 
-RESULT_UNKNOWN = "result_unknown"
 ANSWERED_BEFORE = "answered before"
 # A Voice Command API older than 1.1.0 refuses `result_unknown` with 422; this plain failure is the answer it accepts,
 # so the board does not stay on "working" (order-intake 3.8).

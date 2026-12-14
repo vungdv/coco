@@ -442,6 +442,15 @@ def test_given_a_bug_in_the_order_api_client_then_the_send_is_retried_without_co
     assert rig.closed == ["a"] and rig.ext.calls == ["a"]
 
 
+def test_given_an_outage_that_ended_then_the_next_one_starts_its_backoff_again(rig):
+    """Risk: after one long outage every later hiccup waits the longest delay (zalo-intake 6.3)."""
+    rig.pub.script = {"a": [503, 503, 503, 201], "b": [503, 201]}
+    rig.receive(msg("a"), msg("b"))
+    for _ in range(4):
+        rig.fire()
+    assert rig.delays == [2, 4, 8, 2] and rig.closed == ["a", "b"]
+
+
 # --- duplicates, skips, status --------------------------------------------------------------------------------------
 
 
@@ -571,6 +580,23 @@ def test_given_a_stop_while_a_retry_waits_then_it_returns_at_once_and_the_event_
     rig.runner.stop()
     rig.runner.run()
     assert rig.rec("a").state is State.QUEUED and rig.ext.calls == ["a"]
+
+
+def test_given_a_state_that_is_not_ok_while_running_then_it_is_logged_again_and_again(rig, caplog):
+    """Risk: the runner stops repeating a lasting failure, and it scrolls off the console (zalo-intake 8.4)."""
+    rig.board.repeat_seconds = 0
+    rig.board.set(PipelineState.PUBLISHER_UNAUTHORIZED)
+    caplog.set_level(logging.ERROR)
+    t = rig.run_in_thread()
+    repeated = threading.Event()
+    for _ in range(200):
+        if sum("still" in r.getMessage() for r in caplog.records) >= 2:
+            repeated.set()
+            break
+        threading.Event().wait(0.01)
+    rig.runner.stop()
+    t.join(2)
+    assert repeated.is_set() and not t.is_alive()
 
 
 def test_given_an_error_no_intent_handles_then_run_raises_it_and_the_event_stays_processing(rig):

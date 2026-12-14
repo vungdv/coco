@@ -373,3 +373,38 @@ def test_given_a_setting_only_the_model_runtime_can_check_then_the_start_stops_w
         main_module.main()
     assert e.value.code == 2
     assert "configuration error: OLLAMA_URL is not a valid address" in capsys.readouterr().err
+
+
+def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tmp_path):
+    """Risk: a setting is read but never handed on, or the voice channel's state never reaches the console."""
+    settings = {
+        "INCLUDE_OWN_MESSAGES": "true",
+        "MAX_DAYS_AHEAD": "14",
+        "RETRY_MAX_BACKOFF_SECONDS": "7",
+        "VOICE_POLL_SECONDS": "9",
+    }
+    lines: list[str] = []
+    app = build(
+        Config.from_env(env(tmp_path, **VOICE_ON, **settings)),
+        on_status=lines.append,
+        reader_factory=lambda _m: ReplaySource(),
+    )
+    zalo, voice = app.assistant.intents["zalo"], app.assistant.intents["voice"]
+    assert zalo.include_own_messages and zalo.max_days_ahead == 14
+    assert app.assistant.retry.max_seconds == 7 and app.voice._retry is app.assistant.retry  # one retry policy
+    assert app.voice._poll_seconds == 9 and app.voice._wake == app.runner.wake
+    app.voice._set_state("PUBLISHER_UNAVAILABLE")  # what the channel does when a claim or an ack fails
+    assert lines == ["voice=PUBLISHER_UNAVAILABLE"] and voice.status.state == "PUBLISHER_UNAVAILABLE"
+    app.queue.shutdown()
+
+
+def test_given_voice_on_when_the_assistant_stops_then_the_voice_channel_has_stopped_too(tmp_path):
+    """Risk: the voice thread goes on claiming and acking against a queue that is already closed."""
+    source = ReplaySource()
+    app = build(Config.from_env(env(tmp_path, **VOICE_ON)), reader_factory=lambda _m: source)
+    t = threading.Thread(target=app.run)
+    t.start()
+    assert source.started.wait(2)
+    app.runner.stop()
+    t.join(10)
+    assert not t.is_alive() and source.stopped and not app.voice._thread.is_alive()

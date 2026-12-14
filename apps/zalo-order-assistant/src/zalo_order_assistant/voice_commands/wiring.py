@@ -13,7 +13,7 @@ from zalo_order_assistant.shared.model_adapter import (
     CLOUDFLARE,
     DEFAULT_CLOUDFLARE_MODEL,
     OLLAMA,
-    ChatModel,
+    AnswerModel,
     ModelSettings,
     check_provider,
 )
@@ -92,7 +92,7 @@ class _NoEvents:
 def create_voice_worker(
     config: VoiceConfig,
     publisher: PublisherConfig,
-    model: ChatModel,
+    model: AnswerModel,
     on_status: Callable[[str], None] | None = None,
     queue: IntakeQueue | None = None,
 ) -> VoiceWorker:

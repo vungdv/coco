@@ -8,11 +8,12 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from zalo_order_assistant.main import Config, PipelineConfig, RedactSecrets, build, env_bool, log_startup, setup_logging
-from zalo_order_assistant.shared.model_adapter import CloudflareChatModel, OllamaChatModel
+from zalo_order_assistant.shared.model_adapter import ModelRuntime
 from zalo_order_assistant.voice_commands.wiring import VoiceConfig
 from zalo_order_assistant.zalo_reader import ZaloReader
 
@@ -188,7 +189,19 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tm
 
 def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
     app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
-    assert isinstance(app.extractor._llm.model, CloudflareChatModel)
+    assert route(app.extractor._llm.model) == "cloudflare"
+
+
+def route(runtime: object) -> str:
+    """Which provider a use's model runtime calls, checked on the Pydantic AI model it built."""
+    from pydantic_ai.models.cloudflare import CloudflareChatModel
+    from pydantic_ai.models.openai import OpenAIChatModel
+
+    assert isinstance(runtime, ModelRuntime)
+    if isinstance(runtime.model, CloudflareChatModel):
+        return "cloudflare"
+    assert isinstance(runtime.model, OpenAIChatModel) and "/v1" in str(runtime.model.base_url)
+    return "ollama"
 
 
 VOICE_ON = {"VOICE_COMMANDS": "1"}
@@ -196,7 +209,7 @@ VOICE_ON = {"VOICE_COMMANDS": "1"}
 
 @pytest.fixture
 def voice_model(monkeypatch):
-    """Captures the ChatModel that main passes to the voice wiring (the seam between main.py and wiring.py)."""
+    """Captures the model runtime that main passes to the voice wiring (the seam between main.py and wiring.py)."""
     seen = []
 
     def fake(_config, _publisher, model, on_status=None, queue=None):
@@ -211,8 +224,8 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV, **VOICE_ON))
     assert (c.extractor.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert isinstance(app.extractor._llm.model, CloudflareChatModel)
-    assert isinstance(voice_model[0], OllamaChatModel)
+    assert route(app.extractor._llm.model) == "cloudflare"
+    assert route(voice_model[0]) == "ollama"
     assert voice_model[1] is app.queue  # order-intake slice 2: voice runs on the same intake queue
     app.queue.shutdown()
 
@@ -279,8 +292,8 @@ def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp
         env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON)
     )
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert isinstance(app.extractor._llm.model, OllamaChatModel)
-    assert isinstance(voice_model[0], CloudflareChatModel)
+    assert route(app.extractor._llm.model) == "ollama"
+    assert route(voice_model[0]) == "cloudflare"
 
 
 def test_given_voice_models_then_voice_settings_win_over_zalo_ones(tmp_path):
@@ -346,3 +359,24 @@ def test_given_voice_off_then_startup_log_has_no_voice_provider_line(tmp_path, c
     with caplog.at_level(logging.INFO):
         log_startup(Config.from_env(env(tmp_path)))
     assert "voice provider=" not in caplog.text
+
+
+def test_given_a_setting_only_the_model_runtime_can_check_then_the_start_stops_with_a_configuration_error(
+    monkeypatch, capsys
+):
+    """Risk: a bad OLLAMA_URL found while building ends the start with a raw traceback instead of naming the setting
+    (zalo-intake 9.3). The real .env is not read."""
+    import zalo_order_assistant.main as main_module
+
+    def bad_build(*args, **kwargs):
+        raise ValueError("OLLAMA_URL is not a valid address")
+
+    monkeypatch.setattr(main_module, "load_dotenv", lambda *a, **k: None)
+    monkeypatch.setattr(main_module.Config, "from_env", classmethod(lambda cls: SimpleNamespace(secrets=[])))
+    monkeypatch.setattr(main_module, "setup_logging", lambda *a, **k: None)
+    monkeypatch.setattr(main_module, "log_startup", lambda config: None)
+    monkeypatch.setattr(main_module, "build", bad_build)
+    with pytest.raises(SystemExit) as e:
+        main_module.main()
+    assert e.value.code == 2
+    assert "configuration error: OLLAMA_URL is not a valid address" in capsys.readouterr().err

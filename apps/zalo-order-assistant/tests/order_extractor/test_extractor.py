@@ -6,7 +6,8 @@ from concurrent.futures import Executor, Future
 from datetime import date, datetime
 
 import pytest
-import requests
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from zalo_order_assistant.events import VN_TZ, ExtractFailed, FailureKind, Message, NotAnOrder, Op, OrderExtracted
 from zalo_order_assistant.order_extractor import ExtractorConfig, OrderExtractor
@@ -28,7 +29,7 @@ from zalo_order_assistant.order_extractor.llm import (
     system_prompt,
 )
 from zalo_order_assistant.order_extractor.validate import Rejected, Valid, parse_qty, parse_stated_qty, validate
-from zalo_order_assistant.shared.model_adapter import OllamaChatModel
+from zalo_order_assistant.shared.model_adapter import ModelRuntime, ModelSettings
 
 MON = date(2026, 11, 23)  # Monday
 D = date.fromisoformat
@@ -179,64 +180,38 @@ def test_stated_qty_has_no_default(raw, minimum, qty):
 # --- model client failure kinds -------------------------------------------------------------------------------------
 
 
-class Resp:
-    def __init__(self, status, body):
-        self.status_code, self.body = status, body
+def scripted(text: str) -> tuple[ModelLlm, list]:
+    """The extractor's use of the model through the real runtime, with a model that answers `text`."""
+    seen: list = []
 
-    def json(self):
-        if isinstance(self.body, Exception):
-            raise self.body
-        return self.body
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        seen.append((info.instructions, messages))
+        return ModelResponse(parts=[TextPart(text)])
 
-
-class Session:
-    def __init__(self, out):
-        self.out, self.sent = out, None
-
-    def post(self, url, json, timeout):
-        self.sent = json
-        if isinstance(self.out, Exception):
-            raise self.out
-        return self.out
+    return ModelLlm(ModelRuntime(ModelSettings("ollama", "qwen", 5), FunctionModel(answer))), seen
 
 
-def ollama(out) -> ModelLlm:
-    return ModelLlm(OllamaChatModel("qwen", "http://o", 5, session=Session(out)))  # type: ignore[arg-type]
-
-
-def content(s: str) -> Resp:
-    return Resp(200, {"message": {"content": s}})
-
-
-def test_ollama_answer():
-    llm = ollama(content('{"tool": "record_order", "qty": 2}'))
-    assert llm.classify("x", MON) == Answer(True, {"qty": 2})
-    assert llm.model.http.sent["think"] is False
-    assert (
-        llm.model.http.sent["options"] == {"temperature": 0}
-        and "2026-11-23" in llm.model.http.sent["messages"][0]["content"]
-    )
+def test_given_the_runtime_then_the_answer_type_gives_the_same_answer_as_before():
+    """Risk: the answer type drops or renames what the model wrote, so validate.py sees something else (step 3)."""
+    llm, seen = scripted('{"tool": "record_order", "qty": 2, "multipleOrders": false, "extra": 1}')
+    assert llm.classify("x", MON) == Answer(True, {"qty": 2, "multipleOrders": False, "extra": 1})
+    ((instructions, _),) = seen
+    assert "2026-11-23" in instructions
 
 
 @pytest.mark.parametrize(
-    "out,exc",
+    ("text", "reason"),
     [
-        (requests.ConnectionError(), LlmUnavailable),
-        (requests.ConnectTimeout(), LlmUnavailable),
-        (Resp(404, {"error": "model not found"}), LlmUnavailable),
-        (requests.ReadTimeout(), LlmTimeout),
-        (Resp(500, {}), LlmTimeout),
-        (Resp(400, {}), LlmInvalid),
-        (content("not json"), LlmInvalid),
-        (content('{"tool": "delete_all"}'), LlmInvalid),
-        (content("[1]"), LlmInvalid),
-        (Resp(200, {"oops": 1}), LlmInvalid),
-        (Resp(200, ValueError()), LlmInvalid),
+        ("not json", "not json"),
+        ('{"tool": "delete_all"}', "unknown tool"),
+        ("[1]", "unknown tool"),
+        ('{"oops": 1}', "unknown tool"),
+        ('{"tool": "record_order", "op": "delete"}', "unknown op"),
     ],
 )
-def test_ollama_failure_kinds(out, exc):
-    with pytest.raises(exc):
-        ollama(out).classify("x", MON)
+def test_given_an_unusable_answer_then_it_is_invalid_with_the_same_reason_as_before(text, reason):
+    with pytest.raises(LlmInvalid, match=f"^{reason}$"):
+        scripted(text)[0].classify("x", MON)
 
 
 def test_parse_answer():
@@ -526,19 +501,21 @@ def test_set_with_a_set_word_stays_set_Z11(text):
     assert isinstance(e, OrderExtracted) and e.order.op is Op.SET
 
 
-class FakeChatModel:
+class FakeAnswerModel:
+    """The `AnswerModel` port: records each question and gives the answer, or raises the failure."""
+
     def __init__(self, out):
         self.out, self.calls = out, []
 
-    def chat_json(self, system, user):
-        self.calls.append((system, user))
+    def ask(self, intent, instructions, prompt, *, timeout=None):
+        self.calls.append((instructions, prompt))
         if isinstance(self.out, Exception):
             raise self.out
-        return self.out
+        return intent.answer_type.model_validate(self.out)
 
 
-def test_given_a_chat_model_when_classify_then_prompt_and_text_go_to_it_without_sender():  # 9.5, 9.6
-    model = FakeChatModel({"tool": "record_order", "qty": 2})
+def test_given_a_model_when_classify_then_prompt_and_text_go_to_it_without_sender():  # 9.5, 9.6
+    model = FakeAnswerModel({"tool": "record_order", "qty": 2})
     ex = OrderExtractor(Recorder(), ModelLlm(model), executor=Inline())
     result = ex.extract_now(message(sender="Chị Lan-SENDER", text="mai 2 phần"))
     assert isinstance(result, OrderExtracted)
@@ -555,7 +532,7 @@ def test_given_a_chat_model_when_classify_then_prompt_and_text_go_to_it_without_
     ],
 )
 def test_given_adapter_failures_then_the_extractor_maps_them_to_failure_kinds(exc, kind):  # 9.7-9.9
-    ex = OrderExtractor(Recorder(), ModelLlm(FakeChatModel(exc)), executor=Inline())
+    ex = OrderExtractor(Recorder(), ModelLlm(FakeAnswerModel(exc)), executor=Inline())
     assert ex.extract_now(message()).kind is kind
 
 

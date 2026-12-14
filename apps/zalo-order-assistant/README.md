@@ -167,7 +167,10 @@ uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
 uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite reports/extractor-accuracy.md (local model)
 #   --provider cloudflare   measure the hosted model (needs the CLOUDFLARE_* settings; sends the fixtures to Cloudflare; writes reports/extractor-accuracy-cloudflare.md)
+#   --mode native           compare JSON-schema answers with the prompted ones the assistant uses (also VOICE_ANSWER_MODE=native for the voice run)
 ```
+
+Every model call runs through Pydantic AI, pinned to one version in `pyproject.toml` and `uv.lock` ([risk R-10](../../docs/architecture/risks.md)). Upgrade it at least once every three months, and only when both accuracy runs above (`-m llm` for voice, `scripts/extractor_accuracy.py` for Zalo) match the last reports on every provider in use. Its update check and banner are turned off in `shared/model_adapter/`.
 
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.
 

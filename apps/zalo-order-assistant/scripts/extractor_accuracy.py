@@ -1,7 +1,7 @@
 """Run the fixture set through the OrderExtractor with the configured model and write an accuracy report (T4).
 
     uv run python scripts/extractor_accuracy.py [--provider ollama|cloudflare] [--out FILE]
-                                                [--label "after T4a"]
+                                                [--label "after T4a"] [--mode prompted|native]
 
 The provider is `--provider`, else LLM_PROVIDER, else ollama. Ollama needs to be running with OLLAMA_MODEL (default
 qwen2.5:7b-instruct); cloudflare needs CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (and CLOUDFLARE_MODEL). The
@@ -23,6 +23,7 @@ from dotenv import load_dotenv
 
 from zalo_order_assistant.events import ExtractFailed, Message, OrderExtracted
 from zalo_order_assistant.order_extractor import ExtractorConfig, create_extractor
+from zalo_order_assistant.shared.model_adapter import runtime as model_runtime
 from zalo_order_assistant.shared.model_adapter.settings import PROVIDERS
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,7 +159,12 @@ def main() -> None:
     ap.add_argument("--out", help="report file; default reports/extractor-accuracy[-<provider>].md")
     ap.add_argument("--label", default="first run")
     ap.add_argument("--provider", choices=PROVIDERS, help="model provider; default LLM_PROVIDER, else ollama")
+    ap.add_argument(
+        "--mode", choices=("prompted", "native"), help="how the answer is asked for; only to compare (ADR-0019 step 3)"
+    )
     args = ap.parse_args()
+    if args.mode:
+        model_runtime.DEFAULT_MODE = args.mode
     env = dict(os.environ)
     if args.provider:
         env["LLM_PROVIDER"] = args.provider

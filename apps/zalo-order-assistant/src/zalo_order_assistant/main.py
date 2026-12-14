@@ -26,7 +26,7 @@ from zalo_order_assistant.intake_queue import IntakeQueue, SqliteIntakeQueue
 from zalo_order_assistant.order_extractor import ExtractorConfig, OrderExtractor, create_extractor
 from zalo_order_assistant.order_publisher import PublisherConfig, SupabaseOrderPublisher, create_publisher
 from zalo_order_assistant.ports import Mediator, MessageSource
-from zalo_order_assistant.shared.model_adapter import create_chat_model
+from zalo_order_assistant.shared.model_adapter import create_model_runtime
 from zalo_order_assistant.voice_commands.wiring import VoiceConfig, create_voice_worker
 from zalo_order_assistant.voice_commands.worker import VoiceWorker
 from zalo_order_assistant.zalo_reader import ReaderConfig, create_reader
@@ -124,6 +124,8 @@ def setup_logging(secrets: list[str], level: str = "INFO", stream: TextIO | None
     root.handlers[:] = [handler]
     root.setLevel(level)
     logging.getLogger("urllib3").setLevel(logging.WARNING)
+    # the model runtime's HTTP client logs each request URL at INFO; the hosted one holds the account id
+    logging.getLogger("httpx2").setLevel(logging.WARNING)
     return handler
 
 
@@ -201,7 +203,7 @@ def build(
     voice = None
     if config.voice.enabled:
         voice = create_voice_worker(  # on the same queue; built before App.run's recover() (order-intake slice 2)
-            config.voice, config.publisher, create_chat_model(config.voice.model_settings), on_status, queue
+            config.voice, config.publisher, create_model_runtime(config.voice.model_settings), on_status, queue
         )
     return App(coordinator, source, extractor, publisher, queue, channel, voice)
 
@@ -230,7 +232,11 @@ def main() -> None:
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
     log_startup(config)
-    app = build(config, on_status=status_printer())
+    try:
+        app = build(config, on_status=status_printer())
+    except ValueError as exc:  # a setting only the model runtime can check, such as OLLAMA_URL
+        print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
+        raise SystemExit(2) from exc
 
     def stop(signum: int, _frame: object) -> None:
         log.info("stopping (signal %d)", signum)

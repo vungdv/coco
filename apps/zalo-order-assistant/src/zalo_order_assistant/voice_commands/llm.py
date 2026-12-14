@@ -6,7 +6,11 @@ the wrong person.
 
 from __future__ import annotations
 
-from zalo_order_assistant.shared.model_adapter import ChatModel, ModelInvalid
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from zalo_order_assistant.shared.model_adapter import AnswerModel, Intent, ModelInvalid
 from zalo_order_assistant.voice_commands.checks import OPS
 from zalo_order_assistant.voice_commands.model import Parsed
 
@@ -48,6 +52,23 @@ Reply with ONLY one JSON object, either
 or {"tool": "not_a_command", "reason": "unclear"|"several"}"""
 
 
+class VoiceAnswer(BaseModel):
+    """The answer type of the voice intent: the JSON object the prompt asks for. Only its shape is checked here; what
+    it says is checked by `parse_answer` and checks.py, as before. It has no field for the day's customers: the
+    model never sees them (V4)."""
+
+    model_config = ConfigDict(extra="allow")
+
+    tool: Literal["kitchen_command", "not_a_command"]
+    customer: Any = None
+    op: Any = None
+    qty: Any = None
+    reason: Any = None
+
+
+VOICE = Intent("voice", VoiceAnswer)
+
+
 def parse_answer(obj: object) -> Parsed | str:
     """The command the model read, or the reason it gives for there being none."""
     if isinstance(obj, dict) and obj.get("tool") == "not_a_command":
@@ -62,11 +83,12 @@ def parse_answer(obj: object) -> Parsed | str:
 
 
 class VoiceLlm:
-    """Builds the prompt, asks a ChatModel, parses the answer. Knows no provider."""
+    """Builds the prompt, asks the model for the voice intent's answer, checks it. Knows no provider."""
 
-    def __init__(self, model: ChatModel) -> None:
+    def __init__(self, model: AnswerModel) -> None:
         self.model = model
 
     def read(self, transcript: str, timeout: float | None = None) -> Parsed | str:
         user = "COMMAND (data):\n<<<\n" + transcript + "\n>>>"
-        return parse_answer(self.model.chat_json(SYSTEM_PROMPT, user, timeout=timeout))
+        answer = self.model.ask(VOICE, SYSTEM_PROMPT, user, timeout=timeout)
+        return parse_answer(answer.model_dump(exclude_unset=True))

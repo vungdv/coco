@@ -195,19 +195,21 @@ def test_model_answers():
             parse_answer(bad)
 
 
-class FakeChatModel:
+class FakeAnswerModel:
+    """The `AnswerModel` port: records each question and gives the answer, or raises the failure."""
+
     def __init__(self, out):
         self.out, self.calls = out, []
 
-    def chat_json(self, system, user, *, timeout=None):
-        self.calls.append((system, user))
+    def ask(self, intent, instructions, prompt, *, timeout=None):
+        self.calls.append((instructions, prompt))
         if isinstance(self.out, Exception):
             raise self.out
-        return self.out
+        return intent.answer_type.model_validate(self.out)
 
 
-def test_given_a_chat_model_when_voice_llm_reads_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5
-    model = FakeChatModel({"tool": "kitchen_command", "customer": "Lan", "op": "total", "qty": 2})
+def test_given_a_model_when_voice_llm_reads_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5
+    model = FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "total", "qty": 2})
     assert VoiceLlm(model).read("Lan 2 suất") == Parsed("Lan", "total", 2)
     ((system, user),) = model.calls
     assert system == SYSTEM_PROMPT and "Lan 2 suất" in user
@@ -216,12 +218,12 @@ def test_given_a_chat_model_when_voice_llm_reads_then_only_the_transcript_goes_a
 @pytest.mark.parametrize("exc", [ModelUnavailable("x"), ModelTimeout("x"), ModelInvalid("x")])
 def test_given_adapter_failures_then_the_voice_llm_lets_them_through_for_the_worker(exc):  # 9.6
     with pytest.raises(type(exc)):
-        VoiceLlm(FakeChatModel(exc)).read("x")
+        VoiceLlm(FakeAnswerModel(exc)).read("x")
 
 
 def test_given_an_unusable_hosted_answer_then_it_is_rejected_like_a_local_one():  # 9.4
     with pytest.raises(ModelInvalid):
-        VoiceLlm(FakeChatModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"})).read("x")
+        VoiceLlm(FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"})).read("x")
 
 
 def test_voice_is_off_by_default():

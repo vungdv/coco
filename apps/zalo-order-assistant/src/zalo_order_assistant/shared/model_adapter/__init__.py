@@ -1,11 +1,19 @@
-"""Model adapter: one port, one client per provider, one router (ADR-0018). Knows HTTP, not orders."""
+"""Model adapter: the intent record, one runtime per use built from its settings, one router (ADR-0018 as amended by
+ADR-0019 step 3). Knows providers and HTTP, not orders."""
 
-from zalo_order_assistant.shared.model_adapter.cloudflare import CloudflareChatModel
-from zalo_order_assistant.shared.model_adapter.errors import ModelInvalid, ModelTimeout, ModelUnavailable
-from zalo_order_assistant.shared.model_adapter.ollama import OllamaChatModel
-from zalo_order_assistant.shared.model_adapter.port import ChatModel
-from zalo_order_assistant.shared.model_adapter.router import create_chat_model
-from zalo_order_assistant.shared.model_adapter.settings import (
+import os
+
+# Pydantic AI checks for its own updates over the internet and prints a banner unless told not to. The shop's
+# computer sends nothing but the model calls it makes (NFR-1), so both are off before Pydantic AI is imported.
+os.environ.setdefault("PYDANTIC_AI_NO_VERSION_CHECK", "1")
+os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
+
+from zalo_order_assistant.shared.model_adapter.errors import ModelInvalid, ModelTimeout, ModelUnavailable  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.intent import Intent  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.port import AnswerModel  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.router import create_model_runtime  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.runtime import ModelRuntime  # noqa: E402
+from zalo_order_assistant.shared.model_adapter.settings import (  # noqa: E402
     CLOUDFLARE,
     DEFAULT_CLOUDFLARE_MODEL,
     OLLAMA,
@@ -19,13 +27,13 @@ __all__ = [
     "DEFAULT_CLOUDFLARE_MODEL",
     "OLLAMA",
     "PROVIDERS",
-    "ChatModel",
-    "CloudflareChatModel",
+    "AnswerModel",
+    "Intent",
     "ModelInvalid",
+    "ModelRuntime",
     "ModelSettings",
     "ModelTimeout",
     "ModelUnavailable",
-    "OllamaChatModel",
     "check_provider",
-    "create_chat_model",
+    "create_model_runtime",
 ]

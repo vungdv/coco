@@ -1,7 +1,7 @@
-"""The stored line: an `Order` as the JSON the intake queue keeps between `mark_sent` and `close`.
+"""The stored line: an `Order` as the JSON the intake queue keeps between `checkpoint` and `ack`.
 
 A later attempt rebuilds the same `Order` from it and re-sends it with the same key, without asking the model again
-(order-intake 2.design.md "mark_sent"). It holds the message text, so the queue erases it on `close`.
+(order-intake 2.design.md "checkpoint"). It holds the message text, so the queue erases it on `ack`.
 """
 
 from __future__ import annotations

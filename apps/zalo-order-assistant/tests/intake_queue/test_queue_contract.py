@@ -189,7 +189,7 @@ def test_given_an_earlier_queue_that_is_empty_then_a_later_queue_is_served(q):
 
 
 def test_given_a_queue_not_listed_then_its_events_are_left_alone(q):
-    """Risk: with voice off, the Assistant takes or changes voice commands it cannot handle (3.10)."""
+    """Risk: the Assistant takes or changes the events of a queue it has no intent for (3.10)."""
     q.enqueue("voice", ev("v1"))
     q.enqueue("zalo", ev("z1"))
     assert q.dequeue(["zalo"]).event.id == "z1"

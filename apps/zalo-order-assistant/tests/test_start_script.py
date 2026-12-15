@@ -55,43 +55,28 @@ def test_given_local_provider_when_ollama_is_up_then_the_assistant_starts(tmp_pa
     assert "uv run zalo-order-assistant" in calls(tmp_path)
 
 
-def test_given_hosted_zalo_and_voice_off_when_ollama_is_down_then_it_starts_without_checking(tmp_path):
-    r = run_start(tmp_path, "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=0\n", ollama_up=False)
+def test_given_hosted_zalo_and_hosted_voice_when_ollama_is_down_then_it_starts_without_checking(tmp_path):
+    env = "LLM_PROVIDER=cloudflare\nVOICE_LLM_PROVIDER=cloudflare\n"
+    r = run_start(tmp_path, env, ollama_up=False)
     assert r.returncode == 0
     assert "curl" not in calls(tmp_path)  # a hosted use needs no local model
     assert "uv run zalo-order-assistant" in calls(tmp_path)
 
 
-def test_given_hosted_zalo_and_voice_on_with_default_provider_then_ollama_is_checked(tmp_path):
-    r = run_start(tmp_path, "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=1\n", ollama_up=False)
-    assert r.returncode == 1  # voice stays local
+def test_given_hosted_zalo_and_default_voice_provider_then_ollama_is_checked(tmp_path):
+    r = run_start(tmp_path, "LLM_PROVIDER=cloudflare\n", ollama_up=False)
+    assert r.returncode == 1  # voice is always on and stays local unless VOICE_LLM_PROVIDER says otherwise
     assert "Ollama is not reachable" in r.stderr
 
 
-def test_given_voice_on_and_voice_provider_hosted_then_ollama_is_not_checked(tmp_path):
-    env = "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=1\nVOICE_LLM_PROVIDER=cloudflare\n"
-    r = run_start(tmp_path, env, ollama_up=False)
-    assert r.returncode == 0 and "curl" not in calls(tmp_path)
-
-
 def test_given_hosted_voice_and_local_zalo_then_ollama_is_checked_for_zalo(tmp_path):
-    env = "LLM_PROVIDER=ollama\nVOICE_COMMANDS=1\nVOICE_LLM_PROVIDER=cloudflare\n"
+    env = "LLM_PROVIDER=ollama\nVOICE_LLM_PROVIDER=cloudflare\n"
     r = run_start(tmp_path, env, ollama_up=False)
     assert r.returncode == 1 and "Ollama is not reachable" in r.stderr
 
 
-def test_given_hosted_voice_but_voice_off_and_hosted_zalo_then_ollama_is_not_checked(tmp_path):
-    env = "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=0\nVOICE_LLM_PROVIDER=cloudflare\n"
-    assert run_start(tmp_path, env, ollama_up=False).returncode == 0
-
-
-def test_given_hosted_zalo_and_local_voice_off_then_voice_provider_is_ignored(tmp_path):
-    env = "LLM_PROVIDER=cloudflare\nVOICE_COMMANDS=0\nVOICE_LLM_PROVIDER=ollama\n"
-    assert run_start(tmp_path, env, ollama_up=False).returncode == 0
-
-
 def test_given_a_mistyped_provider_then_start_sh_leaves_the_refusal_to_the_assistant(tmp_path):
-    r = run_start(tmp_path, "LLM_PROVIDER=gpt\n", ollama_up=False)
+    r = run_start(tmp_path, "LLM_PROVIDER=gpt\nVOICE_LLM_PROVIDER=cloudflare\n", ollama_up=False)
     assert r.returncode == 0  # 9.3: the Assistant exits 2 naming LLM_PROVIDER; no misleading Ollama message here
     assert "uv run zalo-order-assistant" in calls(tmp_path)
 
@@ -118,21 +103,11 @@ def test_given_supabase_setting_missing_then_it_refuses_naming_it(tmp_path, miss
 def test_given_zalo_provider_written_in_a_dotenv_shape_then_it_is_read_as_python_dotenv_would(
     tmp_path, env, checks_ollama
 ):
-    r = run_start(tmp_path, env, ollama_up=True)
+    r = run_start(
+        tmp_path, env + "VOICE_LLM_PROVIDER=cloudflare\n", ollama_up=True
+    )  # voice is hosted: only Zalo's counts
     assert r.returncode == 0
     assert ("curl" in calls(tmp_path)) is checks_ollama  # a misread value would skip or add the Ollama check
-
-
-@pytest.mark.parametrize("flag", ["1", "TRUE", "yes", "on", "On", '"1"', "'yes'"])
-def test_given_voice_flag_written_as_on_with_hosted_zalo_then_ollama_is_checked(tmp_path, flag):
-    r = run_start(tmp_path, f"LLM_PROVIDER=cloudflare\nVOICE_COMMANDS={flag}\n", ollama_up=False)
-    assert r.returncode == 1  # voice is on and local, so an unrecognised flag value would wrongly skip this
-    assert "Ollama is not reachable" in r.stderr
-
-
-@pytest.mark.parametrize("flag", ["0", "false", "no", "off"])
-def test_given_voice_flag_written_as_off_with_hosted_zalo_then_ollama_is_not_checked(tmp_path, flag):
-    assert run_start(tmp_path, f"LLM_PROVIDER=cloudflare\nVOICE_COMMANDS={flag}\n", ollama_up=False).returncode == 0
 
 
 def test_start_sh_is_executable():

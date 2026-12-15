@@ -68,7 +68,7 @@ class OrderAssistant:
         clock: Callable[[], float] = time.time,
     ) -> None:
         """`intents` are in priority order: an earlier intent's inbox is served first. A channel with no intent here
-        (voice off) has its inbox left untouched, so its events wait for a start that has the intent."""
+        has its inbox left untouched, so its events wait for a start that has the intent."""
         self.queue, self.publisher, self.journal = queue, publisher, journal
         self.intents = {inbox(i.name): i for i in intents}
         self.max_attempts = max_attempts

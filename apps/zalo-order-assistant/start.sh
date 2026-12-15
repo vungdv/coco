@@ -22,14 +22,9 @@ uses_local() { case "$(echo "${1:-ollama}" | tr '[:upper:]' '[:lower:]')" in oll
 
 zalo_provider=$(env_value LLM_PROVIDER)
 voice_provider=$(env_value VOICE_LLM_PROVIDER)
-voice_on=$(echo "$(env_value VOICE_COMMANDS)" | tr '[:upper:]' '[:lower:]')
 need_local=no
 uses_local "$zalo_provider" && need_local=yes
-case "$voice_on" in
-  1 | true | yes | on)
-    uses_local "$voice_provider" && need_local=yes # voice is local unless VOICE_LLM_PROVIDER says otherwise
-    ;;
-esac
+uses_local "$voice_provider" && need_local=yes # voice is local unless VOICE_LLM_PROVIDER says otherwise
 
 if [ "$need_local" = yes ]; then
   ollama_url=$(env_value OLLAMA_URL)

@@ -7,8 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from assistant.order_assistant.voice import VoiceConfig
 from assistant.order_assistant.preorder import PreorderConfig
+from assistant.order_assistant.voice import VoiceConfig
 from assistant.order_publisher import PublisherConfig
 from assistant.zalo_reader import ReaderConfig
 

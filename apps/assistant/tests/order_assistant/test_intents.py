@@ -39,10 +39,10 @@ from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant
+from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.types import Parsed
-from assistant.order_assistant.preorder import PreorderIntent
 from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
 from assistant.shared.retry import RetryPolicy
 from tests.imports import resolved_imports

@@ -23,10 +23,10 @@ from dotenv import load_dotenv
 from assistant.contracts.outcome import Outcome
 from assistant.events import FailureKind, Message, Order
 from assistant.order_assistant import RetryableFailure
-from assistant.order_assistant.reading import read_line
-from assistant.order_assistant.status import LaneStatus
 from assistant.order_assistant.preorder import PreorderConfig, PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
+from assistant.order_assistant.reading import read_line
+from assistant.order_assistant.status import LaneStatus
 from assistant.shared.model_adapter import (
     ModelInvalid,
     ModelTimeout,

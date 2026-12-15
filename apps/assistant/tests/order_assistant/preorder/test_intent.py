@@ -21,11 +21,11 @@ from assistant.order_assistant.language.calendar import (
     plus_days,
 )
 from assistant.order_assistant.outcomes import skipped
-from assistant.order_assistant.status import LaneStatus
 from assistant.order_assistant.preorder import PreorderConfig, PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.checks import Rejected, Valid, parse_qty, parse_stated_qty, validate
 from assistant.order_assistant.preorder.prompt import ParsedAnswer, parse_answer, system_prompt
+from assistant.order_assistant.status import LaneStatus
 from assistant.shared.model_adapter import (
     ModelInvalid,
     ModelRuntime,

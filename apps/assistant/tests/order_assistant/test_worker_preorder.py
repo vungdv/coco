@@ -37,8 +37,8 @@ from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
-from assistant.order_assistant.status import PipelineStatus
 from assistant.order_assistant.preorder import PreorderIntent
+from assistant.order_assistant.status import PipelineStatus
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 
 SENT = datetime(2026, 11, 23, 9, 0, tzinfo=VN_TZ)

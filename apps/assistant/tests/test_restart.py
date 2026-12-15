@@ -28,8 +28,8 @@ from assistant.intake_queue import open_queue
 from assistant.journal import Journal, SqliteJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
-from assistant.order_assistant.status import PipelineStatus
 from assistant.order_assistant.preorder import PreorderIntent
+from assistant.order_assistant.status import PipelineStatus
 
 SENT = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ)
 TEXT = "mai cho chị 2 phần SECRETMARK"

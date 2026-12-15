@@ -39,10 +39,10 @@ from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant
+from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.types import Parsed
-from assistant.order_assistant.zalo import ZaloIntent
 from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
 from assistant.shared.retry import RetryPolicy
 from tests.imports import resolved_imports
@@ -90,8 +90,8 @@ def voice_command(cid="c1", text="Lê Hương, 4 suất") -> CloudEvent:
     return to_event(Command(cid, text, "2026-12-14", SENT, ORDERS), TRACE, time.time() + 60)
 
 
-def zalo(model, **kwargs) -> ZaloIntent:
-    return ZaloIntent(model, PipelineStatus(lambda: 0), **kwargs)
+def zalo(model, **kwargs) -> PreorderIntent:
+    return PreorderIntent(model, PipelineStatus(lambda: 0), **kwargs)
 
 
 def voice(model) -> VoiceIntent:
@@ -144,7 +144,7 @@ def test_given_both_channels_waiting_then_one_worker_gives_each_its_intent_and_v
 def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchanged():
     """Risk: a third channel needs a change to the Order Assistant (ADR-0019 "Channels are adapters")."""
 
-    class PhoneIntent(ZaloIntent):
+    class PhoneIntent(PreorderIntent):
         name = "phone"
 
         def open(self, delivery):
@@ -176,7 +176,7 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
 )
 def test_given_the_shops_own_message_without_a_sender_id_then_it_may_only_add(answer, text):
     """Risk: a change with no sender id to guard it lands on whoever shares the shop's display name (ADR-0019 step 4;
-    zalo-intake 5.5)."""
+    preorder 5.5)."""
     q, ledger = InMemoryEventQueue(), Ledger()
     put(q, zalo_message(text=text, is_self=True, sender_id=""))
     a = order_assistant(q, [zalo(Model(answer), include_own_messages=True)], ledger)
@@ -209,7 +209,7 @@ def test_given_a_customer_with_no_readable_id_then_the_line_is_keyed_by_name_and
 
 @pytest.mark.parametrize("op", [Op.REDUCE, Op.SET, Op.CANCEL, Op.NOTE])
 def test_given_a_zalo_change_with_nothing_open_then_not_applied_and_next_open_order_is_not_asked_for(op):
-    """Risk: a change moves to a later order before zalo-intake task 10 decides it may (order-ledger 9.1)."""
+    """Risk: a change moves to a later order before preorder task 10 decides it may (order-ledger 9.1)."""
     words = {Op.REDUCE: "bớt 1 phần", Op.SET: "sửa 1 phần", Op.CANCEL: "hủy đơn", Op.NOTE: "ít cơm"}[op]
     q, ledger = InMemoryEventQueue(), Ledger(OrderNotApplied("g1/1", "no_open_order"))
     put(q, zalo_message(text=words))
@@ -305,7 +305,7 @@ def test_the_worker_and_its_parts_know_no_channel_and_no_intent():
     for name in ("worker", "runner", "reading", "intent", "status", "outcomes"):
         for module in imports_of(ROOT / "order_assistant" / f"{name}.py"):
             assert not module.startswith(
-                (PKG + "channels", PKG + "order_assistant.zalo", PKG + "order_assistant.voice")
+                (PKG + "channels", PKG + "order_assistant.preorder", PKG + "order_assistant.voice")
             ), (name, module)
 
 
@@ -335,7 +335,7 @@ def test_given_the_entry_point_then_no_module_imports_main_and_logs_and_app_impo
         "intake_queue._sqlite",
         "intake_queue.SqliteIntakeQueue",  # the package re-exports it
         "order_publisher",
-        "order_assistant.zalo",
+        "order_assistant.preorder",
         "order_assistant.voice",
         "zalo_reader",
     )

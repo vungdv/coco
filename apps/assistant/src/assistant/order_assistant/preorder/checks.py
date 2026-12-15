@@ -1,4 +1,4 @@
-"""The `zalo` intent's answer checks, run once the model has answered (ADR-0019 rule 5; spec zalo-intake 4.x, §1.3).
+"""The pre-order intent's answer checks, run once the model has answered (ADR-0019 rule 5; spec preorder 4.x, §1.3).
 A failed check is a reject with a reason code, never a guess, and the model is never asked again.
 
 `validate` and the `parse_*` helpers are pure functions on the model's arguments; `check` runs them in order, after
@@ -16,8 +16,8 @@ from assistant.contracts.outcome import Outcome
 from assistant.events import Op
 from assistant.order_assistant.language.calendar import INVALID_DATE
 from assistant.order_assistant.outcomes import not_an_order
-from assistant.order_assistant.zalo.op_words import check_op
-from assistant.order_assistant.zalo.prompt import IGNORE_REASONS, ZaloAnswer, parse_answer
+from assistant.order_assistant.preorder.op_words import check_op
+from assistant.order_assistant.preorder.prompt import IGNORE_REASONS, PreorderAnswer, parse_answer
 
 log = logging.getLogger(__name__)
 
@@ -85,7 +85,7 @@ def validate(args: dict) -> Valid | Rejected:
 
     `op` was already checked by prompt.parse_answer (spec v2 Z10); a missing op is an add (the v1 answer shape).
     add: a missing qty is 1 (FR-5). reduce: a stated qty 1..99. set: a stated qty 0..99, and set 0 is sent as
-    cancel. cancel and note: no qty (spec v2 Z3, zalo-intake 4.10).
+    cancel. cancel and note: no qty (spec v2 Z3, preorder 4.10).
     """
     if args.get("multipleOrders") is True:
         return Rejected(SEVERAL_ORDERS)
@@ -110,7 +110,7 @@ class Checked:
     model_date: object = None  # the model's day, only to log a disagreement with the resolver
 
 
-def check(answer: ZaloAnswer, text: str, key: str) -> Checked | Outcome:
+def check(answer: PreorderAnswer, text: str, key: str) -> Checked | Outcome:
     """Raises ModelInvalid when the answer is unusable (spec v2 Z10)."""
     parsed = parse_answer(answer.model_dump(exclude_unset=True))  # only the keys the model wrote
     if not parsed.is_order:

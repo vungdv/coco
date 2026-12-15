@@ -1,4 +1,4 @@
-"""The Order Assistant's rules for a Zalo message (order-intake 2.design.md, zalo-intake 2.design.md), with the
+"""The Order Assistant's rules for a Zalo message (order-intake 2.design.md, preorder 2.design.md), with the
 in-memory event queue, the real Zalo adapter, the real `zalo` intent (only its model call and reading are scripted)
 and a fake Order API. AC-4, AC-6, AC-7, AC-23, AC-24, AC-25.
 
@@ -37,8 +37,8 @@ from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
+from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import PipelineStatus
-from assistant.order_assistant.zalo import ZaloIntent
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 
 SENT = datetime(2026, 11, 23, 9, 0, tzinfo=VN_TZ)
@@ -69,7 +69,7 @@ class Crash(BaseException):
     """The process dies here: nothing after it runs."""
 
 
-class ScriptedIntent(ZaloIntent):
+class ScriptedIntent(PreorderIntent):
     """The real `zalo` intent, with what it reads from a message scripted per short key, one entry per try; the
     default is an order. Settlement, failure kinds, skips and logs are the real intent's."""
 
@@ -423,7 +423,7 @@ def test_revoked_key_shows_unauthorized_closes_nothing_and_recovers_AC25(rig, st
 
 
 def test_unauthorized_state_is_repeated_every_60s(rig, caplog):
-    """Risk: a lasting failure scrolls away and the owner never sees it (zalo-intake 8.4)."""
+    """Risk: a lasting failure scrolls away and the owner never sees it (preorder 8.4)."""
     rig.pub.default = 401
     rig.receive(msg("a"))
     caplog.clear()
@@ -437,7 +437,7 @@ def test_unauthorized_state_is_repeated_every_60s(rig, caplog):
 
 
 def test_given_a_bug_while_reading_then_it_counts_a_try_and_the_message_is_not_lost(rig):
-    """Risk: a crash on one message stops the Assistant or drops the order (zalo-intake 6.4)."""
+    """Risk: a crash on one message stops the Assistant or drops the order (preorder 6.4)."""
 
     def bug():
         raise KeyError("bug")
@@ -450,7 +450,7 @@ def test_given_a_bug_while_reading_then_it_counts_a_try_and_the_message_is_not_l
 
 
 def test_given_a_bug_in_the_order_api_client_then_the_send_is_retried_without_counting_a_try(rig):
-    """Risk: a crash while sending loses a line the model already read (zalo-intake 6.3)."""
+    """Risk: a crash while sending loses a line the model already read (preorder 6.3)."""
     send = rig.pub.publish_now
     failures = [ZeroDivisionError()]
 
@@ -467,7 +467,7 @@ def test_given_a_bug_in_the_order_api_client_then_the_send_is_retried_without_co
 
 
 def test_given_an_outage_that_ended_then_the_next_one_starts_its_backoff_again(rig):
-    """Risk: after one long outage every later hiccup waits the longest delay (zalo-intake 6.3)."""
+    """Risk: after one long outage every later hiccup waits the longest delay (preorder 6.3)."""
     rig.pub.script = {"a": [503, 503, 503, 201], "b": [503, 201]}
     rig.receive(msg("a"), msg("b"))
     for _ in range(4):
@@ -526,14 +526,14 @@ def test_given_an_event_that_is_not_a_zalo_message_then_it_is_settled_failed(rig
 
 
 def test_status_line_counts_the_events_waiting_in_the_queue(rig):
-    """Risk: the owner cannot see a backlog building up (zalo-intake 8.1)."""
+    """Risk: the owner cannot see a backlog building up (preorder 8.1)."""
     rig.pub.default = 503
     rig.receive(msg("a"), msg("b"), msg("c"))
     assert rig.status[-1] == "reader=STARTING pipeline=PUBLISHER_UNAVAILABLE queued=3"
 
 
 def test_given_a_message_arriving_during_a_model_call_then_it_waits_its_turn(rig):
-    """Risk: the channel handles a new message inside the call in progress (zalo-intake 6.6)."""
+    """Risk: the channel handles a new message inside the call in progress (preorder 6.6)."""
     calls_during = []
 
     def read_next_while_handling():
@@ -614,7 +614,7 @@ def test_given_a_stop_while_a_retry_waits_then_it_returns_at_once_and_the_event_
 
 
 def test_given_a_state_that_is_not_ok_while_running_then_it_is_logged_again_and_again(rig, caplog):
-    """Risk: the runner stops repeating a lasting failure, and it scrolls off the console (zalo-intake 8.4)."""
+    """Risk: the runner stops repeating a lasting failure, and it scrolls off the console (preorder 8.4)."""
     rig.board.repeat_seconds = 0
     rig.board.set(PipelineState.PUBLISHER_UNAUTHORIZED)
     caplog.set_level(logging.ERROR)

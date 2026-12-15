@@ -14,9 +14,9 @@ from assistant.contracts.queues import inbox
 from assistant.intake_queue import open_queue
 from assistant.journal import Journal, SqliteJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
+from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
 from assistant.order_assistant.voice import VoiceIntent
-from assistant.order_assistant.zalo import ZaloIntent
 from assistant.order_publisher import SupabaseOrderPublisher
 from assistant.ports import Mediator, MessageSource
 from assistant.shared.model_adapter import create_model_runtime
@@ -40,7 +40,7 @@ def build(
     publisher = SupabaseOrderPublisher(config.publisher)
 
     status = PipelineStatus(lambda: queue.depth(inbox(ZALO_CHANNEL)), on_status)
-    zalo = ZaloIntent(
+    zalo = PreorderIntent(
         create_model_runtime(config.zalo.model_settings),
         status,
         include_own_messages=config.pipeline.include_own_messages,

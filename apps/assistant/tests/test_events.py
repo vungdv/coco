@@ -48,5 +48,5 @@ def test_given_an_order_when_stored_as_a_line_then_the_same_order_comes_back():
 )
 def test_given_a_refused_send_when_its_state_is_taken_then_only_401_and_403_say_the_key_is_wrong(status, state):
     """Risk: the status line tells the owner to fix the API key when the API is only down, or to wait when the key
-    was revoked (zalo-intake 8.1, voice-commands "Configuration")."""
+    was revoked (preorder 8.1, voice-commands "Configuration")."""
     assert PipelineState.for_publisher(status) is state

@@ -7,8 +7,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from assistant.order_assistant.preorder import PreorderConfig
 from assistant.order_assistant.voice import VoiceConfig
-from assistant.order_assistant.zalo import ZaloConfig
 from assistant.order_publisher import PublisherConfig
 from assistant.zalo_reader import ReaderConfig
 
@@ -58,7 +58,7 @@ class PipelineConfig:
 class Config:
     pipeline: PipelineConfig
     reader: ReaderConfig
-    zalo: ZaloConfig
+    zalo: PreorderConfig
     publisher: PublisherConfig = field(repr=False)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
 
@@ -67,7 +67,7 @@ class Config:
         config = cls(
             PipelineConfig.from_env(env),
             ReaderConfig.from_env(env),
-            ZaloConfig.from_env(env),
+            PreorderConfig.from_env(env),
             PublisherConfig.from_env(env),
             VoiceConfig.from_env(env),
         )

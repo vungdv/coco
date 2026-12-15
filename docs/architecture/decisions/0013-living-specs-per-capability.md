@@ -9,7 +9,7 @@ Requirements were written as successive documents (`spec.md`, `spec.v2.md` … `
 
 ## Decision outcome
 
-Follow [WRITING-RULES.md](../../WRITING-RULES.md): `docs/specs/README.md` is the big picture; each capability (a bounded context) has `1.requirements.md` (EARS criteria with stable IDs), `2.design.md` and `3.tasks.md`; cross-cutting quality requirements are in `docs/architecture/quality/`; decisions are ADRs. The nine versioned specs were merged into six capabilities (order-ledger, order-board, row-commands, walk-in, voice-commands, zalo-intake) and removed; git keeps them.
+Follow [WRITING-RULES.md](../../WRITING-RULES.md): `docs/specs/README.md` is the big picture; each capability (a bounded context) has `1.requirements.md` (EARS criteria with stable IDs), `2.design.md` and `3.tasks.md`; cross-cutting quality requirements are in `docs/architecture/quality/`; decisions are ADRs. The nine versioned specs were merged into six capabilities (order-ledger, order-board, row-commands, walk-in, voice-commands, preorder) and removed; git keeps them.
 
 Every criterion that came from a versioned spec notes its old ID ("was v2 V5"), because tests and code comments still cite those IDs (risks TD-1).
 

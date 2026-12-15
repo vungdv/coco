@@ -1,4 +1,4 @@
-"""Crash and restart (order-intake 2.design.md "Attempts", "checkpoint"; zalo-intake 6.1, 6.2): the SQLite event
+"""Crash and restart (order-intake 2.design.md "Attempts", "checkpoint"; preorder 6.1, 6.2): the SQLite event
 queue, the real Zalo adapter, `zalo` intent, Order Assistant and journal, a fake model and a fake ledger with the Order
 API's idempotency rule.
 
@@ -28,8 +28,8 @@ from assistant.intake_queue import open_queue
 from assistant.journal import Journal, SqliteJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
+from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import PipelineStatus
-from assistant.order_assistant.zalo import ZaloIntent
 
 SENT = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ)
 TEXT = "mai cho chị 2 phần SECRETMARK"
@@ -77,7 +77,7 @@ class Model:
         return 1 + sum(1 for c in self.calls if c == m.key)
 
 
-class ScriptedIntent(ZaloIntent):
+class ScriptedIntent(PreorderIntent):
     """The real `zalo` intent, with what it reads from a message given by `Model`."""
 
     def __init__(self, model: Model, status: PipelineStatus) -> None:

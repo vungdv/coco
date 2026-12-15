@@ -1,4 +1,4 @@
-"""The `zalo` intent's settings: its model route and timeout, and the order horizon (spec zalo-intake 9.x)."""
+"""The pre-order intent's settings: its model route and timeout, and the order horizon (spec preorder 9.x)."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from assistant.shared.model_adapter import (
 
 
 @dataclass(frozen=True)
-class ZaloConfig:
+class PreorderConfig:
     provider: str = OLLAMA
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b-instruct"
@@ -45,7 +45,7 @@ class ZaloConfig:
         )
 
     @classmethod
-    def from_env(cls, env: dict[str, str] | None = None) -> ZaloConfig:
+    def from_env(cls, env: dict[str, str] | None = None) -> PreorderConfig:
         e = os.environ if env is None else env
         d = cls()
         return cls(

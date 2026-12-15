@@ -1,4 +1,4 @@
-"""One use's model settings, fixed when its client is built, and their validation (spec zalo-intake 9.1-9.4)."""
+"""One use's model settings, fixed when its client is built, and their validation (spec preorder 9.1-9.4)."""
 
 from __future__ import annotations
 

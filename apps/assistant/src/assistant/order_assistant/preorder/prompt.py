@@ -1,4 +1,4 @@
-"""The `zalo` intent's question to the model: is this message a pre-order, and with which quantity and day? Its
+"""The pre-order intent's question to the model: is this message a pre-order, and with which quantity and day? Its
 instructions, its answer type and the shape of the answer.
 
 Which provider answers is the adapter's business (shared/model_adapter). The message is untrusted data; what the answer
@@ -18,7 +18,7 @@ from assistant.order_assistant.language.calendar import WEEKDAY_NAMES, day_word_
 from assistant.shared.model_adapter import ModelInvalid, ModelQuery
 
 
-class ZaloAnswer(BaseModel):
+class PreorderAnswer(BaseModel):
     """The answer type of the Zalo intent: the JSON object the prompt asks for. Only its shape is checked here (an
     object naming one of the two tools); what it says is checked by `parse_answer` and checks.py, as before, so
     an odd value is the same reject as before and is never asked again."""
@@ -33,7 +33,7 @@ class ZaloAnswer(BaseModel):
     reason: Any = None
 
 
-ZALO_QUERY = ModelQuery("zalo", ZaloAnswer)
+PREORDER_QUERY = ModelQuery("zalo", PreorderAnswer)
 
 
 @dataclass(frozen=True)

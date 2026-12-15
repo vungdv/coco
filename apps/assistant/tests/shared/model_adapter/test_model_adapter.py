@@ -210,7 +210,7 @@ def test_given_a_failed_request_then_it_is_sent_once_and_the_retry_is_the_caller
     assert len(wire.requests) == 1
 
 
-# --- failure mapping (zalo-intake 9.7-9.9, kept) --------------------------------------------------------------------
+# --- failure mapping (preorder 9.7-9.9, kept) --------------------------------------------------------------------
 
 COMMON = [
     (httpx2.ConnectError, ModelUnavailable, "ConnectionError"),

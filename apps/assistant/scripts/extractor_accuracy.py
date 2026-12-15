@@ -23,10 +23,10 @@ from dotenv import load_dotenv
 from assistant.contracts.outcome import Outcome
 from assistant.events import FailureKind, Message, Order
 from assistant.order_assistant import RetryableFailure
+from assistant.order_assistant.preorder import PreorderConfig, PreorderIntent
+from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.status import LaneStatus
-from assistant.order_assistant.zalo import ZaloConfig, ZaloIntent
-from assistant.order_assistant.zalo.case import ZaloCase
 from assistant.shared.model_adapter import (
     ModelInvalid,
     ModelTimeout,
@@ -44,12 +44,12 @@ def load_cases(path: Path = FIXTURES) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def run_case(intent: ZaloIntent, case: dict) -> dict:
+def run_case(intent: PreorderIntent, case: dict) -> dict:
     m = Message(
         f"fixture/{case['id']}", "fixture", "Khách", False, case["text"], datetime.fromisoformat(case["created"])
     )
     t0 = time.monotonic()
-    zalo_case = ZaloCase.of(m)  # as ZaloIntent.open() builds it
+    zalo_case = PreorderCase.of(m)  # as PreorderIntent.open() builds it
     e: Order | Outcome | RetryableFailure
     try:
         e = read_line(intent, zalo_case)
@@ -88,9 +88,9 @@ def run_case(intent: ZaloIntent, case: dict) -> dict:
     return row
 
 
-def evaluate(config: ZaloConfig | None = None) -> list[dict]:
-    config = config or ZaloConfig.from_env()
-    intent = ZaloIntent(
+def evaluate(config: PreorderConfig | None = None) -> list[dict]:
+    config = config or PreorderConfig.from_env()
+    intent = PreorderIntent(
         create_model_runtime(config.model_settings), LaneStatus("fixtures"), max_days_ahead=config.max_days_ahead
     )
     return [run_case(intent, c) for c in load_cases()]
@@ -175,7 +175,7 @@ def main() -> None:
     env = dict(os.environ)
     if args.provider:
         env["LLM_PROVIDER"] = args.provider
-    cfg = ZaloConfig.from_env(env)
+    cfg = PreorderConfig.from_env(env)
     out = args.out or default_out(cfg.provider)
     rows = evaluate(cfg)
     Path(out).write_text(report(rows, cfg.model, args.label, cfg.provider), encoding="utf-8")

@@ -171,7 +171,7 @@ Each step is a vertical slice. The queue comes first because it changes no model
      - attempt counting: a clean stop releases the event in flight with no attempt; only an unclean exit counts one;
      - `mark_sent`, which stores the line before each `POST`, so a retry re-sends it without the model;
      - the failure kinds (systemic, per message, permanent) and the status line;
-     - what stays after `close`, which keeps zalo-intake 7.1's audit fields, the created time included, and retention;
+     - what stays after `close`, which keeps preorder 7.1's audit fields, the created time included, and retention;
      - the queue's and the Order Assistant's metrics.
 2. **Voice channel**
    - Scope: claim and ack become the voice channel, and the voice handling takes voice events behind a facade (AGENTS.md P3.3). Until step 4, `take` accepts a channel, so each of the two consumers takes only its own.
@@ -199,7 +199,7 @@ Each step is a vertical slice. The queue comes first because it changes no model
      - the voice fallback `set` → `add` on `no_open_order`, and on `idempotency_conflict` when a replay finds the earlier `add`;
      - Zalo messages with no `subject`: the shop's own may only add, and a customer's with no readable id stays keyed by name and is counted;
      - what each reject, and an `idempotency_conflict` between two readings, settles as, per intent, as today;
-     - `next_open_order` for Zalo, pending zalo-intake task 10;
+     - `next_open_order` for Zalo, pending preorder task 10;
      - the five ops that answer `no_open_order`, and the three that `next_open_order` can move.
 5. **Tools, later and per intent**
    - Scope: tools for one intent.
@@ -227,12 +227,12 @@ When this ADR is accepted, the Status lines of these ADRs change.
 ## Open questions
 
 1. Which inputs justify the first tool, and how many wrong actions may that intent accept? Accepting any changes Q-INT-7. Must voice have an undo first?
-2. How long are closed events kept? They hold no text, but they are both the audit log (zalo-intake 7.1) and the duplicate check (6.2). Until the owner sets a limit, they are kept as long as today's audit log is.
+2. How long are closed events kept? They hold no text, but they are both the audit log (preorder 7.1) and the duplicate check (6.2). Until the owner sets a limit, they are kept as long as today's audit log is.
 
 ## More information
 
 - Earlier decisions: [ADR-0003](0003-orders-as-an-append-only-ledger.md), [ADR-0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md), [ADR-0009](0009-local-language-model-checked-by-code.md), [ADR-0010](0010-assistant-as-mediator-with-a-separate-voice-worker.md), [ADR-0011](0011-read-zalo-through-zalo-web.md), [ADR-0018](0018-one-model-adapter-for-every-use-of-the-model.md).
-- Designs: [voice-commands](../../specs/voice-commands/2.design.md), [zalo-intake](../../specs/zalo-intake/2.design.md), [order-ledger](../../specs/order-ledger/2.design.md#contracts).
+- Designs: [voice-commands](../../specs/voice-commands/2.design.md), [preorder](../../specs/preorder/2.design.md), [order-ledger](../../specs/order-ledger/2.design.md#contracts).
 - Standards: [CloudEvents 1.0](https://github.com/cloudevents/spec), [W3C Trace Context](https://www.w3.org/TR/trace-context/).
 - Accuracy reports and model routes: [LLM routing](../llm-routing.md).
 - The detail from the review rounds, before it moved to each slice's design: commit `f742f93`.

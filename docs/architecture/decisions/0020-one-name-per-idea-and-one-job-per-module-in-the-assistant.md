@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-14; accepted 2026-12-15
 
-For whoever changes or reviews the Assistant's code (`apps/zalo-order-assistant`), person or agent. It says what to rename, split and move after [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md), in what order, and how to show that nothing users see has changed. It changes no requirement: every slice is a refactor inside the [order-intake](../../specs/order-intake/2.design.md) bounded context.
+For whoever changes or reviews the Assistant's code (`apps/assistant`), person or agent. It says what to rename, split and move after [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md), in what order, and how to show that nothing users see has changed. It changes no requirement: every slice is a refactor inside the [order-intake](../../specs/order-intake/2.design.md) bounded context.
 
 ## Context and problem statement
 
@@ -71,7 +71,7 @@ Dependencies go one way. In the diagram, the dark blue box is the module the oth
 
 ```mermaid
 flowchart LR
-  subgraph entry ["Entry point<br/><small>zalo_order_assistant/</small>"]
+  subgraph entry ["Entry point<br/><small>assistant/</small>"]
     main["Wiring and start<br/><small>main.py</small>"]
     app["Run and stop<br/><small>app.py</small>"]
     config["Settings from .env<br/><small>config.py</small>"]
@@ -96,7 +96,7 @@ flowchart LR
   class entry hereGroup
 ```
 
-- The `zalo-order-assistant` command stays `zalo_order_assistant.main:main`.
+- The `assistant` command stays `assistant.main:main`.
 - `main.py` keeps no re-exports. Only tests import the moved names, so they import from the new modules.
 - **Voice wiring in one place.** `build` asks one helper for the voice parts. With voice off, the helper returns an empty set of parts. `build` then tests nothing about voice itself:
 
@@ -176,7 +176,7 @@ Every slice keeps all of these. The tests that exist today check them:
 
 - Log event names and their fields, the status line and its words.
 - Outcome statuses and reasons in `intake.db`, the audit view and the schema version.
-- Environment variables and their defaults, `.env.example`, `start.sh`, the `zalo-order-assistant` command.
+- Environment variables and their defaults, `.env.example`, `start.sh`, the `assistant` command.
 - Prompts, answer types, the query names in spans, and the requests sent to the model, the Order API and the Voice Command API.
 - Both intents' `version` (ADR-0019 rule 10). It stays 1 because no guard, prompt, answer type, check or resolver changes what it decides. The accuracy runs in slice 5 prove this.
 

@@ -18,12 +18,12 @@ Option 2:
 
 ```
 apps/web/                      staff web app (Vue), deployed to GitHub Pages
-apps/zalo-order-assistant/     the Assistant (Python), runs on the shop's computer
+apps/assistant/     the Assistant (Python), runs on the shop's computer
 supabase/                      database migrations, pgTAP tests, Edge Functions
 docs/                          specs per capability, architecture, writing rules
 ```
 
-`supabase/` stays at the root because the Supabase CLI expects it there (`supabase db push`, `supabase test db`). The Assistant's history was imported with its paths rewritten into `apps/zalo-order-assistant/`, without the `.playwright-cli/` browser snapshots. CI runs each app's checks when its folder changes; the deploy workflow runs only when the web or the migrations change.
+`supabase/` stays at the root because the Supabase CLI expects it there (`supabase db push`, `supabase test db`). The Assistant's history was imported with its paths rewritten into `apps/assistant/`, without the `.playwright-cli/` browser snapshots. CI runs each app's checks when its folder changes; the deploy workflow runs only when the web or the migrations change.
 
 ### Consequences
 

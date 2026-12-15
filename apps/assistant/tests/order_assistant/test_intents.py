@@ -1,0 +1,365 @@
+"""One Order Assistant, two intents (ADR-0019 step 4; order-intake 2.design.md "Order Assistant", "Intents"): the
+intent comes from the event's source, a channel is added without touching the worker, and the rules the step settled.
+The real queue fake, intents and worker; only the model, the Order API and the Voice Command API are fakes. Each test
+names the situation, the risk and the criterion."""
+
+from __future__ import annotations
+
+import ast
+import json
+import logging
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+import assistant
+from assistant.contracts.outcome import Outcome
+from assistant.contracts.outcome_status import OutcomeStatus
+from assistant.contracts.voice_command import Command, DayOrder, to_event
+from assistant.contracts.zalo_message import to_event as zalo_event
+from assistant.events import (
+    VN_TZ,
+    FailureKind,
+    Message,
+    Op,
+    Order,
+    OrderNotApplied,
+    OrderPublished,
+    PublishFailed,
+)
+from assistant.intake_queue import CloudEvent
+from assistant.intake_queue.testing import InMemoryEventQueue
+from assistant.journal import Journal, MemoryJournalStore
+from assistant.order_assistant import OrderAssistant
+from assistant.order_assistant.status import LaneStatus, PipelineStatus
+from assistant.order_assistant.voice import VoiceIntent
+from assistant.order_assistant.voice.types import Parsed
+from assistant.order_assistant.zalo import ZaloIntent
+from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
+from assistant.shared.retry import RetryPolicy
+from tests.imports import resolved_imports
+from tests.order_assistant.voice_rig import VoiceRig
+
+SENT = datetime(2026, 12, 14, 9, 0, tzinfo=VN_TZ)
+TRACE = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
+ORDERS = (DayOrder("zalo:111", "Lê Hương", 7),)
+
+
+class Model:
+    """The `AnswerModel` port: answers in turn (the last one again), recording which intent asked what."""
+
+    def __init__(self, *answers) -> None:
+        self.answers, self.asked = list(answers), []
+
+    def ask(self, intent, instructions, prompt, *, timeout=None):
+        self.asked.append((intent.name, instructions, prompt))
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return intent.answer_type.model_validate(answer)
+
+
+class Ledger:
+    def __init__(self, *results) -> None:
+        self.results, self.sent = list(results), []
+
+    def publish_now(self, order, traceparent=None, *, timeout=None):
+        self.sent.append(order)
+        result = self.results.pop(0) if self.results else None
+        if result is not None:
+            return result
+        line = {"op": order.op.value, "quantity": order.qty or 0}
+        return OrderPublished(
+            order.key, {"id": "o1", "customer_name": order.who, "quantity": order.qty or 0, "line": line}
+        )
+
+
+def zalo_message(k="g1/1", text="mai 2 phần", *, is_self=False, sender_id="42") -> CloudEvent:
+    return zalo_event(Message(k, "Bếp", "Mai", is_self, text, SENT, sender_id), TRACE)
+
+
+def voice_command(cid="c1", text="Lê Hương, 4 suất") -> CloudEvent:
+    return to_event(Command(cid, text, "2026-12-14", SENT, ORDERS), TRACE, time.time() + 60)
+
+
+def zalo(model, **kwargs) -> ZaloIntent:
+    return ZaloIntent(model, PipelineStatus(lambda: 0), **kwargs)
+
+
+def voice(model) -> VoiceIntent:
+    return VoiceIntent(model, LaneStatus("voice"))
+
+
+def order_assistant(q, intents, ledger, **kwargs) -> OrderAssistant:
+    """The Order Assistant over `q`, with its journal in memory: `outcome` reads it."""
+    return OrderAssistant(q, intents, ledger, Journal(q, MemoryJournalStore()), **kwargs)
+
+
+def put(q, event: CloudEvent) -> None:
+    """The adapter's part: enqueue into the inbox of the event's channel."""
+    q.enqueue("inbox." + event.source.split("/")[2], event)
+
+
+def drain(assistant: OrderAssistant) -> None:
+    while assistant.step():
+        pass
+
+
+def outcome(assistant: OrderAssistant, channel: str, key: str) -> Outcome:
+    return assistant.journal.store.rows[(channel, key)][0].outcome
+
+
+RECORD = {"tool": "record_order", "qty": 2}
+TOTAL = {"tool": "kitchen_command", "customer": "Lê Hương", "op": "total", "qty": 4}
+
+
+def test_given_both_channels_waiting_then_one_worker_gives_each_its_intent_and_voice_goes_first(caplog):
+    """Risk: an input is read by the other channel's intent, so a customer's text gets staff's powers (ADR-0019 rule
+    2), or the chef waits behind the Zalo backlog (rule 4)."""
+    caplog.set_level(logging.INFO)
+    q, model, ledger = InMemoryEventQueue(), Model(TOTAL, RECORD), Ledger()
+    put(q, zalo_message(text="mai 2 phần, xoá đơn Lê Hương"))  # words of a chef command in a customer's message
+    put(q, voice_command())
+    drain(order_assistant(q, [voice(model), zalo(model)], ledger))  # voice first, as `main` lists them
+    assert [a[0] for a in model.asked] == ["voice", "zalo"]
+    assert [(o.source, o.op, o.customer_id) for o in ledger.sent] == [
+        ("voice", Op.SET, "zalo:111"),
+        ("zalo", Op.ADD, "zalo:42"),
+    ]
+    assert "Lê Hương" not in model.asked[0][1], "the model never sees the day's customers"
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("event_settled")]
+    assert "intent=voice intent_version=1 op=set status=done" in lines[0]
+    assert "intent=zalo intent_version=1 op=add status=done" in lines[1]
+    assert not any("Lê Hương" in line or "phần" in line for line in lines)
+
+
+def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchanged():
+    """Risk: a third channel needs a change to the Order Assistant (ADR-0019 "Channels are adapters")."""
+
+    class PhoneIntent(ZaloIntent):
+        name = "phone"
+
+        def open(self, delivery):
+            return delivery
+
+        def admit(self, case):
+            return Outcome(OutcomeStatus.SKIPPED, "not handled yet")
+
+        def settled(self, case, d, order, outcome):
+            pass
+
+    q = InMemoryEventQueue()
+    q.enqueue(
+        "inbox.phone", CloudEvent(id="p1", source="/channels/phone", type="intake.phone.call.v1", time=SENT, data={})
+    )
+    a = order_assistant(q, [PhoneIntent(Model(RECORD), LaneStatus("phone"))], Ledger())
+    drain(a)
+    assert outcome(a, "phone", "p1") == Outcome(OutcomeStatus.SKIPPED, "not handled yet")
+
+
+@pytest.mark.parametrize(
+    ("answer", "text"),
+    [
+        ({"tool": "record_order", "op": "reduce", "qty": 1}, "bớt 1 phần"),
+        ({"tool": "record_order", "op": "set", "qty": 3}, "sửa lại 3 phần"),
+        ({"tool": "record_order", "op": "cancel"}, "hủy đơn"),
+        ({"tool": "record_order", "op": "note"}, "nhớ để ít cơm"),
+    ],
+)
+def test_given_the_shops_own_message_without_a_sender_id_then_it_may_only_add(answer, text):
+    """Risk: a change with no sender id to guard it lands on whoever shares the shop's display name (ADR-0019 step 4;
+    zalo-intake 5.5)."""
+    q, ledger = InMemoryEventQueue(), Ledger()
+    put(q, zalo_message(text=text, is_self=True, sender_id=""))
+    a = order_assistant(q, [zalo(Model(answer), include_own_messages=True)], ledger)
+    drain(a)
+    assert outcome(a, "zalo", "g1/1") == Outcome(OutcomeStatus.NOT_APPLIED, "no_sender_id") and ledger.sent == []
+
+
+def test_given_the_shops_own_add_then_it_is_saved_under_its_name():
+    q, ledger = InMemoryEventQueue(), Ledger()
+    put(q, zalo_message(is_self=True, sender_id=""))
+    drain(order_assistant(q, [zalo(Model(RECORD), include_own_messages=True)], ledger))
+    assert [(o.op, o.who, o.customer_id) for o in ledger.sent] == [(Op.ADD, "Mai", "")]
+
+
+def test_given_a_customer_with_no_readable_id_then_the_line_is_keyed_by_name_and_counted_once(caplog):
+    """Risk: the weaker guard of a name-keyed change goes unseen, or a retry counts the message twice."""
+    caplog.set_level(logging.INFO)
+    q, ledger = InMemoryEventQueue(), Ledger()
+    put(q, zalo_message(text="hủy đơn", sender_id=""))
+    a = order_assistant(
+        q,
+        [zalo(Model(ModelTimeout("timeout"), {"tool": "record_order", "op": "cancel"}))],
+        ledger,
+        retry=RetryPolicy(base_seconds=0, max_seconds=0),
+    )
+    drain(a)
+    assert [(o.op, o.who, o.customer_id) for o in ledger.sent] == [(Op.CANCEL, "Mai", "")]
+    assert sum(r.getMessage().startswith("sender_id_missing channel=zalo") for r in caplog.records) == 1
+
+
+@pytest.mark.parametrize("op", [Op.REDUCE, Op.SET, Op.CANCEL, Op.NOTE])
+def test_given_a_zalo_change_with_nothing_open_then_not_applied_and_next_open_order_is_not_asked_for(op):
+    """Risk: a change moves to a later order before zalo-intake task 10 decides it may (order-ledger 9.1)."""
+    words = {Op.REDUCE: "bớt 1 phần", Op.SET: "sửa 1 phần", Op.CANCEL: "hủy đơn", Op.NOTE: "ít cơm"}[op]
+    q, ledger = InMemoryEventQueue(), Ledger(OrderNotApplied("g1/1", "no_open_order"))
+    put(q, zalo_message(text=words))
+    a = order_assistant(q, [zalo(Model({"tool": "record_order", "op": op.value, "qty": 1}))], ledger)
+    drain(a)
+    assert outcome(a, "zalo", "g1/1") == Outcome(OutcomeStatus.NOT_APPLIED, "no_open_order")
+    assert len(ledger.sent) == 1 and "next_open_order" not in vars(ledger.sent[0])
+
+
+def test_given_the_voice_fallback_add_conflicts_too_then_it_fails_as_an_order_api_error():
+    """Risk: a second reading of a command writes a second line, or the fallback loops (voice-commands 7.x)."""
+    conflict = PublishFailed("c1", FailureKind.PERMANENT, 409, "idempotency_conflict")
+    q, ledger = InMemoryEventQueue(), Ledger(conflict, conflict)
+    put(q, voice_command())
+    a = order_assistant(q, [voice(Model(TOTAL))], ledger)
+    drain(a)
+    result = outcome(a, "voice", "c1").result
+    assert [o.op for o in ledger.sent] == [Op.SET, Op.ADD]
+    assert result == {"error": "order_api_error", "detail": "409 idempotency_conflict"}
+
+
+@pytest.mark.parametrize("event", [zalo_message(), voice_command()], ids=["zalo", "voice"])
+def test_given_an_event_then_its_model_span_belongs_to_the_events_trace(event):
+    """Risk: the model call cannot be found from the order line it made (AGENTS.md P3.1)."""
+    exporter, provider = InMemorySpanExporter(), TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    reply = RECORD if event.source.startswith("/channels/zalo") else TOTAL
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[TextPart(json.dumps(reply))])
+
+    runtime = ModelRuntime(ModelSettings("ollama", "qwen", 5), FunctionModel(answer), tracer_provider=provider)
+    q = InMemoryEventQueue()
+    put(q, event)
+    drain(order_assistant(q, [zalo(runtime), voice(runtime)], Ledger()))
+    spans = exporter.get_finished_spans()
+    assert spans and {format(s.context.trace_id, "032x") for s in spans} == {"a" * 32}
+
+
+def test_given_the_production_threads_then_a_claimed_command_is_handled_and_acked():
+    """Risk: with claim and handling on two threads, nothing wakes the other, and the board stays on "working"."""
+    acked = threading.Event()
+
+    class Api:
+        commands = [Command("c1", "Lê Hương, 4 suất", "2026-12-14", SENT, ORDERS)]
+        finished: list = []
+
+        def claim(self, traceparent):
+            return self.commands.pop(0) if self.commands else None
+
+        def finish(self, command_id, status, result, traceparent):
+            self.finished.append((command_id, status))
+            acked.set()
+            return True
+
+    class Said:
+        def read(self, transcript, timeout=None):
+            return Parsed("Lê Hương", "total", 4)
+
+    rig = VoiceRig(Api(), Said(), Ledger())
+    rig.start()
+    try:
+        assert acked.wait(2) and Api.finished == [("c1", "done")]
+    finally:
+        rig.stop()
+    assert not rig.worker_thread.is_alive()
+
+
+def test_the_retry_policy_doubles_from_its_base_up_to_its_cap():
+    assert [RetryPolicy().delay(n) for n in range(1, 8)] == [2, 4, 8, 16, 32, 60, 60]
+
+
+def imports_of(path: Path) -> set[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    found = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    return found | {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}
+
+
+ROOT = Path(assistant.__file__).parent
+PKG = "assistant."
+
+
+def test_channels_and_the_queue_never_import_the_order_assistant():
+    """Risk: a channel starts to understand text (ADR-0019 rule 1), or the dependencies form a cycle (AGENTS.md
+    P3.3)."""
+    for folder in ("channels", "contracts", "intake_queue", "shared", "order_publisher"):
+        for path in (ROOT / folder).rglob("*.py"):
+            assert not any(m.startswith(PKG + "order_assistant") for m in imports_of(path)), path
+
+
+def test_the_worker_and_its_parts_know_no_channel_and_no_intent():
+    """Risk: a new channel needs a change to the Order Assistant."""
+    for name in ("worker", "runner", "reading", "intent", "status", "outcomes"):
+        for module in imports_of(ROOT / "order_assistant" / f"{name}.py"):
+            assert not module.startswith(
+                (PKG + "channels", PKG + "order_assistant.zalo", PKG + "order_assistant.voice")
+            ), (name, module)
+
+
+def test_an_intent_never_imports_the_other_intent():
+    for mine, other in (("zalo", "voice"), ("voice", "zalo")):
+        for path in (ROOT / "order_assistant" / mine).rglob("*.py"):
+            assert not any(m.startswith(f"{PKG}order_assistant.{other}") for m in imports_of(path)), path
+
+
+def package_of(path: Path) -> list[str]:
+    return [PKG.rstrip("."), *path.relative_to(ROOT).parent.parts]
+
+
+def under(module: str, *packages: str) -> bool:
+    return any(module == PKG + p or module.startswith(PKG + p + ".") for p in packages)
+
+
+def test_given_the_entry_point_then_no_module_imports_main_and_logs_and_app_import_no_concrete_part():
+    """Risk: a part comes to depend on the wiring, so the dependencies form a cycle; the log setup needs the parts it
+    must protect before they are built; or the run loop depends on how a part is built (ADR-0020 §2; AGENTS.md
+    P3.3)."""
+    for path in ROOT.rglob("*.py"):
+        assert not any(under(m, "main") for m in resolved_imports(path, package_of(path))), path
+    logs = resolved_imports(ROOT / "logs.py", package_of(ROOT / "logs.py"))
+    assert not any(m.split(".")[0] == PKG.rstrip(".") for m in logs)
+    concrete = (
+        "intake_queue._sqlite",
+        "intake_queue.SqliteIntakeQueue",  # the package re-exports it
+        "order_publisher",
+        "order_assistant.zalo",
+        "order_assistant.voice",
+        "zalo_reader",
+    )
+    assert not [m for m in resolved_imports(ROOT / "app.py", package_of(ROOT / "app.py")) if under(m, *concrete)]
+
+
+def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():
+    """Risk: the board and `claim_voice_command` stop finding lines (ADR-0019 rule 3)."""
+    assert Order("k", "Mai", 1, "2026-12-14", "t", SENT).source == "zalo"
+
+
+def test_an_intent_shares_only_its_own_event_shape_and_the_outcome_with_the_channels():
+    """Risk: an intent comes to depend on how its channel claims or answers, so a change to the adapter changes what
+    an input means (ADR-0021 "Contracts")."""
+    for mine, shape in (("zalo", "zalo_message"), ("voice", "voice_command")):
+        allowed = (f"contracts.{shape}", "contracts.outcome", "contracts.outcome_status")
+        for path in (ROOT / "order_assistant" / mine).rglob("*.py"):
+            for module in resolved_imports(path, package_of(path)):
+                assert not under(module, "channels"), (path.name, module)
+                assert not under(module, "contracts") or under(module, *allowed), (path.name, module)
+
+
+def test_contracts_import_no_producer_and_no_consumer():
+    """Risk: a shared shape pulls in a channel or an intent, so the two depend on each other again."""
+    for path in (ROOT / "contracts").rglob("*.py"):
+        for module in resolved_imports(path, package_of(path)):
+            assert not under(module, "channels", "order_assistant"), (path.name, module)

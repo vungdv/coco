@@ -54,7 +54,7 @@ How one input runs, from its channel to the ledger and back. Blue boxes are buil
 
 ```mermaid
 flowchart LR
-  subgraph asst ["The Assistant<br/><small>apps/zalo-order-assistant</small>"]
+  subgraph asst ["The Assistant<br/><small>apps/assistant</small>"]
     subgraph channels ["Channels"]
       zalo["Zalo channel<br/><small>channels/zalo</small>"]
       voice["Voice channel<br/><small>channels/voice</small>"]

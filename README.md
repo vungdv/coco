@@ -13,7 +13,7 @@ This page is for whoever develops the product or sets it up.
 | Folder | What | Runs on |
 |---|---|---|
 | [`apps/web`](apps/web) | Staff web app: Vue 3, Vite, TypeScript | GitHub Pages |
-| [`apps/zalo-order-assistant`](apps/zalo-order-assistant) | The Assistant: reads the Zalo group and carries out spoken commands. Python 3.12, uv, local Ollama model. [Operator manual](apps/zalo-order-assistant/README.md). | The shop's computer |
+| [`apps/assistant`](apps/assistant) | The Assistant: reads the Zalo group and carries out spoken commands. Python 3.12, uv, local Ollama model. [Operator manual](apps/assistant/README.md). | The shop's computer |
 | [`supabase`](supabase) | Database migrations, seed, pgTAP tests; Edge Functions `orders` ([Order API](supabase/functions/orders/openapi.yaml)) and `voice-commands` ([Voice Command API](supabase/functions/voice-commands/openapi.yaml)) | Hosted Supabase |
 | [`docs`](docs) | Specs and architecture | |
 
@@ -29,7 +29,7 @@ supabase db start && supabase test db
 deno test supabase/functions          # or: npx deno test supabase/functions
 
 # Assistant
-cd apps/zalo-order-assistant && uv sync
+cd apps/assistant && uv sync
 uv run ruff check . && uv run mypy && uv run pytest
 ```
 
@@ -49,7 +49,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
    - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for (required).
    - Check the key: `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
    - The [Order API contract](supabase/functions/orders/openapi.yaml) lists every op and response.
-5. Run the Assistant on the shop's computer: [apps/zalo-order-assistant/README.md](apps/zalo-order-assistant/README.md).
+5. Run the Assistant on the shop's computer: [apps/assistant/README.md](apps/assistant/README.md).
 
 ## Moving a running Assistant into this repo (once)
 
@@ -58,10 +58,10 @@ The Assistant used to live in its own repository. Its runtime state is not in gi
 ```bash
 # 1. Stop the old copy (Ctrl+C in its terminal), and close its Chrome window.
 # 2. Copy its state into this repo (both are git-ignored here):
-cp    ~/projects/zalo/zalo-order-assistant/.env  apps/zalo-order-assistant/.env
-cp -R ~/projects/zalo/zalo-order-assistant/data  apps/zalo-order-assistant/data
+cp    ~/projects/zalo/assistant/.env  apps/assistant/.env
+cp -R ~/projects/zalo/assistant/data  apps/assistant/data
 # 3. Start it from here:
-cd apps/zalo-order-assistant && uv sync && ./start.sh
+cd apps/assistant && uv sync && ./start.sh
 ```
 
 Keep the old folder until the new copy has run for a day.

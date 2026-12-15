@@ -41,7 +41,7 @@ No automatic fallback from one provider to the other. A mistake in a use's setti
 | Other settings | Ollama address | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (secret, shared by both uses, redacted from logs) |
 | Where text goes | Stays on the shop's computer | To Cloudflare, over HTTPS. Zalo: message text and the day it was written. Voice: the transcript only. Never a sender, a customer list or a key ([Q-SEC-9](quality/security.md)) |
 
-The full list of settings is in the [Assistant's manual](../../apps/zalo-order-assistant/README.md#4-configuration).
+The full list of settings is in the [Assistant's manual](../../apps/assistant/README.md#4-configuration).
 
 ### Local contract
 
@@ -85,16 +85,16 @@ The prompt of each use is in code, next to its parser, and is data to the model:
 
 ## 4. Evaluation
 
-Reports are in [`apps/zalo-order-assistant/reports/`](../../apps/zalo-order-assistant/reports/). They are produced by `pytest -m llm` against the fixture sets in `tests/fixtures/`, and are all on the local provider.
+Reports are in [`apps/assistant/reports/`](../../apps/assistant/reports/). They are produced by `pytest -m llm` against the fixture sets in `tests/fixtures/`, and are all on the local provider.
 
 | Use | Report | Model | Cases | Result |
 |---|---|---|---|---|
-| Order extractor | [extractor-accuracy-t4-baseline](../../apps/zalo-order-assistant/reports/extractor-accuracy-t4-baseline.md) | `qwen2.5:7b-instruct`, model only | 69 | 87 % fully correct |
-| | [extractor-accuracy](../../apps/zalo-order-assistant/reports/extractor-accuracy.md) | `qwen2.5:7b-instruct` + date resolver in code | 69 | 97 % |
-| | [extractor-accuracy-shortform](../../apps/zalo-order-assistant/reports/extractor-accuracy-shortform.md) | `qwen2.5:7b-instruct` | 74 | 95 % |
-| | [extractor-accuracy-v2](../../apps/zalo-order-assistant/reports/extractor-accuracy-v2.md) | `qwen2.5:7b-instruct`, current prompt | 105 | 100 %, median 1.8 s |
-| | [extractor-accuracy-14b](../../apps/zalo-order-assistant/reports/extractor-accuracy-14b.md) | `qwen2.5:14b-instruct` | 105 | 97 %, median 2.2 s, slowest 22.6 s |
-| Voice command parser | [voice-accuracy-v3](../../apps/zalo-order-assistant/reports/voice-accuracy-v3.md) | `qwen2.5:7b-instruct` | 81 (52 change an order) | 0 wrong actions; 96 % of valid commands done; p95 1.4 s |
+| Order extractor | [extractor-accuracy-t4-baseline](../../apps/assistant/reports/extractor-accuracy-t4-baseline.md) | `qwen2.5:7b-instruct`, model only | 69 | 87 % fully correct |
+| | [extractor-accuracy](../../apps/assistant/reports/extractor-accuracy.md) | `qwen2.5:7b-instruct` + date resolver in code | 69 | 97 % |
+| | [extractor-accuracy-shortform](../../apps/assistant/reports/extractor-accuracy-shortform.md) | `qwen2.5:7b-instruct` | 74 | 95 % |
+| | [extractor-accuracy-v2](../../apps/assistant/reports/extractor-accuracy-v2.md) | `qwen2.5:7b-instruct`, current prompt | 105 | 100 %, median 1.8 s |
+| | [extractor-accuracy-14b](../../apps/assistant/reports/extractor-accuracy-14b.md) | `qwen2.5:14b-instruct` | 105 | 97 %, median 2.2 s, slowest 22.6 s |
+| Voice command parser | [voice-accuracy-v3](../../apps/assistant/reports/voice-accuracy-v3.md) | `qwen2.5:7b-instruct` | 81 (52 change an order) | 0 wrong actions; 96 % of valid commands done; p95 1.4 s |
 | Both, order-intake slice 3 (Pydantic AI, prompted answers) | [order-intake design](../specs/order-intake/2.design.md#model-runtime) | `qwen2.5:7b-instruct` | 109 messages, 81 commands | The same as before on both: extractor 107/109 with the same two misses; voice 0 wrong actions, 50/52. `qwen2.5:14b-instruct` also the same as before (99/109; 0 wrong actions, 48/52), and `qwen3:4b` with thinking off (97/109; 1 wrong action, the model's, on both) |
 
 Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass bar for the extractor: [zalo-intake design](../specs/zalo-intake/2.design.md#testing). A hosted model is accepted for a use only when it meets the same bar on the same fixture set (zalo-intake task 15, voice-commands task 10).

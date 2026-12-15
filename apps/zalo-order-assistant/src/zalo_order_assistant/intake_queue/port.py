@@ -19,7 +19,6 @@ from zalo_order_assistant.intake_queue.envelope import IntakeEvent
 
 # The channel taken first: the chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).
 PRIORITY_CHANNELS: tuple[str, ...] = ("voice",)
-DEAD_LETTER = "retry_cap"  # the outcome status of an event given up after its last attempt (order-intake 2.2)
 INTERRUPTED = "interrupted"  # the reason when the last attempt was cut off by an unclean exit
 
 
@@ -30,13 +29,28 @@ class State(StrEnum):
     CLOSED = "closed"
 
 
+class OutcomeStatus(StrEnum):
+    """How an event was settled (order-intake 2.design.md "Outcomes"). The value is the text stored in intake.db and
+    shown in the audit view; every status but `done` is in the audit view."""
+
+    DONE = "done"  # a line was saved
+    SKIPPED = "skipped"
+    NOT_AN_ORDER = "not_an_order"
+    NOT_APPLIED = "not_applied"
+    FAILED = "failed"
+    RETRY_CAP = "retry_cap"  # given up after the last attempt: the dead letter
+
+
+DEAD_LETTER = OutcomeStatus.RETRY_CAP  # the status of an event given up after its last attempt (order-intake 2.2)
+
+
 class StateError(RuntimeError):
     """An operation was asked of an event that is not in the state it needs (a bug in the caller)."""
 
 
 @dataclass(frozen=True)
 class Outcome:
-    status: str  # done, not_an_order, not_applied, skipped, failed, retry_cap
+    status: OutcomeStatus
     reason: str = ""  # a fixed reason code, never text or a name
     order_id: str | None = None
     # The answer for the channel's source, as JSON (voice: the PATCH `result`). It may hold names, so it is never

@@ -16,7 +16,7 @@ from typing import TypeVar
 
 from zalo_order_assistant.channels.voice.channel import VoiceChannel
 from zalo_order_assistant.channels.voice.client import ApiError
-from zalo_order_assistant.events import FailureKind
+from zalo_order_assistant.events import FailureKind, PipelineState
 from zalo_order_assistant.shared.retry import RetryPolicy
 
 log = logging.getLogger(__name__)
@@ -98,7 +98,7 @@ class VoicePoller:
         except ApiError as e:  # permanent: nothing to hold, try again at the next poll
             log.error("voice_claim_failed reason=%s status=%s", e.reason, e.status)
             return False
-        self._set_state("OK")
+        self._set_state(PipelineState.OK)
         if claimed is None:
             return False
         self._wake()
@@ -123,6 +123,6 @@ class VoicePoller:
             except ApiError as e:
                 if e.kind is not FailureKind.SYSTEMIC:
                     raise
-                self._set_state("PUBLISHER_UNAUTHORIZED" if e.status in (401, 403) else "PUBLISHER_UNAVAILABLE")
+                self._set_state(PipelineState.for_publisher(e.status))
                 tries += 1
                 self.sleep(self._retry.delay(tries))

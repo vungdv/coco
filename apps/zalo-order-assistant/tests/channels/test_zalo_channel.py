@@ -233,3 +233,25 @@ def test_given_an_audit_row_with_a_time_without_offset_then_that_key_is_skipped_
     assert q.get("zalo", "g1/1765593060000_43").outcome == Outcome("not_an_order", "model: receipt")
     assert "legacy_row_skipped reason=malformed_audit_row" in caplog.text
     assert "1765593000000" not in caplog.text  # the log line carries no key
+
+
+def test_given_an_audit_row_with_a_status_the_queue_does_not_know_then_that_key_is_skipped_with_a_log_line(
+    tmp_path, caplog
+):
+    """Risk: an unknown status is copied into the queue file, where reading it back fails at every re-read of the
+    message, and the Zalo reader stops (order-intake 1.2)."""
+    acked, audit = old_stores(tmp_path)
+    db = sqlite3.connect(audit)
+    db.execute(
+        "INSERT INTO audit (key, sent_at, reason, status, recorded_at) VALUES (?, ?, ?, ?, ?)",
+        ("g1/1765593000000_42", "2026-12-13T09:30:00+07:00", "x", "dead_letter", "2026-12-13T02:30:05+00:00"),
+    )
+    db.commit()
+    db.close()
+    q = SqliteIntakeQueue(tmp_path / "intake.db")
+    with caplog.at_level("WARNING"):
+        assert import_legacy_stores(q, acked, audit) == 2
+    assert q.get("zalo", "g1/1765593000000_42") is None  # read and handled again, as a malformed row is
+    assert q.get("zalo", "g1/1765593060000_43").outcome == Outcome("not_an_order", "model: receipt")
+    assert "legacy_row_skipped reason=malformed_audit_row" in caplog.text
+    q.shutdown()

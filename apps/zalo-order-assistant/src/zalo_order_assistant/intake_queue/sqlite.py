@@ -28,6 +28,7 @@ from zalo_order_assistant.intake_queue.port import (
     Head,
     Outcome,
     OutcomeHandler,
+    OutcomeStatus,
     Record,
     Recovery,
     State,
@@ -176,7 +177,8 @@ class SqliteIntakeQueue:
             data=json.loads(data) if data is not None else None,
         )
         answer = json.loads(result) if result is not None else None
-        outcome = Outcome(status, reason or "", order_id, answer) if status is not None else None
+        # The stored text is read back as an OutcomeStatus, so a status this Assistant does not know fails loudly.
+        outcome = Outcome(OutcomeStatus(status), reason or "", order_id, answer) if status is not None else None
         return Record(
             event, State(state), attempts, json.loads(line) if line is not None else None, bool(sent), outcome
         )

@@ -36,12 +36,12 @@ def resolve(case: ZaloCase, checked: Checked) -> Order | Outcome:
         log.info("date_corrected key=%s model=%s resolved=%s", m.key, model_text, when.isoformat())
     log.info("order_extracted key=%s op=%s qty=%s date=%s", m.key, checked.op.value, checked.qty, when.isoformat())
     return Order(
-        m.key,
-        m.sender.strip(),
-        checked.qty,
-        when.isoformat(),
-        m.text[:MESSAGE_MAX_CHARS],
-        m.sent_at,
+        key=m.key,
+        who=m.sender.strip(),
+        qty=checked.qty,
+        date=when.isoformat(),
+        message=m.text[:MESSAGE_MAX_CHARS],
+        placed_at=m.sent_at,
         customer_id=f"zalo:{m.sender_id}" if m.sender_id else "",
         op=checked.op,
     )

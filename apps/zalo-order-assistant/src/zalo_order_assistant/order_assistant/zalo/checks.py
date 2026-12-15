@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from zalo_order_assistant.events import Op
-from zalo_order_assistant.intake_queue.port import Outcome
+from zalo_order_assistant.intake_queue import Outcome
 from zalo_order_assistant.order_assistant.language.calendar import INVALID_DATE
 from zalo_order_assistant.order_assistant.outcomes import not_an_order
 from zalo_order_assistant.order_assistant.zalo.op_words import check_op

@@ -15,7 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
-from zalo_order_assistant.intake_queue.envelope import IntakeEvent
+from zalo_order_assistant.intake_queue._envelope import IntakeEvent
 
 # The channel taken first: the chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).
 PRIORITY_CHANNELS: tuple[str, ...] = ("voice",)

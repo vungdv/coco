@@ -18,7 +18,7 @@ from zalo_order_assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue.port import DEAD_LETTER, Outcome, OutcomeStatus, Record
+from zalo_order_assistant.intake_queue import DEAD_LETTER, Outcome, OutcomeStatus, Record
 from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase

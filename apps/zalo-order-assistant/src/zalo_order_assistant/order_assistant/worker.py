@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from zalo_order_assistant.events import FailureKind, Order, PublishFailed, PublishResult
-from zalo_order_assistant.intake_queue.port import IntakeQueue, Outcome, Record, State, StateError
+from zalo_order_assistant.intake_queue import IntakeQueue, Outcome, Record, State, StateError
 from zalo_order_assistant.order_assistant.intent import AnyIntent, RetryableFailure
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_line import order_from_line, order_to_line

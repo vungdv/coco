@@ -21,6 +21,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 import zalo_order_assistant
+from tests.imports import resolved_imports
 from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import Command, DayOrder, to_event
 from zalo_order_assistant.channels.zalo import to_event as zalo_event
@@ -34,7 +35,8 @@ from zalo_order_assistant.events import (
     OrderPublished,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, Outcome
+from zalo_order_assistant.intake_queue import IntakeEvent, Outcome
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant
 from zalo_order_assistant.order_assistant.status import LaneStatus, PipelineStatus
 from zalo_order_assistant.order_assistant.voice import VoiceIntent
@@ -290,19 +292,8 @@ def test_an_intent_never_imports_the_other_intent():
             assert not any(m.startswith(f"{PKG}order_assistant.{other}") for m in imports_of(path)), path
 
 
-def resolved_imports(path: Path) -> set[str]:
-    """Every module a file imports, by its full name: relative imports are resolved against the file's package, and
-    `from package import name` gives `package.name` too, since the name may be a module."""
-    package = [PKG.rstrip("."), *path.relative_to(ROOT).parent.parts]
-    found: set[str] = set()
-    for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(n, ast.Import):
-            found |= {a.name for a in n.names}
-        elif isinstance(n, ast.ImportFrom):
-            parent = package[: len(package) - n.level + 1] if n.level else []
-            base = ".".join([*parent, *([n.module] if n.module else [])])
-            found |= {base} | {f"{base}.{a.name}" for a in n.names}
-    return found
+def package_of(path: Path) -> list[str]:
+    return [PKG.rstrip("."), *path.relative_to(ROOT).parent.parts]
 
 
 def under(module: str, *packages: str) -> bool:
@@ -314,17 +305,18 @@ def test_given_the_entry_point_then_no_module_imports_main_and_logs_and_app_impo
     must protect before they are built; or the run loop depends on how a part is built (ADR-0020 §2; AGENTS.md
     P3.3)."""
     for path in ROOT.rglob("*.py"):
-        assert not any(under(m, "main") for m in resolved_imports(path)), path
-    assert not any(m.split(".")[0] == PKG.rstrip(".") for m in resolved_imports(ROOT / "logs.py"))
+        assert not any(under(m, "main") for m in resolved_imports(path, package_of(path))), path
+    logs = resolved_imports(ROOT / "logs.py", package_of(ROOT / "logs.py"))
+    assert not any(m.split(".")[0] == PKG.rstrip(".") for m in logs)
     concrete = (
-        "intake_queue.sqlite",
+        "intake_queue._sqlite",
         "intake_queue.SqliteIntakeQueue",  # the package re-exports it
         "order_publisher",
         "order_assistant.zalo",
         "order_assistant.voice",
         "zalo_reader",
     )
-    assert not [m for m in resolved_imports(ROOT / "app.py") if under(m, *concrete)]
+    assert not [m for m in resolved_imports(ROOT / "app.py", package_of(ROOT / "app.py")) if under(m, *concrete)]
 
 
 def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():

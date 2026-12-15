@@ -11,7 +11,8 @@ import pytest
 from zalo_order_assistant.channels.zalo import MESSAGE_V1, ZaloChannel, import_legacy_stores, to_event, to_message
 from zalo_order_assistant.channels.zalo.event import conversation_key
 from zalo_order_assistant.events import VN_TZ, EventQueued, Message, MessageReceived, ReaderState, ReaderStatus
-from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, Outcome, SqliteIntakeQueue, State
+from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, SqliteIntakeQueue, State
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 
 SENT = datetime(2026, 12, 13, 9, 30, tzinfo=VN_TZ)
 TP = "00-" + "1" * 32 + "-" + "2" * 16 + "-01"

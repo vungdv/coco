@@ -19,8 +19,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from zalo_order_assistant.intake_queue.envelope import IntakeEvent
-from zalo_order_assistant.intake_queue.port import (
+from zalo_order_assistant.intake_queue._envelope import IntakeEvent
+from zalo_order_assistant.intake_queue._port import (
     DEAD_LETTER,
     INTERRUPTED,
     ChannelStats,

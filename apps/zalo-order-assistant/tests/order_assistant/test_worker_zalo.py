@@ -29,7 +29,8 @@ from zalo_order_assistant.events import (
     ReaderState,
     ReaderStatus,
 )
-from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, Outcome, State
+from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, State
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.outcomes import not_an_order
 from zalo_order_assistant.order_assistant.status import PipelineStatus

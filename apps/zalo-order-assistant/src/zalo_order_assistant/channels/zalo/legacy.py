@@ -22,8 +22,7 @@ from pathlib import Path
 
 from zalo_order_assistant.channels.zalo.event import MESSAGE_V1, conversation_key, source_of
 from zalo_order_assistant.events import VN_TZ
-from zalo_order_assistant.intake_queue.envelope import IntakeEvent
-from zalo_order_assistant.intake_queue.port import Closed, IntakeQueue, Outcome, OutcomeStatus
+from zalo_order_assistant.intake_queue import Closed, IntakeEvent, IntakeQueue, Outcome, OutcomeStatus
 
 log = logging.getLogger(__name__)
 

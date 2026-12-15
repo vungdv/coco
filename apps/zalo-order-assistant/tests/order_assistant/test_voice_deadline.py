@@ -13,7 +13,8 @@ from datetime import datetime
 from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import ApiError, Command, DayOrder, to_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
-from zalo_order_assistant.intake_queue import InMemoryIntakeQueue, IntakeEvent, State
+from zalo_order_assistant.intake_queue import IntakeEvent, State
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
 

@@ -19,7 +19,7 @@ from tests.order_assistant.zalo.reading import (
 )
 from zalo_order_assistant.channels.zalo import to_event as zalo_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Message, Op
-from zalo_order_assistant.intake_queue.port import Record, State
+from zalo_order_assistant.intake_queue import Record, State
 from zalo_order_assistant.order_assistant.language.calendar import (
     check_range,
     day_month,

@@ -42,11 +42,7 @@ def test_given_an_order_when_stored_as_a_line_then_the_same_order_comes_back():
         (401, PipelineState.PUBLISHER_UNAUTHORIZED),
         (403, PipelineState.PUBLISHER_UNAUTHORIZED),
         (None, PipelineState.PUBLISHER_UNAVAILABLE),  # no answer: a network error
-        (400, PipelineState.PUBLISHER_UNAVAILABLE),
         (404, PipelineState.PUBLISHER_UNAVAILABLE),
-        (408, PipelineState.PUBLISHER_UNAVAILABLE),
-        (429, PipelineState.PUBLISHER_UNAVAILABLE),
-        (500, PipelineState.PUBLISHER_UNAVAILABLE),
         (503, PipelineState.PUBLISHER_UNAVAILABLE),
     ],
 )

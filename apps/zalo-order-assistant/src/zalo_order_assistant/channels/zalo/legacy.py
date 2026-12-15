@@ -5,9 +5,8 @@ Each acked key becomes a closed `('zalo', key)` event, so a re-read message is a
 has one, and `done` when it has none: then an order was saved, and the created time is read from the key. Audit rows
 whose key was never acked are left out: that message is read and handled again, as before. So are keys that are not
 Zalo message keys and keys whose latest audit row cannot be read (a time without its offset, or a status that is not
-an `OutcomeStatus`, say): each is logged
-without the key. Such a message is handled again; if its line was already sent, the Order API's idempotency key
-makes the second send a replay, not a second line.
+an `OutcomeStatus`, say): each is logged without the key. Such a message is handled again; if its line was already
+sent, the Order API's idempotency key makes the second send a replay, not a second line.
 
 Read only: the old files are not changed. Safe to run at every start; keys already in the queue are skipped.
 """

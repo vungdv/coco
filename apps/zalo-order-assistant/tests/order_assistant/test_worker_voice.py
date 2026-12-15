@@ -173,6 +173,14 @@ def test_given_supabase_unavailable_then_retried_and_nothing_reported_until_stor
     assert len(publisher.sent) == 3 and [f[1] for f in source.finished] == ["done"]
 
 
+def test_given_the_api_key_refused_then_the_lane_shows_unauthorized_until_a_send_is_stored():
+    refused = PublishFailed("c1", FailureKind.SYSTEMIC, 401, "unauthorized")
+    source, states = Source(command()), []
+    worker(source, TOTAL, Publisher(refused), states=states).run_once()
+    assert states[-2:] == ["voice=PUBLISHER_UNAUTHORIZED", "voice=OK"]
+    assert [f[1] for f in source.finished] == ["done"]
+
+
 def test_given_the_report_is_refused_then_logged_and_dropped(caplog):
     source = Source(command(), finish=False)
     worker(source, TOTAL).run_once()

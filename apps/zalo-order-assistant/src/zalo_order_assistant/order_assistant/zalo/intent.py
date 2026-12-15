@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 
+from zalo_order_assistant.contracts.outcome import Outcome
 from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.contracts.zalo_message import CHANNEL, to_message
 from zalo_order_assistant.events import (
@@ -19,7 +20,7 @@ from zalo_order_assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue import DEAD_LETTER, Outcome, Record
+from zalo_order_assistant.intake_queue import Delivery
 from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
@@ -45,8 +46,8 @@ class ZaloIntent:
         self.model, self.status = model, status
         self.include_own_messages, self.max_days_ahead = include_own_messages, max_days_ahead
 
-    def open(self, rec: Record) -> ZaloCase:
-        return ZaloCase.of(to_message(rec.event))
+    def open(self, delivery: Delivery) -> ZaloCase:
+        return ZaloCase.of(to_message(delivery.event))
 
     def invalid(self) -> Outcome:
         return failed(INVALID_EVENT)
@@ -121,23 +122,26 @@ class ZaloIntent:
     def expired(self, case: ZaloCase, sent: bool, reason: str) -> Outcome:
         raise AssertionError("a Zalo message has no deadline")
 
+    def given_up(self, sent: bool, reason: str) -> Outcome:
+        return Outcome(OutcomeStatus.RETRY_CAP, reason)
+
     def retry_event(self, failure: RetryableFailure) -> str | None:
         return "message_retry" if failure.kind is FailureKind.PER_MESSAGE else None
 
-    def settled(self, case: ZaloCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
-        trace = trace_id(rec.event.traceparent)
+    def settled(self, case: ZaloCase | None, d: Delivery, order: Order | None, outcome: Outcome) -> None:
+        trace, key = trace_id(d.event.traceparent), d.event.id
         if outcome.status == OutcomeStatus.SKIPPED:
-            log.info("message_skipped key=%s reason=%s", rec.id, outcome.reason)
+            log.info("message_skipped key=%s reason=%s", key, outcome.reason)
         elif outcome.status == OutcomeStatus.FAILED:
-            log.warning("message_failed key=%s kind=PERMANENT reason=%s trace_id=%s", rec.id, outcome.reason, trace)
-        elif outcome.status == DEAD_LETTER:
+            log.warning("message_failed key=%s kind=PERMANENT reason=%s trace_id=%s", key, outcome.reason, trace)
+        elif outcome.status == OutcomeStatus.RETRY_CAP:
             log.warning(
-                "message_failed key=%s kind=PER_MESSAGE attempts=%d: giving up trace_id=%s", rec.id, rec.attempts, trace
+                "message_failed key=%s kind=PER_MESSAGE attempts=%d: giving up trace_id=%s", key, d.attempts, trace
             )
         elif outcome.status == OutcomeStatus.NOT_APPLIED:
             log.warning(
                 "order_not_applied key=%s op=%s date=%s reason=%s trace_id=%s",
-                rec.id,
+                key,
                 order.op.value if order else "?",
                 order.date if order else "?",
                 outcome.reason,
@@ -146,7 +150,7 @@ class ZaloIntent:
         if case is not None and outcome.status != OutcomeStatus.SKIPPED:
             m = case.message
             if not m.is_self and not m.sender_id:  # keyed by name: a weaker guard, so it is counted
-                log.info("sender_id_missing channel=%s key=%s trace_id=%s", CHANNEL, rec.id, trace)
+                log.info("sender_id_missing channel=%s key=%s trace_id=%s", CHANNEL, key, trace)
         self.status.set(PipelineState.OK)
 
 

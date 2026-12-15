@@ -1,9 +1,9 @@
 """Runs the Order Assistant: one thread tries events, the calling thread watches for a stop and keeps the status
 repeated (order-intake 2.design.md "Threads and stop").
 
-It is the channels' consumer: a channel says an event is waiting (`wake`), and the Zalo channel passes the reader's
-states on (`notify`). A stop lets the try in progress finish for `stop_timeout_seconds`, then puts its event back with
-no try counted.
+It is the inboxes' consumer: its thread waits in `dequeue` until an event is due, so no channel wakes it, and the Zalo
+channel passes the reader's states on (`notify`). A stop lets the try in progress finish for `stop_timeout_seconds`,
+then puts its event back with no try counted.
 """
 
 from __future__ import annotations
@@ -34,13 +34,9 @@ class Runner:
         self.statuses, self._on_reader = tuple(statuses), on_reader
         self.tick_seconds, self.stop_timeout_seconds = tick_seconds, stop_timeout_seconds
         self._control: queue.SimpleQueue[None] = queue.SimpleQueue()  # reentrant: a signal handler may put
-        self._wake = threading.Event()
         self._stopping = False
         self._error: BaseException | None = None
         self.worker_thread: threading.Thread | None = None
-
-    def wake(self) -> None:
-        self._wake.set()
 
     def notify(self, event: Event) -> None:
         """Safe from any thread; never handles an event inline."""
@@ -49,7 +45,6 @@ class Runner:
             if event.fatal:
                 log.error("reader_gave_up state=%s: stopping", event.state.value)
                 self.stop()
-        self.wake()
 
     def stop(self) -> None:
         """Ask `run` to return. Safe from any thread or a signal handler."""
@@ -71,7 +66,6 @@ class Runner:
                         status.tick()
         finally:
             self._stopping = True
-            self._wake.set()
             thread.join(self.stop_timeout_seconds)
             in_flight = thread.is_alive()
             if in_flight:
@@ -83,13 +77,7 @@ class Runner:
     def _work(self) -> None:
         try:
             while not self._stopping:
-                self._wake.clear()
-                if self._stopping:
-                    break
-                if self.assistant.step():
-                    continue
-                due = self.assistant.due_in()
-                self._wake.wait(self.tick_seconds if due is None else min(self.tick_seconds, due))
+                self.assistant.step(wait=self.tick_seconds)
         except BaseException as error:  # handed to `run`, which raises it on the main thread
             if self._stopping:  # a try left behind by a stop: its event is already back in the queue
                 log.error("order_assistant_error_after_stop error_type=%s", type(error).__name__)

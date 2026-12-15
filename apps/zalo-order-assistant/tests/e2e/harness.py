@@ -32,7 +32,7 @@ def load_chat(prefix: str = "") -> list[tuple[Message, dict]]:
 
 class ReplayReader:
     """MessageSource that emits a recorded chat, oldest first, every time it starts (like a backfill). Its mediator is
-    the Zalo channel, which puts each message in the intake queue; a message the queue already holds is a duplicate."""
+    the Zalo adapter, which enqueues each message; a message the queue already holds is stored once."""
 
     def __init__(self, mediator: Mediator, messages: list[Message]) -> None:
         self.mediator, self.messages = mediator, messages

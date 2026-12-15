@@ -104,10 +104,10 @@ class Run:
         return app
 
     def closed(self) -> int:
-        """Events the Zalo channel has closed (today's "acked"), read from the queue file."""
+        """Messages the Order Assistant has ended and the journal has recorded, read from the queue file."""
         db = sqlite3.connect(self.tmp / "intake.db")
         try:
-            return db.execute("SELECT COUNT(*) FROM events WHERE state = 'closed'").fetchone()[0]
+            return db.execute("SELECT COUNT(*) FROM journal").fetchone()[0]
         finally:
             db.close()
 
@@ -159,17 +159,18 @@ class Run:
                 assert line["message"] == next(m.text for m, _ in self.chat if m.key == key)
             # what the kitchen sees: one order per customer and day, with its running total (spec v2 §6)
             assert supabase.totals() == EXPECTED_TOTALS
-        # every message that made no order is in the queue's audit view, without its text; every event is closed
+        # every message that made no order is in the audit view, without its text; every event is done
         db = sqlite3.connect(self.tmp / "intake.db")
         entries = db.execute("SELECT key, sent_at, reason, status FROM audit").fetchall()
-        states = dict(db.execute("SELECT state, COUNT(*) FROM events GROUP BY state").fetchall())
+        states = {(q, st): n for q, st, n in db.execute("SELECT queue, state, COUNT(*) FROM event GROUP BY 1, 2")}
         db.close()
         assert {k: status for k, _sent, _reason, status in entries} == self.audited()
-        assert states == {"closed": len(self.chat)}  # each message closed exactly once
+        n = len(self.chat)  # each message ended exactly once, and its outcome was journaled exactly once
+        assert states == {("inbox.zalo", "done"): n, ("journal", "done"): n}
         texts = [m.text for m, _ in self.chat]
         assert not any(t in str(e) for e in entries for t in texts)
         raw = (self.tmp / "intake.db").read_bytes()
-        assert not any(t.encode() in raw for t in texts if len(t) > 6)  # erased on close
+        assert not any(t.encode() in raw for t in texts if len(t) > 6)  # erased on ack
         # message text never reached a log line
         logged = "\n".join(r.getMessage() for r in self.caplog.records)
         assert not any(t in logged for t in texts if len(t) > 6)

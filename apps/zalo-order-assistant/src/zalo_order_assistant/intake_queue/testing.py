@@ -1,200 +1,180 @@
-"""The in-memory fake of the intake queue: the same contract as the SQLite queue, for tests (tests/intake_queue/).
-
-A "restart" of this fake is `recover()` on the same instance: what was in memory plays the part of the file.
-"""
+"""The in-memory event queue, for tests: the same rules as the SQLite queue, kept in a list (ADR-0021). It passes the
+same contract suite. Production code never imports it: a restart would lose every input."""
 
 from __future__ import annotations
 
 import copy
 import threading
 import time
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from zalo_order_assistant.intake_queue._envelope import IntakeEvent
-from zalo_order_assistant.intake_queue._port import (
-    DEAD_LETTER,
-    INTERRUPTED,
-    ChannelStats,
-    Closed,
-    Head,
-    Outcome,
-    OutcomeHandler,
-    Record,
-    Recovery,
-    State,
-    StateError,
-    choose_head,
-)
+from zalo_order_assistant.intake_queue._event import CloudEvent
+from zalo_order_assistant.intake_queue._port import RETENTION_DAYS, Delivery, Head, StateError, pick
 
 
 @dataclass
 class _Row:
     seq: int
-    event: IntakeEvent
-    state: State
-    put_at: float
+    queue: str
+    event: CloudEvent
+    state: str = "ready"  # ready | inflight | done
     attempts: int = 0
+    cut_off: bool = False
+    receipt: int = 0
     not_before: float = 0.0
-    line: Any = None
-    sent: bool = False
-    outcome: Outcome | None = None
-    settled_at: float | None = None
-
-    def record(self) -> Record:
-        outcome = copy.deepcopy(self.outcome)  # its `result` is stored, not shared with the caller
-        return Record(self.event, self.state, self.attempts, copy.deepcopy(self.line), self.sent, outcome)
+    checkpoint: Any = None
+    done_at: float | None = None
 
 
-class InMemoryIntakeQueue:
-    def __init__(self, *, max_attempts: int = 5, clock: Callable[[], float] = time.time) -> None:
-        if max_attempts < 1:
-            raise ValueError("max_attempts must be at least 1")
-        self.max_attempts = max_attempts
-        self._clock = clock
-        self._rows: dict[tuple[str, str], _Row] = {}
+@dataclass(frozen=True)
+class Peek:
+    """What a test may look at on one stored event, without dequeuing it."""
+
+    state: str  # ready | inflight | done
+    attempts: int
+    cut_off: bool
+    checkpoint: Any
+    not_before: float
+    event: CloudEvent
+
+
+class InMemoryEventQueue:
+    def __init__(
+        self, *, retention_seconds: float = RETENTION_DAYS * 86400, clock: Callable[[], float] = time.time
+    ) -> None:
+        self._clock, self._retention = clock, retention_seconds
+        self._rows: list[_Row] = []
+        self._index: dict[tuple[str, str, str], _Row] = {}  # (queue, source, id): the key
         self._seq = 0
-        self._lock = threading.Lock()
-        self._handlers: dict[str, list[OutcomeHandler]] = {}
+        self._cond = threading.Condition()
 
-    def _require(self, channel: str, id: str, *states: State) -> _Row:
-        row = self._rows.get((channel, id))
-        if row is None:
-            raise StateError(f"no event {channel}/{id}")
-        if row.state not in states:
-            raise StateError(f"event {channel}/{id} is {row.state}, not {'/'.join(states)}")
+    def _find(self, queue: str, event: CloudEvent) -> _Row | None:
+        return self._index.get((queue, event.source, event.id))
+
+    def _insert(self, queue: str, event: CloudEvent, *, done_at: float | None = None) -> bool:
+        if self._find(queue, event) is not None:
+            return False
+        self._seq += 1
+        done = done_at is not None
+        stored = replace(event, data=None) if done else copy.deepcopy(event)
+        row = _Row(self._seq, queue, stored, "done" if done else "ready", done_at=done_at)
+        self._rows.append(row)
+        self._index[(queue, event.source, event.id)] = row
+        return True
+
+    def _held(self, d: Delivery) -> _Row:
+        row = self._find(d.queue, d.event)
+        if row is None or row.state != "inflight" or row.receipt != d.receipt:
+            raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
         return row
 
-    def _handoff(self, records: Iterable[Record]) -> None:
-        for rec in records:
-            for handler in self._handlers.get(rec.channel, []):
-                handler(rec)
+    def _purge(self) -> None:
+        cutoff = self._clock() - self._retention
+        old = [r for r in self._rows if r.state == "done" and (r.done_at or 0) < cutoff]
+        if old:
+            self._rows = [r for r in self._rows if r not in old]
+            for r in old:
+                del self._index[(r.queue, r.event.source, r.event.id)]
 
-    def _settle(self, row: _Row, outcome: Outcome) -> Record:
-        row.state, row.outcome, row.settled_at = State.SETTLED, copy.deepcopy(outcome), self._clock()
-        return row.record()
+    def enqueue(self, queue: str, event: CloudEvent) -> bool:
+        with self._cond:
+            stored = self._insert(queue, event)
+            self._cond.notify_all()
+            return stored
 
-    def put(self, event: IntakeEvent) -> tuple[Record, bool]:
-        with self._lock:
-            key = (event.channel, event.id)
-            if key in self._rows:
-                return self._rows[key].record(), False
-            self._seq += 1
-            event = replace(event, data=copy.deepcopy(event.data))  # stored, not shared with the caller
-            row = self._rows[key] = _Row(self._seq, event, State.QUEUED, self._clock())
-            return row.record(), True
+    def dequeue(self, queues: Sequence[str], *, wait: float = 0) -> Delivery | None:
+        deadline = time.monotonic() + wait
+        with self._cond:
+            while True:
+                heads = []
+                for q in queues:
+                    first = next((r for r in self._rows if r.queue == q and r.state != "done"), None)
+                    heads.append(Head(first.seq, first.state == "ready", first.not_before) if first else None)
+                seq, due_in = pick(heads, self._clock())
+                if seq is not None:
+                    row = next(r for r in self._rows if r.seq == seq)
+                    d = Delivery(
+                        row.queue,
+                        copy.deepcopy(row.event),
+                        row.attempts,
+                        row.cut_off,
+                        copy.deepcopy(row.checkpoint),
+                        row.receipt + 1,
+                    )
+                    row.state, row.receipt, row.cut_off = "inflight", d.receipt, False
+                    return d
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                self._cond.wait(remaining if due_in is None else min(remaining, due_in))
 
-    def get(self, channel: str, id: str) -> Record | None:
-        with self._lock:
-            row = self._rows.get((channel, id))
-            return row.record() if row else None
+    def checkpoint(self, delivery: Delivery, state: Any) -> None:
+        with self._cond:
+            self._held(delivery).checkpoint = copy.deepcopy(state)
 
-    def take(self, *, skip: Collection[str] = ()) -> Record | None:
-        with self._lock:
-            heads: dict[str, _Row] = {}
-            for row in sorted(self._rows.values(), key=lambda r: r.seq):
-                if row.state in (State.QUEUED, State.PROCESSING):
-                    heads.setdefault(row.event.channel, row)
-            by_seq = {r.seq: r for r in heads.values()}
-            head = choose_head(
-                [Head(r.event.channel, r.seq, r.state, r.not_before) for r in heads.values()], self._clock(), skip
-            )
-            if head is None:
-                return None
-            row = by_seq[head.seq]
-            row.state = State.PROCESSING
-            return row.record()
+    def ack(self, delivery: Delivery, *, publish: Sequence[tuple[str, CloudEvent]] = ()) -> None:
+        with self._cond:
+            row = self._held(delivery)
+            before = (row.state, row.checkpoint, row.done_at, row.event, len(self._rows), self._seq)
+            try:  # one transaction: all of it, or none
+                row.state, row.checkpoint, row.done_at = "done", None, self._clock()
+                row.event = replace(row.event, data=None)
+                for queue, event in publish:
+                    self._insert(queue, event)
+            except BaseException:
+                row.state, row.checkpoint, row.done_at, row.event, kept, self._seq = before
+                for added in self._rows[kept:]:
+                    del self._index[(added.queue, added.event.source, added.event.id)]
+                del self._rows[kept:]
+                raise
+            self._purge()
+            self._cond.notify_all()
 
-    def mark_sent(self, channel: str, id: str, line: Any) -> None:
-        with self._lock:
-            row = self._require(channel, id, State.PROCESSING)
-            row.line, row.sent = copy.deepcopy(line), True
+    def nack(self, delivery: Delivery, *, delay: float = 0, count_attempt: bool = True) -> None:
+        with self._cond:
+            row = self._held(delivery)
+            row.state = "ready"
+            row.attempts += 1 if count_attempt else 0
+            row.not_before = self._clock() + max(delay, 0.0)
+            self._cond.notify_all()
 
-    def release(self, channel: str, id: str, *, delay: float, count_attempt: bool, reason: str = "") -> Record:
-        with self._lock:
-            row = self._require(channel, id, State.PROCESSING)
-            if count_attempt:
-                row.attempts += 1
-            if count_attempt and row.attempts >= self.max_attempts:
-                rec = self._settle(row, Outcome(DEAD_LETTER, reason))
-            else:
-                row.state, row.not_before = State.QUEUED, self._clock() + max(delay, 0.0)
-                return row.record()
-        self._handoff([rec])
-        return rec
+    def depth(self, queue: str) -> int:
+        with self._cond:
+            return sum(1 for r in self._rows if r.queue == queue and r.state != "done")
 
-    def settle(self, channel: str, id: str, outcome: Outcome) -> None:
-        with self._lock:
-            rec = self._settle(self._require(channel, id, State.PROCESSING), outcome)
-        self._handoff([rec])
+    def recover(self) -> int:
+        with self._cond:
+            cut = [r for r in self._rows if r.state == "inflight"]
+            for r in cut:
+                r.state, r.attempts, r.cut_off, r.not_before = "ready", r.attempts + 1, True, 0.0
+            self._purge()
+            self._cond.notify_all()
+            return len(cut)
 
-    def close(self, channel: str, id: str) -> None:
-        with self._lock:
-            row = self._require(channel, id, State.SETTLED, State.CLOSED)
-            row.state, row.line, row.event = State.CLOSED, None, replace(row.event, data=None)
-            if row.outcome is not None:
-                row.outcome = replace(row.outcome, result=None)
-
-    def subscribe(self, channel: str, handler: OutcomeHandler) -> None:
-        self._handlers.setdefault(channel, []).append(handler)
-
-    def recover(self) -> Recovery:
-        with self._lock:
-            requeued = dead = 0
-            for row in self._rows.values():
-                if row.state is State.PROCESSING:
-                    row.attempts += 1
-                    if row.attempts >= self.max_attempts:
-                        self._settle(row, Outcome(DEAD_LETTER, INTERRUPTED))
-                        dead += 1
-                    else:
-                        row.state, row.not_before = State.QUEUED, 0.0
-                        requeued += 1
-            unclosed = [
-                r.record() for r in sorted(self._rows.values(), key=lambda r: r.seq) if r.state is State.SETTLED
-            ]
-        self._handoff(unclosed)
-        return Recovery(requeued, dead, len(unclosed))
-
-    def import_closed(self, items: Iterable[Closed]) -> int:
-        with self._lock:
-            n = 0
-            for c in items:
-                key = (c.event.channel, c.event.id)
-                if key in self._rows:
-                    continue
-                self._seq += 1
-                self._rows[key] = _Row(
-                    self._seq,
-                    replace(c.event, data=None),
-                    State.CLOSED,
-                    self._clock(),
-                    outcome=c.outcome,
-                    settled_at=c.settled_at.timestamp() if c.settled_at else None,
-                )
-                n += 1
-            return n
-
-    def stats(self) -> dict[str, ChannelStats]:
-        now = self._clock()
-        with self._lock:
-            rows = list(self._rows.values())
-        out: dict[str, ChannelStats] = {}
-        for ch in sorted({r.event.channel for r in rows}):
-            mine = [r for r in rows if r.event.channel == ch]
-            open_ = [r.put_at for r in mine if r.state in (State.QUEUED, State.PROCESSING)]
-            unclosed = [r.settled_at or now for r in mine if r.state is State.SETTLED]
-            out[ch] = ChannelStats(
-                queued=sum(r.state is State.QUEUED for r in mine),
-                processing=sum(r.state is State.PROCESSING for r in mine),
-                oldest_open_age_seconds=now - min(open_) if open_ else None,
-                settled_unclosed=len(unclosed),
-                oldest_unclosed_age_seconds=now - min(unclosed) if unclosed else None,
-                dead_lettered=sum(r.outcome is not None and r.outcome.status == DEAD_LETTER for r in mine),
-                closed=sum(r.state is State.CLOSED for r in mine),
-            )
-        return out
+    def import_done(self, items: Iterable[tuple[str, CloudEvent, float]]) -> int:
+        cutoff = self._clock() - self._retention
+        with self._cond:
+            return sum(self._insert(queue, event, done_at=at) for queue, event, at in items if at >= cutoff)
 
     def shutdown(self) -> None:
         pass
+
+    # --- for tests only: look without taking ----------------------------------------------------------------------
+
+    def peek(self, queue: str, id: str) -> Peek | None:
+        """The first event of `queue` with this id, in any state."""
+        with self._cond:
+            row = next((r for r in self._rows if r.queue == queue and r.event.id == id), None)
+            if row is None:
+                return None
+            return Peek(row.state, row.attempts, row.cut_off, copy.deepcopy(row.checkpoint), row.not_before, row.event)
+
+    def due_in(self, queue: str) -> float | None:
+        """Seconds until the head of `queue` is due; None when it is empty or its head is in flight."""
+        with self._cond:
+            head = next((r for r in self._rows if r.queue == queue and r.state != "done"), None)
+            if head is None or head.state != "ready":
+                return None
+            return max(head.not_before - self._clock(), 0.0)

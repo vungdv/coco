@@ -12,8 +12,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from zalo_order_assistant.contracts.outcome import Outcome
 from zalo_order_assistant.events import FailureKind, Order, OrderNotApplied, OrderPublished, PublishFailed
-from zalo_order_assistant.intake_queue import Outcome, Record
+from zalo_order_assistant.intake_queue import Delivery
 
 
 @dataclass(frozen=True)
@@ -38,7 +39,7 @@ class OrderIntent[Case, Answer, Checked](Protocol):
     status: Status
 
     # --- the event ----------------------------------------------------------------------------------------------------
-    def open(self, rec: Record) -> Case:
+    def open(self, delivery: Delivery) -> Case:
         """The event's data as this intent's case. Raises ValueError when the event is not well formed."""
         ...
 
@@ -88,12 +89,18 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         """The deadline leaves no time. Only for an intent with a deadline."""
         ...
 
+    def given_up(self, sent: bool, reason: str) -> Outcome:
+        """The `retry_cap` outcome of an input given up after its last try, with the channel's answer if it has one.
+        `sent`: a line went out with no final answer. It is built without the event's data: an input that crashes the
+        Assistant must not do so for ever."""
+        ...
+
     # --- what it records ----------------------------------------------------------------------------------------------
     def retry_event(self, failure: RetryableFailure) -> str | None:
         """The log event name of a retry, or None to log nothing."""
         ...
 
-    def settled(self, case: Case | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
+    def settled(self, case: Case | None, d: Delivery, order: Order | None, outcome: Outcome) -> None:
         """After the queue stored the outcome: the intent's own log lines and state."""
         ...
 

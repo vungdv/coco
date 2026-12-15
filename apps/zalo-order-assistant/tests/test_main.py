@@ -24,19 +24,18 @@ def test_wiring(tmp_path):
     assert app.reader._mediator is app.channel and app.channel._consumer is app.runner
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
     assert app.assistant.queue is app.queue and app.channel._queue is app.queue
-    assert list(app.assistant.intents) == ["zalo"] and app.voice is None
-    assert app.assistant.intents["zalo"].status is app.status
+    assert list(app.assistant.intents) == ["inbox.zalo"] and app.voice is None
+    assert app.assistant.intents["inbox.zalo"].status is app.status
     assert (tmp_path / "intake.db").exists()
     app.queue.shutdown()
 
 
-def test_given_voice_off_when_built_then_no_voice_part_is_wired_and_voice_events_are_skipped(tmp_path):
+def test_given_voice_off_when_built_then_no_voice_part_is_wired_and_its_inbox_is_not_listed(tmp_path):
     """Risk: with voice off, a voice part is still built and listens or claims, or the voice events left in the file
     hold Zalo up (order-intake 3.10; ADR-0020 `VoiceWiring.off()`)."""
     app = build(Config.from_env(env(tmp_path, VOICE_COMMANDS="0")), reader_factory=lambda _m: ReplaySource())
-    assert list(app.assistant.intents) == ["zalo"] and app.assistant._skip == ("voice",)
+    assert list(app.assistant.intents) == ["inbox.zalo"]  # `inbox.voice` is not listed, so it is left alone
     assert app.runner.statuses == (app.status,) and app.voice is None
-    assert "voice" not in app.queue._handlers  # no voice channel listens to the queue
     app.queue.shutdown()
 
 
@@ -44,12 +43,11 @@ def test_given_voice_on_when_built_then_each_voice_part_is_wired_to_the_same_que
     """Risk: one voice part is left out of the wiring, so commands are claimed but never handled, handled but never
     answered, or their state never reaches the console (ADR-0020 `VoiceWiring.on()`)."""
     app = build(Config.from_env(env(tmp_path, **VOICE_ON)), reader_factory=lambda _m: ReplaySource())
-    voice = app.assistant.intents["voice"]
-    assert list(app.assistant.intents) == ["zalo", "voice"] and app.assistant._skip == ()
+    voice = app.assistant.intents["inbox.voice"]
+    assert list(app.assistant.intents) == ["inbox.voice", "inbox.zalo"]  # voice first (ADR-0019 rule 4)
     assert app.runner.statuses == (app.status, voice.status)
     assert app.voice is not None and app.voice.channel._queue is app.queue
-    assert len(app.queue._handlers["voice"]) == 1  # the voice channel listens, before App.run's recover()
-    assert app.voice._wake == app.runner.wake and app.voice._set_state == voice.status.set
+    assert app.voice._set_state == voice.status.set
     app.queue.shutdown()
 
 
@@ -101,7 +99,7 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tm
 
 def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
     app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
-    assert route(app.assistant.intents["zalo"].model) == "cloudflare"
+    assert route(app.assistant.intents["inbox.zalo"].model) == "cloudflare"
 
 
 def route(runtime: object) -> str:
@@ -120,30 +118,36 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV, **VOICE_ON))
     assert (c.zalo.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert route(app.assistant.intents["zalo"].model) == "cloudflare"
-    assert route(app.assistant.intents["voice"].model) == "ollama"
+    assert route(app.assistant.intents["inbox.zalo"].model) == "cloudflare"
+    assert route(app.assistant.intents["inbox.voice"].model) == "ollama"
     assert app.voice is not None and app.voice.channel._queue is app.queue  # order-intake slice 2: one intake queue
     app.queue.shutdown()
 
 
-def test_given_voice_on_then_the_voice_channel_subscribes_to_the_queue_before_recover(tmp_path):
-    """Risk: a voice command settled before a crash is never acked, because nobody listens at recover()
+def test_given_voice_on_and_an_outcome_the_board_has_not_got_then_it_is_answered_after_a_restart(tmp_path):
+    """Risk: a voice command handled before a crash is never answered, because nobody listens at recover()
     (order-intake 3.6)."""
     from datetime import datetime
 
+    from zalo_order_assistant.contracts import outcome as outcome_event
+    from zalo_order_assistant.contracts.outcome import Outcome
+    from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
     from zalo_order_assistant.contracts.voice_command import Command, to_event
     from zalo_order_assistant.events import VN_TZ
-    from zalo_order_assistant.intake_queue import Outcome, SqliteIntakeQueue
+    from zalo_order_assistant.intake_queue import open_queue
 
     c = Config.from_env(env(tmp_path, **VOICE_ON))
-    q = SqliteIntakeQueue(c.pipeline.queue_db_path)
-    q.put(to_event(Command("c1", "t", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0))
-    q.take()
-    q.settle("voice", "c1", Outcome("done", "", "o1", {"op": "add"}))
+    q = open_queue(c.pipeline.queue_db_path)
+    q.enqueue(
+        "inbox.voice", to_event(Command("c1", "t", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0)
+    )
+    d = q.dequeue(["inbox.voice"])
+    done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
+    q.ack(d, publish=[("replies.voice", outcome_event.to_event(d.event, "voice", done))])
     q.shutdown()
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert app.queue.recover().redelivered == 1
-    assert app.voice is not None and app.voice.channel.unacked() == 1
+    assert app.queue.recover() == 0 and app.queue.depth("replies.voice") == 1
+    assert app.voice is not None and app.voice.channel.holding()
     app.queue.shutdown()
 
 
@@ -154,22 +158,28 @@ def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_
     behind it (order-intake 3.10)."""
     from datetime import datetime
 
+    from zalo_order_assistant.contracts.outcome import Outcome
+    from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
     from zalo_order_assistant.contracts.voice_command import Command, to_event
     from zalo_order_assistant.events import VN_TZ
-    from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, SqliteIntakeQueue, State
+    from zalo_order_assistant.intake_queue import CloudEvent, open_queue
 
     c = Config.from_env(env(tmp_path))
     assert not c.voice.enabled
-    q = SqliteIntakeQueue(c.pipeline.queue_db_path)
-    q.put(to_event(Command("c1", "Lê Hương, 4 suất", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0))
-    q.put(IntakeEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=datetime.now(VN_TZ)))
+    q = open_queue(c.pipeline.queue_db_path)
+    command = Command("c1", "Lê Hương, 4 suất", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ))
+    q.enqueue("inbox.voice", to_event(command, "tp", 0.0))
+    q.enqueue(
+        "inbox.zalo",
+        CloudEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=datetime.now(VN_TZ)),
+    )
     q.shutdown()
     source = ReplaySource()
     app = build(c, reader_factory=lambda _m: source)
     taken: list[str] = []
-    zalo = app.assistant.intents["zalo"]
-    zalo.open = lambda rec: taken.append(rec.id)  # the intent's first step, without a model
-    zalo.admit = lambda case: Outcome("skipped", "test")
+    zalo = app.assistant.intents["inbox.zalo"]
+    zalo.open = lambda d: taken.append(d.event.id)  # the intent's first step, without a model
+    zalo.admit = lambda case: Outcome(OutcomeStatus.SKIPPED, "test")
     zalo.settled = lambda *a: None
     t = threading.Thread(target=app.run)
     with caplog.at_level(logging.WARNING):
@@ -183,8 +193,8 @@ def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_
         t.join(5)
     assert taken == ["g1/1"]
     assert "voice_events_held voice=OFF open=1 unacked=0" in caplog.text and "Lê Hương" not in caplog.text
-    q = SqliteIntakeQueue(c.pipeline.queue_db_path)
-    assert q.get("voice", "c1").state is State.QUEUED  # kept for a start with voice on
+    q = open_queue(c.pipeline.queue_db_path)
+    assert q.depth("inbox.voice") == 1  # kept, untouched, for a start with voice on
     q.shutdown()
 
 
@@ -193,8 +203,8 @@ def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp
         env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare", **VOICE_ON)
     )
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert route(app.assistant.intents["zalo"].model) == "ollama"
-    assert route(app.assistant.intents["voice"].model) == "cloudflare"
+    assert route(app.assistant.intents["inbox.zalo"].model) == "ollama"
+    assert route(app.assistant.intents["inbox.voice"].model) == "cloudflare"
     app.queue.shutdown()
 
 
@@ -247,10 +257,10 @@ def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tm
         on_status=lines.append,
         reader_factory=lambda _m: ReplaySource(),
     )
-    zalo, voice = app.assistant.intents["zalo"], app.assistant.intents["voice"]
+    zalo, voice = app.assistant.intents["inbox.zalo"], app.assistant.intents["inbox.voice"]
     assert zalo.include_own_messages and zalo.max_days_ahead == 14
     assert app.assistant.retry.max_seconds == 7 and app.voice._retry is app.assistant.retry  # one retry policy
-    assert app.voice._poll_seconds == 9 and app.voice._wake == app.runner.wake
+    assert app.voice._poll_seconds == 9
     app.voice._set_state("PUBLISHER_UNAVAILABLE")  # what the channel does when a claim or an ack fails
     assert lines == ["voice=PUBLISHER_UNAVAILABLE"] and voice.status.state == "PUBLISHER_UNAVAILABLE"
     app.queue.shutdown()

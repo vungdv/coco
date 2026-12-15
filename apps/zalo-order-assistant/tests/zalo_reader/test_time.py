@@ -9,20 +9,6 @@ from pathlib import Path
 from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.zalo_reader.adapter import ZaloWebAdapter
 
-
-class Seen:
-    """The keys the intake queue already holds; in production the Zalo channel answers from the queue."""
-
-    def __init__(self) -> None:
-        self.keys: set[str] = set()
-
-    def contains(self, key: str) -> bool:
-        return key in self.keys
-
-    def add(self, key: str) -> None:
-        self.keys.add(key)
-
-
 FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "reader_backfill.json").read_text("utf-8"))
 
 
@@ -67,7 +53,6 @@ def adapter(windows=None, clock=None):
     clock = clock or Clock(FIXTURE["now_ms"] / 1000)
     a = ZaloWebAdapter(
         driver,
-        Seen(),
         "js",
         scroll_script=lambda dy: "scroll:bottom" if dy is None else f"scroll:{dy}",
         backfill_days=3,
@@ -88,10 +73,10 @@ def test_backfill_over_three_days_and_midnight_has_the_right_vietnam_dates():
     assert all(t.utcoffset().total_seconds() == 7 * 3600 for t in got.values())
 
 
-def test_bubble_with_no_time_is_not_emitted_and_not_acked_AC26():
+def test_bubble_with_no_time_is_not_emitted_AC26():
     a, _, _ = adapter()
     keys = [m.key for m in a.poll().messages]
-    assert "g5/h0" not in keys and not a.store.contains("g5/h0")
+    assert "g5/h0" not in keys
     assert all(m.sent_at.year >= 2020 for m in a.poll().messages)  # never a 1970 date
 
 

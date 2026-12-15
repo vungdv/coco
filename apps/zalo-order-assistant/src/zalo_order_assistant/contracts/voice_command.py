@@ -10,6 +10,7 @@ voice intent) unwraps with `to_command`. Attributes (order-intake 2.design.md "E
 - `time`: when the chef spoke the command (`created_at`)
 - `subject`: none; the customer is the spoken name, matched by code against the claim's orders
 - `traceparent`: the trace of the claim; the Order API call and the ack carry it
+- `replyto`: `replies.voice`, where the Order Assistant publishes the outcome for the board
 - `data`: `{"transcript", "delivery_date", "orders", "deadline"}`; `deadline` is the Unix time by which the command
   must be settled, set by the channel from the claim's lease (order-intake 3.2)
 """
@@ -21,7 +22,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from zalo_order_assistant.intake_queue import IntakeEvent
+from zalo_order_assistant.contracts.queues import REPLIES_VOICE
+from zalo_order_assistant.intake_queue import CloudEvent
 
 CHANNEL = "voice"
 # The `result.error` of a command whose line was sent with no final answer: the line may be stored (order-intake 3.8).
@@ -53,7 +55,7 @@ class Command:
     orders: tuple[DayOrder, ...] = ()
 
 
-def to_event(c: Command, traceparent: str, deadline: float) -> IntakeEvent:
+def to_event(c: Command, traceparent: str, deadline: float) -> CloudEvent:
     orders: list[dict[str, Any]] = [
         {
             "customer_id": o.customer_id,
@@ -63,17 +65,18 @@ def to_event(c: Command, traceparent: str, deadline: float) -> IntakeEvent:
         }
         for o in c.orders
     ]
-    return IntakeEvent(
+    return CloudEvent(
         id=c.id,
         source=SOURCE,
         type=COMMAND_V1,
         time=c.created_at,
         traceparent=traceparent,
+        replyto=REPLIES_VOICE,
         data={"transcript": c.transcript, "delivery_date": c.delivery_date, "orders": orders, "deadline": deadline},
     )
 
 
-def to_command(e: IntakeEvent) -> tuple[Command, float]:
+def to_command(e: CloudEvent) -> tuple[Command, float]:
     """The command and its deadline. Raises ValueError when the event is not a well-formed voice command."""
     d = e.data
     if e.type != COMMAND_V1 or e.time is None or not isinstance(d, dict):

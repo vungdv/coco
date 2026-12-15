@@ -17,20 +17,6 @@ from zalo_order_assistant.zalo_reader.chat import (
 )
 from zalo_order_assistant.zalo_reader.reader import load_selectors
 
-
-class Seen:
-    """The keys the intake queue already holds; in production the Zalo channel answers from the queue."""
-
-    def __init__(self) -> None:
-        self.keys: set[str] = set()
-
-    def contains(self, key: str) -> bool:
-        return key in self.keys
-
-    def add(self, key: str) -> None:
-        self.keys.add(key)
-
-
 SEL = load_selectors()
 TARGET = "Bếp Phương Bắc - Đặt cơm"
 
@@ -186,7 +172,7 @@ class Clock:
 
 
 def poller(page, target=TARGET, **kw):
-    adapter = ZaloWebAdapter(page, Seen(), "js")
+    adapter = ZaloWebAdapter(page, "js")
     op = FakeOpener(page, **kw)
     clock = Clock()
     return TargetedPoller(adapter, op, target, clock=clock), op, clock  # type: ignore[arg-type]
@@ -266,7 +252,7 @@ def test_a_click_that_does_not_open_the_chat_backs_off():
             self.calls += 1
             return True  # clicked, but the page does not change
 
-    adapter = ZaloWebAdapter(page, Seen(), "js")
+    adapter = ZaloWebAdapter(page, "js")
     op, clock = ClickNoEffect(page), Clock()
     p = TargetedPoller(adapter, op, TARGET, clock=clock)  # type: ignore[arg-type]
     p.poll()

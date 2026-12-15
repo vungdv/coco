@@ -1,20 +1,23 @@
 """The Order Assistant's rules for a Zalo message (order-intake 2.design.md, zalo-intake 2.design.md), with the
-in-memory intake queue, the real Zalo channel, the real `zalo` intent (only its model call and reading are scripted)
+in-memory event queue, the real Zalo adapter, the real `zalo` intent (only its model call and reading are scripted)
 and a fake Order API. AC-4, AC-6, AC-7, AC-23, AC-24, AC-25.
 
-Messages go in through the Zalo channel, as the reader sends them; "closed" is the order the channel closed the
-events in (today's ack), and `audit_rows` are the closed events that made no order (order-intake 2.1).
+Messages go in through the Zalo adapter, as the reader sends them; "closed" is the order the journal got the outcomes
+in, and `audit_rows` are the outcomes that made no order (order-intake 2.1).
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from datetime import datetime
 
 import pytest
 
 from zalo_order_assistant.channels.zalo import ZaloChannel
+from zalo_order_assistant.contracts.outcome import Outcome
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.events import (
     VN_TZ,
     FailureKind,
@@ -29,8 +32,9 @@ from zalo_order_assistant.events import (
     ReaderState,
     ReaderStatus,
 )
-from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, State
-from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
+from zalo_order_assistant.intake_queue import CloudEvent
+from zalo_order_assistant.intake_queue.testing import InMemoryEventQueue
+from zalo_order_assistant.journal import Journal, MemoryJournalStore
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.outcomes import not_an_order
 from zalo_order_assistant.order_assistant.status import PipelineStatus
@@ -40,6 +44,9 @@ from zalo_order_assistant.shared.model_adapter import ModelInvalid, ModelTimeout
 SENT = datetime(2026, 11, 23, 9, 0, tzinfo=VN_TZ)
 SECRET_TEXT = "Mai đặt 2 phần, ship nhé 0901234567"
 CONV = "g1"
+
+
+VOICE_EVENT = CloudEvent(id="c1", source="/channels/voice", type="intake.voice.command.v1", time=SENT, data={})
 
 
 def key(k: str) -> str:
@@ -140,16 +147,23 @@ class Clock:
 
 
 class Rig:
-    def __init__(self, max_attempts: int = 5, *, include_own_messages: bool = False, skip=()) -> None:
+    def __init__(self, max_attempts: int = 5, *, include_own_messages: bool = False) -> None:
         self.clock = Clock()
-        self.q = InMemoryIntakeQueue(max_attempts=max_attempts, clock=self.clock)
-        self.closed: list[str] = []
+        self.q = InMemoryEventQueue(clock=self.clock)
+        self.journal = MemoryJournalStore()
         self.delays: list[float] = []
         self.status: list[str] = []
         self.board = PipelineStatus(lambda: self.queued, self.status.append, clock=self.clock)
         self.ext = ScriptedIntent(self.board, include_own_messages=include_own_messages)
         self.pub = FakePublisher()
-        self.assistant = OrderAssistant(self.q, [self.ext], self.pub, skip=skip, clock=self.clock)
+        self.assistant = OrderAssistant(
+            self.q,
+            [self.ext],
+            self.pub,
+            Journal(self.q, self.journal, clock=self.clock),
+            max_attempts=max_attempts,
+            clock=self.clock,
+        )
         self.runner = Runner(
             self.assistant,
             statuses=[self.board],
@@ -158,12 +172,22 @@ class Rig:
             stop_timeout_seconds=0.05,
         )
         self.channel = ZaloChannel(self.q, self.runner)
-        self.q.subscribe("zalo", lambda r: self.closed.append(short(r.id)))
 
     @property
     def queued(self) -> int:
-        s = self.q.stats().get("zalo")
-        return s.open if s else 0
+        return self.q.depth("inbox.zalo")
+
+    @property
+    def closed(self) -> list[str]:
+        """The keys of the outcomes the journal has, in the order they came."""
+        return [short(k) for _, k in self.journal.rows]
+
+    def outcome(self, k: str) -> Outcome:
+        return self.journal.rows[("zalo", key(k))][0].outcome
+
+    @property
+    def retry_waits(self) -> bool:
+        return bool(self.q.due_in("inbox.zalo"))
 
     def receive(self, *messages: Message) -> None:
         for m in messages:
@@ -176,8 +200,8 @@ class Rig:
 
     def fire(self) -> None:
         """Wait out the retry delay, and try what is due."""
-        delay = self.assistant.due_in()
-        assert delay is not None, "nothing waits for a retry"
+        delay = self.q.due_in("inbox.zalo")
+        assert delay, "nothing waits for a retry"
         self.delays.append(delay)
         self.clock.t += delay
         self.drain()
@@ -188,13 +212,13 @@ class Rig:
         return t
 
     def rec(self, k: str):
-        return self.q.get("zalo", key(k))
+        return self.q.peek("inbox.zalo", key(k))
 
     @property
     def audit_rows(self):
         rows = []
         for k in self.closed:
-            o = self.rec(k).outcome
+            o = self.outcome(k)
             if o.status != "done":
                 rows.append((k, o.reason, o.status))
         return rows
@@ -212,27 +236,27 @@ def test_given_an_order_message_then_it_is_extracted_published_then_settled_done
     """Risk: an order is closed before it is stored, or never closed."""
     rig.receive(msg("a"))
     assert rig.ext.calls == ["a"] and rig.pub.calls == ["a"] and rig.closed == ["a"]
-    assert rig.rec("a").outcome == Outcome("done", "", "order-a") and rig.rec("a").state is State.CLOSED
+    assert rig.outcome("a") == Outcome(OutcomeStatus.DONE, "", "order-a") and rig.rec("a").state == "done"
     assert rig.audit_rows == [] and rig.queued == 0
 
 
 def test_given_a_voice_command_in_the_queue_then_it_is_neither_read_as_zalo_nor_counted():
     """Risk: a voice command is read as a Zalo message, or `queued` mixes the two (order-intake 3.3). The intent comes
     from the event's source; with no `voice` intent here, the event is skipped."""
-    rig = Rig(skip=("voice",))
-    rig.q.put(IntakeEvent(id="c1", source="/channels/voice", type="intake.voice.command.v1", time=SENT, data={}))
+    rig = Rig()
+    rig.q.enqueue("inbox.voice", VOICE_EVENT)
     rig.receive(msg("a"))
-    assert rig.ext.calls == ["a"] and rig.queued == 0 and rig.q.get("voice", "c1").state is State.QUEUED
+    assert rig.ext.calls == ["a"] and rig.queued == 0 and rig.q.peek("inbox.voice", "c1").state == "ready"
 
 
 def test_given_voice_off_and_a_voice_command_left_in_the_queue_then_zalo_messages_are_still_handled():
     """Risk: voice was turned off with a command still in the file, and Zalo intake stops silently behind it
     (order-intake 3.10)."""
-    rig = Rig(skip=("voice",))
-    rig.q.put(IntakeEvent(id="c1", source="/channels/voice", type="intake.voice.command.v1", time=SENT, data={}))
+    rig = Rig()
+    rig.q.enqueue("inbox.voice", VOICE_EVENT)
     rig.receive(msg("a"))
     assert rig.ext.calls == ["a"] and rig.closed == ["a"]
-    assert rig.q.get("voice", "c1").state is State.QUEUED
+    assert rig.q.peek("inbox.voice", "c1").state == "ready"
 
 
 def test_second_separate_message_makes_a_second_order_AC6(rig):
@@ -246,7 +270,7 @@ def test_given_a_message_when_published_then_the_line_was_stored_before_the_send
     with pytest.raises(Crash):
         rig.receive(msg("a"))
     rec = rig.rec("a")
-    assert rec.state is State.PROCESSING and rec.sent and rec.line["key"] == key("a") and rec.line["qty"] == 2
+    assert rec.state == "inflight" and rec.checkpoint["key"] == key("a") and rec.checkpoint["qty"] == 2
 
 
 def test_given_a_message_then_its_trace_reaches_the_publisher_and_the_settle_log_line(rig, caplog):
@@ -272,7 +296,7 @@ def test_permanent_extract_failure_is_recorded_and_closed(rig):
     rig.ext.script["a"] = [FailureKind.PERMANENT]
     rig.receive(msg("a"), msg("b"))
     assert rig.closed == ["a", "b"] and rig.audit_rows == [("a", "extractor: invalid output: boom", "failed")]
-    assert rig.assistant.due_in() is None
+    assert not rig.retry_waits
 
 
 @pytest.mark.parametrize("status", [400, 405, 422])
@@ -290,7 +314,7 @@ def test_change_with_no_open_order_is_recorded_not_applied_and_closed_AZ5_AZ6(ri
         rig.receive(msg("a"), msg("b"))
     assert rig.pub.calls == ["a", "b"] and rig.closed == ["a", "b"]  # never retried, the queue moves on
     assert rig.audit_rows == [("a", "no_open_order", "not_applied")]
-    assert rig.board.state is PipelineState.OK and rig.assistant.due_in() is None
+    assert rig.board.state is PipelineState.OK and not rig.retry_waits
     line = next(r.getMessage() for r in caplog.records if "order_not_applied" in r.getMessage())
     assert "op=set" in line and "date=2026-11-24" in line and SECRET_TEXT not in line
 
@@ -340,7 +364,6 @@ def test_per_message_failure_retries_with_backoff_then_gives_up_at_cap_AC24(rig)
     assert rig.delays == [2, 4, 8, 16]
     assert rig.closed == ["a", "b"]  # the next message is processed after the cap
     assert rig.audit_rows == [("a", "extractor: boom", "retry_cap")]
-    assert rig.q.stats()["zalo"].dead_lettered == 1
 
 
 def test_per_message_failure_that_recovers_is_not_recorded(rig):
@@ -495,7 +518,9 @@ def test_given_many_skipped_messages_then_they_are_settled_without_deep_recursio
 
 def test_given_an_event_that_is_not_a_zalo_message_then_it_is_settled_failed(rig):
     """Risk: a malformed event blocks the queue for ever."""
-    rig.q.put(IntakeEvent(id=key("x"), source="/channels/zalo/g1", type="intake.zalo.message.v1", data="junk"))
+    rig.q.enqueue(
+        "inbox.zalo", CloudEvent(id=key("x"), source="/channels/zalo/g1", type="intake.zalo.message.v1", data="junk")
+    )
     rig.drain()
     assert rig.audit_rows == [("x", "invalid event", "failed")]
 
@@ -524,6 +549,13 @@ def test_given_a_message_arriving_during_a_model_call_then_it_waits_its_turn(rig
 # --- lifecycle ------------------------------------------------------------------------------------------------------
 
 
+def wait_for(condition, seconds: float = 2.0) -> bool:
+    end = time.monotonic() + seconds
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.005)
+    return condition()
+
+
 def blocked_call(rig):
     """Script message "a" so its model call blocks until `release` is set."""
     entered, release = threading.Event(), threading.Event()
@@ -548,11 +580,9 @@ def test_reader_state_is_logged_and_fatal_state_stops(rig):
 
 def test_given_a_running_assistant_then_a_new_message_is_handled_at_once(rig):
     """Risk: an idle Assistant leaves a message waiting until something else wakes it."""
-    done = threading.Event()
-    rig.q.subscribe("zalo", lambda _: done.set())
     t = rig.run_in_thread()
     rig.channel.notify(MessageReceived(msg("a")))
-    assert done.wait(2)
+    assert wait_for(lambda: rig.closed == ["a"])
     rig.runner.stop()
     t.join(2)
     assert not t.is_alive() and rig.pub.calls == ["a"]
@@ -568,11 +598,11 @@ def test_given_a_clean_stop_mid_event_then_it_goes_back_to_the_queue_with_no_att
     rig.runner.stop()
     t.join(2)
     assert not t.is_alive()
-    assert rig.closed == [] and rig.rec("a").state is State.QUEUED and rig.rec("a").attempts == 0
+    assert rig.closed == [] and rig.rec("a").state == "ready" and rig.rec("a").attempts == 0
     release.set()
     rig.runner.worker_thread.join(2)
     assert not rig.runner.worker_thread.is_alive() and rig.pub.calls == []
-    assert rig.rec("a").state is State.QUEUED
+    assert rig.rec("a").state == "ready"
 
 
 def test_given_a_stop_while_a_retry_waits_then_it_returns_at_once_and_the_event_stays_queued(rig):
@@ -580,7 +610,7 @@ def test_given_a_stop_while_a_retry_waits_then_it_returns_at_once_and_the_event_
     rig.receive(msg("a"))
     rig.runner.stop()
     rig.runner.run()
-    assert rig.rec("a").state is State.QUEUED and rig.ext.calls == ["a"]
+    assert rig.rec("a").state == "ready" and rig.ext.calls == ["a"]
 
 
 def test_given_a_state_that_is_not_ok_while_running_then_it_is_logged_again_and_again(rig, caplog):
@@ -603,15 +633,15 @@ def test_given_a_state_that_is_not_ok_while_running_then_it_is_logged_again_and_
 def test_given_an_error_no_intent_handles_then_run_raises_it_and_the_event_stays_processing(rig):
     """Risk: a broken queue or bug is swallowed and the Assistant runs on, doing nothing; or the event is lost."""
 
-    def broken(channel, id, line):
+    def broken(delivery, line):
         raise OSError("disk full")
 
-    rig.q.mark_sent = broken
+    rig.q.checkpoint = broken
     rig.ext.crashed = lambda case, stage, sent, error: None
     rig.channel.notify(MessageReceived(msg("a")))
     with pytest.raises(OSError):
         rig.runner.run()
-    assert rig.rec("a").state is State.PROCESSING
+    assert rig.rec("a").state == "inflight"
 
 
 def test_message_text_is_never_logged_or_kept_after_close(rig, caplog):
@@ -625,7 +655,7 @@ def test_message_text_is_never_logged_or_kept_after_close(rig, caplog):
     assert caplog.records and all(SECRET_TEXT not in r.getMessage() for r in caplog.records)
     for k in "abcde":
         rec = rig.rec(k)
-        assert rec.event.data is None and rec.line is None and SECRET_TEXT not in repr(rec)
+        assert rec.event.data is None and rec.checkpoint is None and SECRET_TEXT not in repr(rec)
 
 
 def test_given_a_sender_id_then_it_is_the_events_subject_and_the_customer_key(rig):

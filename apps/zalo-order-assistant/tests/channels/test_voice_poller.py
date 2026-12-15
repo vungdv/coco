@@ -1,5 +1,6 @@
 """The voice channel's loop, `VoicePoller.run` (order-intake 2.design.md "Voice channel"), with the real channel and
-queue, a fake Voice Command API and a fake wait. The test plays the Order Assistant: it settles what was claimed. Each
+queue, a fake Voice Command API and a fake wait. The test plays the Order Assistant: it acks what was claimed and
+publishes its outcome to `replies.voice`. Each
 test names the situation, the risk, and the criterion."""
 
 from __future__ import annotations
@@ -10,14 +11,16 @@ import time
 from datetime import datetime
 
 from zalo_order_assistant.channels.voice import ApiError, VoiceChannel, VoicePoller
+from zalo_order_assistant.contracts import outcome as outcome_event
+from zalo_order_assistant.contracts.outcome import Outcome
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.contracts.voice_command import Command
 from zalo_order_assistant.events import VN_TZ, FailureKind
-from zalo_order_assistant.intake_queue import Outcome, State
-from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
-from zalo_order_assistant.order_assistant.voice import given_up
+from zalo_order_assistant.intake_queue.testing import InMemoryEventQueue
 from zalo_order_assistant.shared.retry import RetryPolicy
 
 POLL, HELD = 7.0, 3.0
+INBOX, REPLIES = "inbox.voice", "replies.voice"
 DOWN = ApiError(FailureKind.SYSTEMIC, 503, "unavailable")
 REFUSED = ApiError(FailureKind.SYSTEMIC, 401, "unauthorized")
 
@@ -54,12 +57,10 @@ class Loop:
         self.api, self.limit, self.during = api, waits, during
         self.waited: list[float] = []
         self.states: list[str] = []
-        self.woken = 0
-        self.q = InMemoryIntakeQueue()
-        self.channel = VoiceChannel(self.q, api, given_up=given_up)
+        self.q = InMemoryEventQueue()
+        self.channel = VoiceChannel(self.q, api)
         self.poller = VoicePoller(
             self.channel,
-            wake=self.wake,
             set_state=self.states.append,
             retry=RetryPolicy(base_seconds=1, max_seconds=4),
             poll_seconds=POLL,
@@ -67,17 +68,21 @@ class Loop:
             wait=self.wait,
         )
 
-    def wake(self) -> None:
-        self.woken += 1
-
     def wait(self, seconds: float) -> bool:
         self.waited.append(seconds)
         self.during(len(self.waited))
         return len(self.waited) >= self.limit
 
     def settle(self, cid="c1") -> None:
-        assert self.q.take().id == cid
-        self.q.settle("voice", cid, Outcome("done", "", "o1", {"op": "add"}))
+        settle(self.q, cid)
+
+
+def settle(q, cid="c1") -> None:
+    """The Order Assistant: take the command, and ack it with its outcome for the board."""
+    d = q.dequeue([INBOX])
+    assert d.event.id == cid
+    done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
+    q.ack(d, publish=[(REPLIES, outcome_event.to_event(d.event, "voice", done))])
 
 
 def test_given_an_answer_due_when_asked_to_stop_then_it_is_sent_before_the_loop_ends():
@@ -87,7 +92,7 @@ def test_given_an_answer_due_when_asked_to_stop_then_it_is_sent_before_the_loop_
     loop.settle()
     loop.poller.stop()
     loop.poller.run()
-    assert loop.api.log == ["ack c1"] and loop.q.get("voice", "c1").state is State.CLOSED
+    assert loop.api.log == ["ack c1"] and loop.q.depth(REPLIES) == 0
 
 
 def test_given_a_command_held_then_nothing_more_is_claimed_and_the_loop_waits_for_its_outcome():
@@ -97,11 +102,11 @@ def test_given_a_command_held_then_nothing_more_is_claimed_and_the_loop_waits_fo
     assert loop.api.log == ["claim"] and loop.waited == [HELD, HELD, HELD]
 
 
-def test_given_a_command_claimed_then_the_consumer_is_told_and_its_outcome_is_acked_before_the_next_claim():
-    """Risk: the Order Assistant sleeps on a command that waits for it, or an answer waits behind a claim."""
+def test_given_a_command_claimed_then_its_outcome_is_sent_before_the_next_claim():
+    """Risk: an answer waits behind a claim, or two commands are held at once (3.5)."""
     loop = Loop(Api(command()), waits=2, during=lambda n: loop.settle() if n == 1 else None)
     loop.poller.run()
-    assert loop.woken == 1 and loop.states == ["OK", "OK"]
+    assert loop.states == ["OK", "OK"]
     assert loop.api.log == ["claim", "ack c1", "claim"] and loop.waited == [HELD, POLL]
 
 
@@ -109,7 +114,7 @@ def test_given_nothing_to_claim_then_the_loop_waits_the_claim_interval_between_c
     """Risk: an idle voice channel calls the API without a pause, over the key's rate limit."""
     loop = Loop(Api(), waits=3)
     loop.poller.run()
-    assert loop.waited == [POLL, POLL, POLL] and loop.api.log == ["claim"] * 3 and loop.woken == 0
+    assert loop.waited == [POLL, POLL, POLL] and loop.api.log == ["claim"] * 3
 
 
 def test_given_the_claim_fails_systemically_then_the_state_shows_it_and_it_is_retried_with_backoff():
@@ -143,10 +148,10 @@ def test_given_a_claim_refused_for_good_then_it_is_logged_and_tried_again_at_the
     assert loop.waited == [POLL, POLL] and loop.api.log == ["claim", "claim"] and "voice_claim_failed" in caplog.text
 
 
-def threaded(api: Api) -> tuple[VoicePoller, VoiceChannel, InMemoryIntakeQueue]:
+def threaded(api: Api) -> tuple[VoicePoller, VoiceChannel, InMemoryEventQueue]:
     """The production waits, with intervals so long that only an event can end them."""
-    q = InMemoryIntakeQueue()
-    channel = VoiceChannel(q, api, given_up=given_up)
+    q = InMemoryEventQueue()
+    channel = VoiceChannel(q, api)
     return VoicePoller(channel, poll_seconds=60, held_check_seconds=60), channel, q
 
 
@@ -172,9 +177,19 @@ def test_given_a_loop_waiting_for_an_outcome_when_it_arrives_then_it_is_acked_at
     api = Api(command())
     poller, _, q = threaded(api)
     poller.start()
-    assert until(lambda: api.log == ["claim"] and q.get("voice", "c1") is not None)
-    assert q.take().id == "c1"
-    q.settle("voice", "c1", Outcome("done", "", "o1", {"op": "add"}))
+    assert until(lambda: api.log == ["claim"] and q.depth(INBOX) == 1)
+    settle(q)
     assert until(lambda: "ack c1" in api.log)
     poller.stop(timeout=2)
     assert not poller._thread.is_alive()
+
+
+def test_given_a_loop_waiting_for_an_outcome_when_asked_to_stop_then_it_ends_within_a_moment():
+    """Risk: Ctrl+C waits out the held check, and the thread is still running as the queue closes."""
+    api = Api(command())
+    poller, _, q = threaded(api)
+    poller.start()
+    assert until(lambda: q.depth(INBOX) == 1)
+    started = time.monotonic()
+    poller.stop(timeout=2)
+    assert not poller._thread.is_alive() and time.monotonic() - started < 1

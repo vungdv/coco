@@ -12,10 +12,11 @@ from datetime import datetime
 
 from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.channels.voice import ApiError
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.contracts.voice_command import Command, DayOrder, to_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
-from zalo_order_assistant.intake_queue import IntakeEvent, State
-from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
+from zalo_order_assistant.intake_queue import CloudEvent
+from zalo_order_assistant.intake_queue.testing import InMemoryEventQueue
 from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
 
@@ -100,7 +101,7 @@ class Ledger:
 
 
 def lane(api, model, ledger, clock, queue=None, max_attempts=5):
-    q = queue if queue is not None else InMemoryIntakeQueue(max_attempts=max_attempts, clock=clock)
+    q = queue if queue is not None else InMemoryEventQueue(clock=clock)
     w = VoiceRig(api, model, ledger, max_attempts=max_attempts, wait=clock.sleep, queue=q, clock=clock)
     return w, q
 
@@ -145,8 +146,10 @@ def test_given_a_command_taken_with_no_time_left_then_the_model_is_not_asked_and
     """Risk: a model call starts with less than a second left, runs past the deadline, and the ack misses the lease
     (3.2)."""
     clock = Clock()
-    q = InMemoryIntakeQueue(clock=clock)
-    q.put(to_event(command(), "00-" + "a" * 32 + "-" + "b" * 16 + "-01", clock.t + 0.5))  # e.g. found at a restart
+    q = InMemoryEventQueue(clock=clock)
+    q.enqueue(
+        "inbox.voice", to_event(command(), "00-" + "a" * 32 + "-" + "b" * 16 + "-01", clock.t + 0.5)
+    )  # e.g. found at a restart
     api, model, ledger = Api(), Model(clock, TOTAL), Ledger(clock)
     w, _ = lane(api, model, ledger, clock, queue=q)
     w.run_once()
@@ -187,20 +190,20 @@ def test_given_the_order_service_is_down_for_several_tries_then_no_try_is_counte
     api = Api(command())
     w, q = lane(api, Model(clock, TOTAL), Ledger(clock, down, down, down), clock, max_attempts=3)
     w.run_once()
-    assert api.finished[0][:2] == ("c1", "done") and q.get("voice", "c1").attempts == 0
+    assert api.finished[0][:2] == ("c1", "done") and q.peek("inbox.voice", "c1").attempts == 0
 
 
 def test_given_a_voice_command_waits_for_its_retry_then_no_zalo_event_is_taken():
     """Risk: a Zalo message uses up the voice command's deadline while it waits (3.4)."""
     clock = Clock()
-    q = InMemoryIntakeQueue(clock=clock)
-    q.put(IntakeEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED, data={}))
+    q = InMemoryEventQueue(clock=clock)
+    q.enqueue("inbox.zalo", CloudEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED))
     taken = []
-    clock.on_wait = lambda: taken.append(q.take())
+    clock.on_wait = lambda: taken.append(q.dequeue(["inbox.voice", "inbox.zalo"]))
     w, _ = lane(Api(command()), Model(clock, ModelUnavailable("down"), TOTAL), Ledger(clock), clock, queue=q)
     w.run_once()
     assert taken and all(t is None for t in taken)
-    assert q.take().id == "g1/1"  # once the command is closed, Zalo goes on
+    assert q.dequeue(["inbox.voice", "inbox.zalo"]).event.id == "g1/1"  # once the command is answered, Zalo goes on
 
 
 def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the_board_hears_assistant_error():
@@ -210,8 +213,8 @@ def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the
     w, q = lane(api, Model(clock, ModelTimeout("t")), Ledger(clock), clock, max_attempts=3)
     w.run_once()
     assert api.finished == [("c1", "failed", {"error": "assistant_error", "detail": "model timeout"})]
-    rec = q.get("voice", "c1")
-    assert rec.state is State.CLOSED and rec.attempts == 3
+    assert q.peek("inbox.voice", "c1").state == "done"
+    assert w.journal.rows[("voice", "c1")][0].outcome.status is OutcomeStatus.RETRY_CAP
 
 
 def test_given_a_bug_while_handling_then_the_command_is_reported_failed_not_left_working():
@@ -242,7 +245,7 @@ def test_given_an_ack_that_keeps_failing_then_no_new_command_is_claimed_until_it
     api = Api(command(), command("c2"), finish=[down, down, down, True, True])
     w, q = lane(api, Model(clock, TOTAL), Ledger(clock), clock)
     assert w.run_once() and api.claims == 1
-    assert [f[0] for f in api.finished] == ["c1"] * 4 and q.get("voice", "c1").state is State.CLOSED
+    assert [f[0] for f in api.finished] == ["c1"] * 4 and q.depth("replies.voice") == 0
     assert w.run_once() and api.claims == 2 and api.finished[-1][:2] == ("c2", "done")
 
 
@@ -260,13 +263,13 @@ def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_goes_back_
             return TOTAL
 
     api, ledger = Api(command()), Ledger(clock)
-    q = InMemoryIntakeQueue(clock=clock)
+    q = InMemoryEventQueue(clock=clock)
     w = VoiceRig(api, Slow(clock), ledger, queue=q, clock=clock)
     w.start()
     assert entered.wait(5)
     w.stop(timeout=0.05)
-    rec = q.get("voice", "c1")
-    assert rec.state is State.QUEUED and rec.attempts == 0
+    rec = q.peek("inbox.voice", "c1")
+    assert rec.state == "ready" and rec.attempts == 0
     release.set()
     w.worker_thread.join(5)
     assert not w.worker_thread.is_alive() and ledger.sent == [] and api.finished == []  # the late try was refused
@@ -276,8 +279,8 @@ def test_given_a_clean_stop_while_a_command_waits_for_its_retry_then_it_stays_qu
     """Risk: stopping the Assistant loses the command or spends one of its tries (1.3)."""
     clock = Clock()
     api = Api(command())
-    q = InMemoryIntakeQueue(clock=clock)
+    q = InMemoryEventQueue(clock=clock)
     w = VoiceRig(api, Model(clock, ModelUnavailable("down")), Ledger(clock), wait=lambda _: True, queue=q, clock=clock)
     w.run()
-    rec = q.get("voice", "c1")
-    assert rec.state is State.QUEUED and rec.attempts == 0 and api.finished == []
+    rec = q.peek("inbox.voice", "c1")
+    assert rec.state == "ready" and rec.attempts == 0 and api.finished == []

@@ -20,8 +20,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from zalo_order_assistant.contracts.outcome import Outcome
 from zalo_order_assistant.events import FailureKind, Message, Order
-from zalo_order_assistant.intake_queue import Outcome
 from zalo_order_assistant.order_assistant import RetryableFailure
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_assistant.status import LaneStatus

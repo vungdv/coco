@@ -9,6 +9,7 @@ ends with no command left on "working" and at most one line per command.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime
 
 import pytest
@@ -16,7 +17,7 @@ import pytest
 from tests.order_assistant.voice_rig import VoiceRig
 from zalo_order_assistant.contracts.voice_command import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, OrderPublished
-from zalo_order_assistant.intake_queue import SqliteIntakeQueue, State
+from zalo_order_assistant.intake_queue import open_queue
 from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.model_adapter import ModelUnavailable
 
@@ -119,7 +120,7 @@ class Shop:
     def start(self, model, wait=None):
         if self.queue is not None:
             self.queue.shutdown()
-        self.queue = SqliteIntakeQueue(self.path, max_attempts=self.max_attempts, clock=self.clock)
+        self.queue = open_queue(self.path, clock=self.clock)
         worker = VoiceRig(
             self.board,
             model,
@@ -129,7 +130,7 @@ class Shop:
             queue=self.queue,
             clock=self.clock,
         )
-        self.queue.recover()  # app.py: after the channels subscribed, before anything is taken
+        self.queue.recover()  # app.py: before anything is taken
         return worker
 
     def run_until_crash(self, model):
@@ -138,6 +139,14 @@ class Shop:
 
     def finish(self):
         self.queue.shutdown()
+
+    def row(self, id_: str, queue: str = "inbox.voice") -> tuple[str, int]:
+        """The stored event's (state, attempts), read from the file."""
+        db = sqlite3.connect(self.path)
+        try:
+            return db.execute("SELECT state, attempts FROM event WHERE queue = ? AND id = ?", (queue, id_)).fetchone()
+        finally:
+            db.close()
 
 
 @pytest.fixture
@@ -194,12 +203,14 @@ def test_given_a_crash_before_anything_was_sent_when_restarted_after_the_deadlin
     shop.finish()
 
 
-def test_given_a_crash_between_settle_and_ack_when_restarted_then_the_stored_result_is_acked_once(tmp_path, clock):
+def test_given_a_crash_between_the_outcome_and_the_answer_when_restarted_then_the_stored_result_is_sent_once(
+    tmp_path, clock
+):
     """Risk: the chef stays on "working" although the line is stored, or the restart writes it again (3.6)."""
     board, ledger = Board(clock, "c1", crash_on_finish=1), Ledger(clock)
     shop = Shop(tmp_path, board, ledger)
     shop.run_until_crash(Model(TOTAL))
-    assert shop.queue.get("voice", "c1").state is State.SETTLED
+    assert shop.row("c1")[0] == "done" and shop.queue.depth("replies.voice") == 1
     clock.t += 600  # the deadline is for the work; a stored result is acked whenever the Assistant is back
     model = Model(TOTAL)
     shop.start(model).run_once()
@@ -215,8 +226,7 @@ def test_given_a_clean_stop_while_waiting_for_a_retry_when_restarted_then_no_try
     board, ledger = Board(clock, "c1"), Ledger(clock)
     shop = Shop(tmp_path, board, ledger)
     shop.start(Model(ModelUnavailable("down")), wait=lambda _: True).run()
-    rec = shop.queue.get("voice", "c1")
-    assert rec.state is State.QUEUED and rec.attempts == 0
+    assert shop.row("c1") == ("ready", 0)
     clock.t += 10
     shop.start(Model(TOTAL)).run_once()
     assert board.rows["c1"]["status"] == "done" and len(ledger.lines) == 1 and board.working() == []
@@ -231,7 +241,7 @@ def test_given_a_command_that_crashes_every_start_then_it_is_given_up_after_the_
         shop.run_until_crash(Model(Crash()))
     shop.start(Model(TOTAL)).run_once()  # recover() gave c1 up: its ack goes first
     assert board.rows["c1"]["result"] == {"error": "assistant_error", "detail": "interrupted"}
-    assert shop.queue.get("voice", "c1").attempts == 3
+    assert shop.row("c1") == ("done", 3)
     shop.start(Model(TOTAL)).run_once()
     assert board.rows["c2"]["status"] == "done" and board.working() == []
     shop.finish()

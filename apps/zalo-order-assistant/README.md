@@ -97,7 +97,8 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
-| `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled, and the record of every message handled (the audit log is a view in it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
+| `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled, the keys of those handled in the last `QUEUE_RETENTION_DAYS`, and the journal of every outcome (the audit log is a view of it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
+| `QUEUE_RETENTION_DAYS` | `7` | How long the key of a handled message is kept, so reading it again does nothing. Must not be less than `BACKFILL_DAYS`. With `BACKFILL_DAYS=0` (the whole history) a message older than this is handled again each time it is read, and the Order API's key stops a second order line; a WARNING `backfill_whole_history` says so. The audit log keeps every row. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
 Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.
@@ -133,7 +134,7 @@ While a pipeline problem lasts, the queue waits on the oldest message, so orders
 
 ## 6. Finding a message that made no order
 
-Every message that was read but produced no order is in the audit log with its Zalo message key, the time it was written, the reason and a status. The audit log is the `audit` view of `data/intake.db`, and it includes the rows of the old `data/audit.db` for every message the older version had finished. The message text is not kept once a message is handled. Find the message in Zalo by its time.
+Every message that was read but produced no order is in the audit log with its Zalo message key, the time it was written, the reason and a status. The audit log is the `audit` view of `data/intake.db`, and it includes the rows of the old `data/audit.db` for every message the older version had finished. A row is written a moment after the message is handled. The message text is not kept once a message is handled. Find the message in Zalo by its time.
 
 ```bash
 sqlite3 -header -column data/intake.db \
@@ -180,11 +181,11 @@ Every model call runs through Pydantic AI, pinned to one version in `pyproject.t
 One input's path through `src/zalo_order_assistant/`, in run order. The [Components](../../docs/specs/order-intake/2.design.md#components) diagram shows the same path.
 
 1. `zalo_reader/` reads the group chat in Zalo Web. `channels/voice/` claims spoken commands from the Voice Command API.
-2. `channels/zalo/` and `channels/voice/` put each input in `intake_queue/` as a CloudEvent. `contracts/` holds the shape of each event, which the channel writes and the intent reads.
-3. `order_assistant/worker.py` takes one event at a time and picks its intent from the event's source.
+2. `channels/zalo/` and `channels/voice/` enqueue each input in `intake_queue/` as a CloudEvent, in `inbox.zalo` and `inbox.voice`. `contracts/` holds the shape of each event, which the adapter writes and the intent reads.
+3. `order_assistant/worker.py` dequeues one event at a time and picks its intent from the inbox it came from.
 4. The intent, `order_assistant/zalo/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
 5. `order_publisher/` sends that line to the Order API.
-6. The worker settles the event in the queue. The channel closes it; for voice, it first sends the answer back to the board.
+6. The worker acks the event and publishes its outcome to the `journal` queue, which `journal/` writes to the audit log, and, for voice, to `replies.voice`, from which `channels/voice/` sends the answer back to the board.
 
 `main.py` builds all of these, and `app.py` starts and stops them. `config.py` holds the settings and `logs.py` the log setup. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
 
@@ -239,7 +240,7 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | The app shows "Chưa rõ đã ghi chưa — kiểm tra đơn" (`result_unknown`) | The command was sent to Supabase but no answer came back (Supabase slow or unreachable, or the assistant stopped at that moment). It may or may not have been saved: look at the customer's order on the board and say it again only if it did not change |
 | The app shows "Không thực hiện được lệnh" after about two minutes | The model or Supabase stayed down for the whole command; nothing was sent. Say it again once `[status] voice=` is back to normal |
 
-Each command the tool claims waits in `data/intake.db` (channel `voice`) until the app has its answer, so stopping with Ctrl+C or a crash loses none: the next start finishes it, or answers `result_unknown` if it had already been sent. The tool holds at most one voice command at a time, and a voice command goes before the next Zalo message; it may wait for the one Zalo message being handled. A command that cannot finish ends about 105 seconds after it was claimed, inside the app's 2-minute limit. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer. If you turn voice off (`VOICE_COMMANDS=0`) while a command is still waiting, Zalo messages go on as usual, a WARNING `voice_events_held` gives the number of commands kept, and they are finished the next time voice is on.
+Each command the tool claims waits in `data/intake.db` (queue `inbox.voice`) until the app has its answer, so stopping with Ctrl+C or a crash loses none: the next start finishes it, or answers `result_unknown` if it had already been sent. The tool holds at most one voice command at a time, and a voice command goes before the next Zalo message; it may wait for the one Zalo message being handled. A command that cannot finish ends about 105 seconds after it was claimed, inside the app's 2-minute limit. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer. If you turn voice off (`VOICE_COMMANDS=0`) while a command is still waiting, Zalo messages go on as usual, a WARNING `voice_events_held` gives the number of commands kept, and they are finished the next time voice is on.
 
 **Updating:** this version answers "check the order" with the Voice Command API 1.1.0. Deploy `supabase/functions/voice-commands` first, then update this tool. With an older function the tool still works, but the board says "couldn't be applied" (`voice_result_unknown_refused` in the log) where it would say "check the order".
 

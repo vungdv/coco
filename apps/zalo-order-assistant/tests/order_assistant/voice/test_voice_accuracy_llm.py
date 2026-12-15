@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from zalo_order_assistant.channels.voice import Command, DayOrder
+from zalo_order_assistant.contracts.voice_command import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, Order
 from zalo_order_assistant.order_assistant.reading import read_line
 from zalo_order_assistant.order_assistant.status import LaneStatus

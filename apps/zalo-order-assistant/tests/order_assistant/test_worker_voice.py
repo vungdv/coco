@@ -11,7 +11,8 @@ from datetime import datetime
 import pytest
 
 from tests.order_assistant.voice_rig import VoiceRig
-from zalo_order_assistant.channels.voice import ApiError, Command, DayOrder, VoiceCommandClient
+from zalo_order_assistant.channels.voice import ApiError, VoiceCommandClient
+from zalo_order_assistant.contracts.voice_command import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.voice import VoiceConfig, VoiceIntent

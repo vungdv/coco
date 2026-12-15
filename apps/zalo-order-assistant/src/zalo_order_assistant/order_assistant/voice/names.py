@@ -7,7 +7,7 @@ import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from zalo_order_assistant.channels.voice.event import DayOrder
+from zalo_order_assistant.contracts.voice_command import DayOrder
 from zalo_order_assistant.order_assistant.language.words import plain
 
 HONORIFICS = frozenset(plain(w) for w in ("chị", "anh", "em", "cô", "chú", "bác", "bà", "ông", "bạn"))

@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import logging
 
-from zalo_order_assistant.channels.zalo.event import CHANNEL, to_message
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
+from zalo_order_assistant.contracts.zalo_message import CHANNEL, to_message
 from zalo_order_assistant.events import (
     FailureKind,
     Order,
@@ -18,7 +19,7 @@ from zalo_order_assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue import DEAD_LETTER, Outcome, OutcomeStatus, Record
+from zalo_order_assistant.intake_queue import DEAD_LETTER, Outcome, Record
 from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase

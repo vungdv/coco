@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from zalo_order_assistant.channels.voice.event import Command
+from zalo_order_assistant.contracts.voice_command import Command
 from zalo_order_assistant.events import Op, Order
 from zalo_order_assistant.order_assistant.voice.names import Ambiguous, Match, NoMatch
 from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection

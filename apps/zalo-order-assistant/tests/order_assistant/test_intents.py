@@ -23,8 +23,8 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 import zalo_order_assistant
 from tests.imports import resolved_imports
 from tests.order_assistant.voice_rig import VoiceRig
-from zalo_order_assistant.channels.voice import Command, DayOrder, to_event
-from zalo_order_assistant.channels.zalo import to_event as zalo_event
+from zalo_order_assistant.contracts.voice_command import Command, DayOrder, to_event
+from zalo_order_assistant.contracts.zalo_message import to_event as zalo_event
 from zalo_order_assistant.events import (
     VN_TZ,
     FailureKind,
@@ -272,7 +272,7 @@ PKG = "zalo_order_assistant."
 def test_channels_and_the_queue_never_import_the_order_assistant():
     """Risk: a channel starts to understand text (ADR-0019 rule 1), or the dependencies form a cycle (AGENTS.md
     P3.3)."""
-    for folder in ("channels", "intake_queue", "shared", "order_publisher"):
+    for folder in ("channels", "contracts", "intake_queue", "shared", "order_publisher"):
         for path in (ROOT / folder).rglob("*.py"):
             assert not any(m.startswith(PKG + "order_assistant") for m in imports_of(path)), path
 
@@ -324,11 +324,19 @@ def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():
     assert Order("k", "Mai", 1, "2026-12-14", "t", SENT).source == "zalo"
 
 
-def test_an_intent_imports_only_the_event_contract_of_its_own_channel():
+def test_an_intent_shares_only_its_own_event_shape_and_the_statuses_with_the_channels():
     """Risk: an intent comes to depend on how its channel claims or answers, so a change to the adapter changes what
-    an input means (order-intake 2.design.md "Components")."""
-    for mine in ("zalo", "voice"):
+    an input means (ADR-0021 "Contracts")."""
+    for mine, shape in (("zalo", "zalo_message"), ("voice", "voice_command")):
+        allowed = (f"contracts.{shape}", "contracts.outcome_status")
         for path in (ROOT / "order_assistant" / mine).rglob("*.py"):
-            for module in imports_of(path):
-                if module.startswith(PKG + "channels"):
-                    assert module == f"{PKG}channels.{mine}.event", (path.name, module)
+            for module in resolved_imports(path, package_of(path)):
+                assert not under(module, "channels"), (path.name, module)
+                assert not under(module, "contracts") or under(module, *allowed), (path.name, module)
+
+
+def test_contracts_import_no_producer_and_no_consumer():
+    """Risk: a shared shape pulls in a channel or an intent, so the two depend on each other again."""
+    for path in (ROOT / "contracts").rglob("*.py"):
+        for module in resolved_imports(path, package_of(path)):
+            assert not under(module, "channels", "order_assistant"), (path.name, module)

@@ -17,7 +17,7 @@ from zalo_order_assistant.channels.voice.poller import Stopped
 from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.status import LaneStatus
-from zalo_order_assistant.order_assistant.voice import VoiceIntent
+from zalo_order_assistant.order_assistant.voice import VoiceIntent, given_up
 from zalo_order_assistant.order_assistant.voice.prompt import VoiceAnswer
 from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.retry import RetryPolicy
@@ -55,7 +55,7 @@ class VoiceRig:
         self.queue = queue if queue is not None else InMemoryIntakeQueue(max_attempts=max_attempts, clock=clock)
         status = LaneStatus("voice", on_status)
         intent = VoiceIntent(ScriptedModel(model), status)
-        self.channel = VoiceChannel(self.queue, source, clock=clock)
+        self.channel = VoiceChannel(self.queue, source, given_up=given_up, clock=clock)
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
             self.queue, [intent], publisher, retry=RetryPolicy(), skip=("zalo",), clock=clock
         )

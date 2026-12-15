@@ -180,7 +180,7 @@ Every model call runs through Pydantic AI, pinned to one version in `pyproject.t
 One input's path through `src/zalo_order_assistant/`, in run order. The [Components](../../docs/specs/order-intake/2.design.md#components) diagram shows the same path.
 
 1. `zalo_reader/` reads the group chat in Zalo Web. `channels/voice/` claims spoken commands from the Voice Command API.
-2. `channels/zalo/` and `channels/voice/` put each input in `intake_queue/` as a CloudEvent.
+2. `channels/zalo/` and `channels/voice/` put each input in `intake_queue/` as a CloudEvent. `contracts/` holds the shape of each event, which the channel writes and the intent reads.
 3. `order_assistant/worker.py` takes one event at a time and picks its intent from the event's source.
 4. The intent, `order_assistant/zalo/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
 5. `order_publisher/` sends that line to the Order API.

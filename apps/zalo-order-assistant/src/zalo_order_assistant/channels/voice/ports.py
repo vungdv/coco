@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from zalo_order_assistant.channels.voice.command import Command
+from zalo_order_assistant.contracts.voice_command import Command
 
 
 class CommandSource(Protocol):

@@ -14,6 +14,7 @@ from datetime import datetime
 
 import pytest
 
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.intake_queue import (
     DEAD_LETTER,
@@ -22,7 +23,6 @@ from zalo_order_assistant.intake_queue import (
     Closed,
     IntakeEvent,
     Outcome,
-    OutcomeStatus,
     Record,
     SchemaVersionError,
     SqliteIntakeQueue,

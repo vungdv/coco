@@ -6,7 +6,7 @@ from datetime import datetime
 
 import requests
 
-from zalo_order_assistant.channels.voice.command import Command, DayOrder
+from zalo_order_assistant.contracts.voice_command import Command, DayOrder
 from zalo_order_assistant.events import FailureKind
 
 

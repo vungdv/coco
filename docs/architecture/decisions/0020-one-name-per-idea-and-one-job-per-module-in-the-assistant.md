@@ -1,7 +1,7 @@
 # ADR-0020: One name per idea, and one job per module, in the Assistant's code
 
-- Status: Proposed
-- Date: 2026-12-14
+- Status: Accepted
+- Date: 2026-12-14; accepted 2026-12-15
 
 For whoever changes or reviews the Assistant's code (`apps/zalo-order-assistant`), person or agent. It says what to rename, split and move after [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md), in what order, and how to show that nothing users see has changed. It changes no requirement: every slice is a refactor inside the [order-intake](../../specs/order-intake/2.design.md) bounded context.
 

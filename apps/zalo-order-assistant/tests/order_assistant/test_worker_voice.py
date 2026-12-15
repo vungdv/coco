@@ -15,7 +15,7 @@ from zalo_order_assistant.channels.voice import ApiError, VoiceCommandClient
 from zalo_order_assistant.contracts.voice_command import Command, DayOrder
 from zalo_order_assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
 from zalo_order_assistant.order_assistant.status import LaneStatus
-from zalo_order_assistant.order_assistant.voice import VoiceConfig, VoiceIntent
+from zalo_order_assistant.order_assistant.voice import VoiceIntent
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase
 from zalo_order_assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, parse_answer
 from zalo_order_assistant.order_assistant.voice.types import Parsed
@@ -248,10 +248,6 @@ def test_given_adapter_failures_then_the_voice_intent_lets_them_through_for_the_
 def test_given_an_unusable_hosted_answer_then_it_is_rejected_like_a_local_one():  # 9.4
     with pytest.raises(ModelInvalid):
         read(FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"}))
-
-
-def test_voice_is_off_by_default():
-    assert not VoiceConfig.from_env({}).enabled and VoiceConfig.from_env({"VOICE_COMMANDS": "1"}).enabled
 
 
 class Response:

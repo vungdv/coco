@@ -171,7 +171,7 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 - **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Assistant.
 - **Language**: the web UI in Vietnamese and English; order data never translated; Vietnamese matched with and without accents where the rules say so.
 - **Language model**: every use of a language model goes through one adapter and is routed per use to a local or a hosted provider; code checks every answer ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). Providers, models, contracts, prompts, accuracy reports and gaps: [LLM routing](llm-routing.md).
-- **Feature switches**: `VITE_VOICE` (talk bar and walk-in), `VOICE_COMMANDS` (the voice channel).
+- **Feature switches**: `VITE_VOICE` (talk bar and walk-in). The Assistant's voice channel is always on.
 
 ## 9. Architecture decisions
 

@@ -16,7 +16,6 @@ from zalo_order_assistant.shared.model_adapter import (
 
 @dataclass(frozen=True)
 class VoiceConfig:
-    enabled: bool = False  # V12: off by default
     provider: str = OLLAMA  # 9.2: local unless voice is named otherwise, whatever LLM_PROVIDER is
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5:7b-instruct"
@@ -27,8 +26,8 @@ class VoiceConfig:
     poll_seconds: float = 2.0
 
     def __post_init__(self) -> None:
-        if self.enabled:  # 9.3: with voice off the voice settings are not read
-            check_provider(self.provider, self.cloudflare_account_id, self.cloudflare_api_token, "VOICE_LLM_PROVIDER")
+        # 9.3: the provider and its credentials are checked at start, voice being always on
+        check_provider(self.provider, self.cloudflare_account_id, self.cloudflare_api_token, "VOICE_LLM_PROVIDER")
 
     @property
     def model(self) -> str:
@@ -50,14 +49,7 @@ class VoiceConfig:
     def from_env(cls, env: dict[str, str] | None = None) -> VoiceConfig:
         e = os.environ if env is None else env
         d = cls()
-        flag = (e.get("VOICE_COMMANDS") or "0").strip().lower()
-        if flag not in ("0", "1", "false", "true", "no", "yes", "off", "on"):
-            raise ValueError(f"not a boolean: {flag!r}")
-        enabled = flag in ("1", "true", "yes", "on")
-        if not enabled:
-            return cls()
         return cls(
-            enabled=True,
             provider=(e.get("VOICE_LLM_PROVIDER") or d.provider).strip().lower(),
             ollama_url=e.get("OLLAMA_URL") or d.ollama_url,
             ollama_model=e.get("VOICE_OLLAMA_MODEL") or e.get("OLLAMA_MODEL") or d.ollama_model,

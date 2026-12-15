@@ -24,4 +24,5 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted; amended by 0019 |
 | [0019](0019-order-assistant-reads-an-internal-message-queue.md) | One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it | Accepted; amended by 0021 |
 | [0020](0020-one-name-per-idea-and-one-job-per-module-in-the-assistant.md) | One name per idea, and one job per module, in the Assistant's code | Accepted |
-| [0021](0021-intake-queue-is-a-generic-event-queue.md) | Apply event-driven architecture to the Assistant | Accepted |
+| [0021](0021-intake-queue-is-a-generic-event-queue.md) | Apply event-driven architecture to the Assistant | Accepted; amended by 0022 |
+| [0022](0022-voice-is-always-on.md) | Voice is always on in the Assistant | Accepted |

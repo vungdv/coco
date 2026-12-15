@@ -1,6 +1,6 @@
 """Live check (spec v3 T6): insert a voice command as a staff user and wait for the Assistant's result.
 
-Needs SUPABASE_URL, SUPABASE_ANON_KEY, STAFF_EMAIL, STAFF_PASSWORD, and the Assistant running with VOICE_COMMANDS=1.
+Needs SUPABASE_URL, SUPABASE_ANON_KEY, STAFF_EMAIL, STAFF_PASSWORD, and the Assistant running.
 Usage: uv run python scripts/check_voice.py "Kiểm Tra, 2 suất" [YYYY-MM-DD]
 It changes real orders: use a test name, then "Kiểm Tra xoá đơn" to remove it.
 """
@@ -39,7 +39,7 @@ def main() -> int:
             print(f"{row['status']} in {took:.1f}s", json.dumps(row["result"], ensure_ascii=False))
             return 0 if row["status"] == "done" else 1
         time.sleep(0.5)
-    print("not picked up within 60s: is the Assistant running with VOICE_COMMANDS=1?")
+    print("not picked up within 60s: is the Assistant running?")
     return 2
 
 

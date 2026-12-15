@@ -12,6 +12,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from zalo_order_assistant.contracts.outcome import Outcome
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.contracts.voice_command import CHANNEL, RESULT_UNKNOWN, to_command
 from zalo_order_assistant.events import (
     VN_TZ,
@@ -23,7 +25,7 @@ from zalo_order_assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue import Outcome, Record
+from zalo_order_assistant.intake_queue import Delivery
 from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import done, failed
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase
@@ -55,8 +57,8 @@ class VoiceIntent:
     def __init__(self, model: AnswerModel, status: Status) -> None:
         self.model, self.status = model, status
 
-    def open(self, rec: Record) -> VoiceCase:
-        return VoiceCase(*to_command(rec.event), traceparent=rec.event.traceparent)
+    def open(self, delivery: Delivery) -> VoiceCase:
+        return VoiceCase(*to_command(delivery.event), traceparent=delivery.event.traceparent)
 
     def invalid(self) -> Outcome:
         return _failed(VoiceRejection(ASSISTANT_ERROR, "invalid event"))
@@ -139,11 +141,14 @@ class VoiceIntent:
             return failed(RESULT_UNKNOWN, {"error": RESULT_UNKNOWN, "detail": reason})
         return _failed(VoiceRejection(ASSISTANT_ERROR, reason))
 
+    def given_up(self, sent: bool, reason: str) -> Outcome:
+        return Outcome(OutcomeStatus.RETRY_CAP, reason, None, given_up(sent, reason))
+
     def retry_event(self, failure: RetryableFailure) -> str | None:
         return "voice_retry"
 
-    def settled(self, case: VoiceCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
-        pass  # the worker's `event_settled` line records the decision; the channel acks it
+    def settled(self, case: VoiceCase | None, d: Delivery, order: Order | None, outcome: Outcome) -> None:
+        pass  # the worker's `event_settled` line records the decision; the voice adapter answers the board
 
 
 def given_up(sent: bool, reason: str) -> dict[str, Any]:

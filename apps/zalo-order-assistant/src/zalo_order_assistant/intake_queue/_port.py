@@ -1,185 +1,99 @@
-"""The intake queue port: what channels and the consumer may ask of the queue (ADR-0019, order-intake 2.design.md).
+"""The event queue port (ADR-0021): what a producer and a consumer may ask of the queue.
 
-Channels and the consumer import only this module and `envelope`; `main.py` picks the adapter (SQLite in production,
-the in-memory fake in tests). Both adapters pass the same contract suite (tests/intake_queue/).
+The queue keeps CloudEvents on disk and hands each to its consumer at least once, in order within a named queue, and
+only once per key on the way in. It knows no channel, intent, order or outcome, and never reads `data` or a checkpoint.
 
-States: queued -> processing (take) -> queued (release) | settled (settle, or release after the last attempt)
--> closed (close). The queue never reads `data` or the stored line.
+States of one event: ready -> inflight (dequeue) -> ready (nack, or recover at start) | done (ack) -> deleted after
+the retention period. Both adapters, SQLite and the in-memory fake, pass one contract suite (tests/intake_queue/).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
-from enum import StrEnum
 from typing import Any, Protocol
 
-from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
-from zalo_order_assistant.intake_queue._envelope import IntakeEvent
+from zalo_order_assistant.intake_queue._event import CloudEvent
 
-# The channel taken first: the chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).
-PRIORITY_CHANNELS: tuple[str, ...] = ("voice",)
-INTERRUPTED = "interrupted"  # the reason when the last attempt was cut off by an unclean exit
-
-
-class State(StrEnum):
-    QUEUED = "queued"
-    PROCESSING = "processing"
-    SETTLED = "settled"
-    CLOSED = "closed"
-
-
-DEAD_LETTER = OutcomeStatus.RETRY_CAP  # the status of an event given up after its last attempt (order-intake 2.2)
+RETENTION_DAYS = 7  # how long a done event's key is kept: later copies of it are refused meanwhile
 
 
 class StateError(RuntimeError):
-    """An operation was asked of an event that is not in the state it needs (a bug in the caller)."""
+    """An operation was asked of an event that is not the one in flight under that delivery (a bug in the caller)."""
 
 
 @dataclass(frozen=True)
-class Outcome:
-    status: OutcomeStatus
-    reason: str = ""  # a fixed reason code, never text or a name
-    order_id: str | None = None
-    # The answer for the channel's source, as JSON (voice: the PATCH `result`). It may hold names, so it is never
-    # logged, and `close` erases it with `data`.
-    result: Any = field(default=None, repr=False)
+class Delivery:
+    """One event handed to a consumer. `ack`, `nack` and `checkpoint` need this very delivery: a later one of the same
+    event has another receipt, so a late answer from an earlier holder is refused."""
+
+    queue: str
+    event: CloudEvent
+    attempts: int = 0  # counted attempts before this delivery
+    cut_off: bool = False  # the last delivery was cut off by an unclean exit
+    checkpoint: Any = field(default=None, repr=False)  # the consumer's own note, as stored by `checkpoint`
+    receipt: int = 0
 
 
-@dataclass(frozen=True)
-class Record:
-    """What the queue holds about one event. After `close`, `event.data` and `line` are None."""
-
-    event: IntakeEvent
-    state: State
-    attempts: int = 0
-    line: Any = None  # the line stored by `mark_sent`, re-sent by a later attempt
-    sent: bool = False
-    outcome: Outcome | None = None
-
-    @property
-    def channel(self) -> str:
-        return self.event.channel
-
-    @property
-    def id(self) -> str:
-        return self.event.id
-
-
-@dataclass(frozen=True)
-class Closed:
-    """An event handled before the queue existed, imported as already closed (`import_closed`)."""
-
-    event: IntakeEvent
-    outcome: Outcome
-    settled_at: datetime | None = None
-
-
-@dataclass(frozen=True)
-class Recovery:
-    requeued: int = 0  # cut off by an unclean exit, one attempt counted, back in the queue
-    dead_lettered: int = 0  # cut off on its last attempt: settled `retry_cap` with `interrupted`
-    redelivered: int = 0  # settled but not closed: handed to its channel again
-
-
-@dataclass(frozen=True)
-class ChannelStats:
-    queued: int = 0
-    processing: int = 0
-    oldest_open_age_seconds: float | None = None  # the oldest event not yet settled
-    settled_unclosed: int = 0
-    oldest_unclosed_age_seconds: float | None = None  # the oldest settled event its channel has not closed
-    dead_lettered: int = 0  # settled or closed with `retry_cap`
-    closed: int = 0
-
-    @property
-    def open(self) -> int:
-        return self.queued + self.processing
-
-
-OutcomeHandler = Callable[[Record], None]
-
-
-class IntakeQueue(Protocol):
-    max_attempts: int
-
-    def put(self, event: IntakeEvent) -> tuple[Record, bool]:
-        """Store the event as `queued`. Idempotent on (channel, id): a duplicate stores nothing and returns the
-        stored record with False."""
+class EventQueue(Protocol):
+    def enqueue(self, queue: str, event: CloudEvent) -> bool:
+        """Store the event, ready, in `queue`. Idempotent on (queue, source, id): False when the key is known,
+        whether the event is waiting, in flight, or done and still retained. Nothing is stored then."""
         ...
 
-    def get(self, channel: str, id: str) -> Record | None: ...
-
-    def take(self, *, skip: Collection[str] = ()) -> Record | None:
-        """Mark the next event `processing` and return it, or None when nothing is due.
-
-        The oldest open event of each channel is that channel's head; later events of a channel wait behind it,
-        through its retries too. A voice head goes first, and while it is not due nothing is taken. Otherwise the
-        due head that was put first is taken.
-
-        `skip` names channels that have no consumer in this process (voice turned off): their events are neither
-        taken nor in the way of the others, and they stay as they are for a later start that has the consumer."""
+    def dequeue(self, queues: Sequence[str], *, wait: float = 0) -> Delivery | None:
+        """The next due event, or None. `queues` are in priority order: while an earlier queue holds any event, also
+        one waiting for its retry, later queues are not served. Within a queue the oldest event goes first, and a
+        `nack`ed one keeps its place. Waits up to `wait` seconds for an event to be due."""
         ...
 
-    def mark_sent(self, channel: str, id: str, line: Any) -> None:
-        """Store the line about to be sent, and the `sent` mark, before each send. Only while `processing`."""
+    def checkpoint(self, delivery: Delivery, state: Any) -> None:
+        """Store the consumer's note on the in-flight event; a later delivery carries it."""
         ...
 
-    def release(self, channel: str, id: str, *, delay: float, count_attempt: bool, reason: str = "") -> Record:
-        """Put a `processing` event back, due after `delay` seconds, at the head of its channel. With
-        `count_attempt`, one attempt is counted; when that was the last one the event is settled `retry_cap`
-        with `reason` instead, and handed to its channel."""
+    def ack(self, delivery: Delivery, *, publish: Sequence[tuple[str, CloudEvent]] = ()) -> None:
+        """Mark the event done, erase its `data` and checkpoint, and enqueue the `publish` events, in one transaction
+        (transactional outbox). A published key that is already known is skipped."""
         ...
 
-    def settle(self, channel: str, id: str, outcome: Outcome) -> None:
-        """Store the outcome of a `processing` event, then hand the record to its channel's outcome handler."""
+    def nack(self, delivery: Delivery, *, delay: float = 0, count_attempt: bool = True) -> None:
+        """Put the event back, due after `delay` seconds, in its place. With `count_attempt`, one attempt is counted."""
         ...
 
-    def close(self, channel: str, id: str) -> None:
-        """The channel answered its source: erase `data`, the line and the outcome's `result`; keep the envelope and
-        the rest of the outcome. Idempotent on a closed event."""
+    def depth(self, queue: str) -> int:
+        """Events of `queue` that are ready or in flight."""
         ...
 
-    def subscribe(self, channel: str, handler: OutcomeHandler) -> None: ...
-
-    def recover(self) -> Recovery:
-        """Call once when the process starts, after the channels subscribed and before anything is taken.
-        An event still `processing` was cut off by an unclean exit: one attempt is counted. Every settled event
-        that is not closed is handed to its channel again."""
+    def recover(self) -> int:
+        """Once, at start: put every in-flight event back, count one attempt and mark it cut off. Returns how many."""
         ...
 
-    def import_closed(self, items: Iterable[Closed]) -> int:
-        """Store events handled before the queue existed as closed, in one transaction. Returns how many were new."""
+    def import_done(self, items: Iterable[tuple[str, CloudEvent, float]]) -> int:
+        """Once per start, for stores older than the queue: keep (queue, event, done time) as done events, so their
+        keys are refused. Those older than the retention period are skipped. Returns how many were new."""
         ...
-
-    def stats(self) -> dict[str, ChannelStats]: ...
 
     def shutdown(self) -> None:
-        """Release the store (the SQLite connection). Nothing else may be called after it."""
+        """Release the store. Nothing else may be called after it."""
         ...
 
 
 @dataclass(frozen=True)
 class Head:
-    """The oldest open event of one channel, as `choose_head` needs it."""
+    """The oldest event of a queue that is not done."""
 
-    channel: str
     seq: int
-    state: State
+    ready: bool  # not in flight
     not_before: float
 
 
-def choose_head(heads: Sequence[Head], now: float, skip: Collection[str] = ()) -> Head | None:
-    """The take rule shared by every adapter (see `IntakeQueue.take`)."""
-    heads = [h for h in heads if h.channel not in skip]
-
-    def due(h: Head) -> bool:
-        return h.state is State.QUEUED and h.not_before <= now
-
-    for name in PRIORITY_CHANNELS:
-        first = next((h for h in heads if h.channel == name), None)
-        if first is not None:
-            return first if due(first) else None
-    rest = sorted((h for h in heads if h.channel not in PRIORITY_CHANNELS), key=lambda h: h.seq)
-    return next((h for h in rest if due(h)), None)
+def pick(heads: Iterable[Head | None], now: float) -> tuple[int | None, float | None]:
+    """The dequeue rule both adapters share. `heads` follow the queues' priority order, None for an empty queue.
+    Returns the seq to deliver, or None and the seconds until the blocking head is due (None: not known)."""
+    for head in heads:
+        if head is None:
+            continue
+        if head.ready and head.not_before <= now:
+            return head.seq, None
+        return None, max(head.not_before - now, 0.0) if head.ready else None
+    return None, None

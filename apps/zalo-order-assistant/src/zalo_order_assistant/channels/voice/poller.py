@@ -1,16 +1,18 @@
-"""The voice channel's own thread: claim a command when none is held, ack each settled one (order-intake
-2.design.md "Voice channel"). It is to voice what the Zalo reader is to Zalo: it only carries. The Order Assistant
-takes and handles the command.
+"""The voice adapter's own thread: send the outcome that is due, else claim a command when none is held
+(order-intake 2.design.md "Voice channel"). It is to voice what the Zalo reader is to Zalo: it only carries. The Order
+Assistant takes and handles the command.
 
 - An answer that is due goes out first, also when stopping; one that keeps failing waits for the next start (3.6, 3.7).
-- Claim and ack are retried with the Assistant's one retry policy while the failure is systemic.
-- Nothing is claimed while a command is held, so one is held at a time (3.5).
+- Claim and answer are retried with the Assistant's one retry policy while the failure is systemic.
+- Nothing is claimed while a command is held, so one is held at a time (3.5). While one is held, the thread waits in
+  `dequeue` for its outcome.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from typing import TypeVar
 
@@ -32,19 +34,19 @@ class VoicePoller:
         self,
         channel: VoiceChannel,
         *,
-        wake: Callable[[], None] = lambda: None,
         set_state: Callable[[str], None] = lambda _: None,
         retry: RetryPolicy | None = None,
         poll_seconds: float = 2.0,
         held_check_seconds: float = 0.5,
+        slice_seconds: float = 0.2,
         wait: Callable[[float], bool] | None = None,
     ) -> None:
-        """`wake` tells the consumer that a command was put. `wait`, for tests, replaces every wait: it returns True
-        when asked to stop."""
+        """`wait`, for tests, replaces every wait: it returns True when asked to stop."""
         self.channel = channel
-        self._wake, self._set_state = wake, set_state
+        self._set_state = set_state
         self._retry = retry or RetryPolicy()
         self._poll_seconds, self._held_check_seconds = poll_seconds, held_check_seconds
+        self._slice_seconds = slice_seconds  # a held wait is cut in slices, so a stop is heard within one
         self._stopping = threading.Event()
         self._wait = wait
         self._thread: threading.Thread | None = None
@@ -55,7 +57,6 @@ class VoicePoller:
 
     def stop(self, timeout: float = 5.0) -> None:
         self._stopping.set()
-        self.channel.answers.set()
         if self._thread:
             self._thread.join(timeout=timeout)
 
@@ -74,9 +75,8 @@ class VoicePoller:
     def turn(self) -> float | None:
         """One turn of the loop, without its idle wait: send the answer that is due, else claim when nothing is held.
         Returns how long to idle before the next turn (0: not at all), or None to end. It waits only between the tries
-        of a failing claim or ack, and then may raise Stopped."""
-        self.channel.answers.clear()  # before looking: an answer that arrives from here on ends the idle wait
-        if self.ack():
+        of a failing claim or answer, and then may raise Stopped."""
+        if self.answer():
             return 0.0
         if self._stopping.is_set():
             return None
@@ -84,12 +84,9 @@ class VoicePoller:
             return self._held_check_seconds
         return 0.0 if self.claim() else self._poll_seconds
 
-    def ack(self) -> bool:
-        """Send the oldest answer that is due and close its event. False when none is due."""
-        if not self.channel.unacked():
-            return False
-        self._until_up(self.channel.ack_next)
-        return True
+    def answer(self, wait: float = 0) -> bool:
+        """Send the oldest answer that is due and ack it, waiting up to `wait` seconds for one. False when none came."""
+        return self._until_up(lambda: self.channel.answer_next(wait))
 
     def claim(self) -> bool:
         """Claim one command into the queue. False when there was none, or the claim failed for good."""
@@ -99,21 +96,23 @@ class VoicePoller:
             log.error("voice_claim_failed reason=%s status=%s", e.reason, e.status)
             return False
         self._set_state(PipelineState.OK)
-        if claimed is None:
-            return False
-        self._wake()
-        return True
+        return claimed
 
     def sleep(self, seconds: float) -> None:
         if self._wait(seconds) if self._wait else self._stopping.wait(seconds):
             raise Stopped
 
     def _idle(self, seconds: float) -> None:
-        """Wait, but not past an answer that becomes due."""
+        """Wait, but not past an answer that becomes due: while a command is held, the wait is the `dequeue`."""
         if self._wait:
             self.sleep(seconds)
+        elif self.channel.holding():
+            end = time.monotonic() + seconds
+            while not self._stopping.is_set() and (left := end - time.monotonic()) > 0:
+                if self.answer(wait=min(left, self._slice_seconds)):
+                    return
         else:
-            self.channel.answers.wait(seconds)
+            self._stopping.wait(seconds)
 
     def _until_up(self, call: Callable[[], T]) -> T:
         tries = 0

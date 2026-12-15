@@ -11,19 +11,6 @@ from zalo_order_assistant.zalo_reader.config import ReaderConfig
 from zalo_order_assistant.zalo_reader.reader import build_reader_script, load_selectors
 
 
-class Seen:
-    """The keys the intake queue already holds; in production the Zalo channel answers from the queue."""
-
-    def __init__(self) -> None:
-        self.keys: set[str] = set()
-
-    def contains(self, key: str) -> bool:
-        return key in self.keys
-
-    def add(self, key: str) -> None:
-        self.keys.add(key)
-
-
 class FakeDriver:
     def __init__(self, value=None, error=None):
         self.value, self.error = value, error
@@ -65,13 +52,12 @@ def raw(key, ts, text="hi", kind="text", **kw):
     }
 
 
-def make(value=None, error=None, store=None):
-    store = store or Seen()
-    return ZaloWebAdapter(FakeDriver(value, error), store, "js"), store
+def make(value=None, error=None):
+    return ZaloWebAdapter(FakeDriver(value, error), "js")
 
 
-def test_poll_returns_new_text_oldest_first_and_dedupes():
-    a, _ = make(
+def test_poll_returns_text_oldest_first_and_leaves_out_images_and_empty_bubbles():
+    a = make(
         page([raw("2_u1", 2000), raw("1_u1", 1000), raw("3_u1", 3000, kind="image"), raw("4_u1", 4000, text=None)])
     )
     res = a.poll()
@@ -79,30 +65,33 @@ def test_poll_returns_new_text_oldest_first_and_dedupes():
     assert [m.key for m in res.messages] == ["g1/1_u1", "g1/2_u1"]
     assert res.messages[0].sent_at.utcoffset().total_seconds() == 7 * 3600
     assert (res.messages[0].chat, res.messages[0].sender, res.messages[0].is_self) == ("Shop", "An", False)
-    a.store.add("g1/1_u1")
-    assert [m.key for m in a.poll().messages] == ["g1/2_u1"]
+    assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]  # a re-read emits them again (order-intake 1.2)
 
 
-def test_given_a_message_the_queue_holds_when_a_new_process_reads_the_chat_then_it_is_not_emitted_again(tmp_path):
+def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_stores_it_once(tmp_path):
     """Risk: a restart re-reads the backfill and handles a message twice (order-intake 1.2). Uses the real seam: the
-    Zalo channel asks the SQLite intake queue."""
+    adapter emits every message it reads, and the Zalo adapter enqueues them into the SQLite queue."""
     from zalo_order_assistant.channels.zalo import ZaloChannel
     from zalo_order_assistant.events import MessageReceived
-    from zalo_order_assistant.intake_queue import SqliteIntakeQueue
+    from zalo_order_assistant.intake_queue import open_queue
 
     class Sink:
         def notify(self, event):
             pass
 
     db = tmp_path / "intake.db"
-    q = SqliteIntakeQueue(db)
+    q = open_queue(db)
     channel = ZaloChannel(q, Sink())
-    a, _ = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]), store=channel)
-    channel.notify(MessageReceived(a.poll().messages[0]))  # the first message was put in the queue
+    a = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
+    channel.notify(MessageReceived(a.poll().messages[0]))  # the first message was enqueued, handled and acked
+    q.ack(q.dequeue(["inbox.zalo"]))
     q.shutdown()
-    q2 = SqliteIntakeQueue(db)  # new process
-    b, _ = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]), store=ZaloChannel(q2, Sink()))
-    assert [m.key for m in b.poll().messages] == ["g1/2_u1"]
+    q2 = open_queue(db)  # new process
+    channel = ZaloChannel(q2, Sink())
+    b = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
+    for m in b.poll().messages:  # both are read again; the queue keeps only the new one
+        channel.notify(MessageReceived(m))
+    assert q2.depth("inbox.zalo") == 1 and q2.dequeue(["inbox.zalo"]).event.id == "g1/2_u1"
     q2.shutdown()
 
 
@@ -134,18 +123,16 @@ class ScrollDriver:
 
 
 def make_backfill(windows, conv="g1", **kw):
-    store = Seen()
     driver = ScrollDriver(windows, conv)
     a = ZaloWebAdapter(
         driver,
-        store,
         "js",
         scroll_script=lambda dy: "scroll:bottom" if dy is None else f"scroll:{dy}",
         settle_seconds=0,
         sleep=lambda _: None,
         **kw,
     )
-    return a, store, driver
+    return a, driver
 
 
 def test_conversation_change_reads_whole_history_then_only_visible():
@@ -154,22 +141,20 @@ def test_conversation_change_reads_whole_history_then_only_visible():
         [raw("3_u1", 3000), raw("4_u1", 4000)],
         [raw("1_u1", 1000), raw("2_u1", 2000)],
     ]
-    a, _, d = make_backfill(windows, backfill_days=0)
+    a, d = make_backfill(windows, backfill_days=0)
     res = a.poll()
     assert [m.key for m in res.messages] == [f"g1/{n}_u1" for n in range(1, 7)]
     assert d.scrolls[-1] == "scroll:bottom"  # left at the newest message
-    for m in res.messages:
-        a.store.add(m.key)
     d.i = 0
     d.scrolls.clear()
-    assert a.poll().messages == [] and d.scrolls == []  # synced: no more scrolling
+    assert [m.key for m in a.poll().messages] == ["g1/5_u1", "g1/6_u1"] and d.scrolls == []  # no more scrolling
 
 
-def test_backfill_runs_once_per_chat_open_even_before_acks():
-    """Push design (changed from the spike): the intake queue holds what was emitted, so the history is not
-    scrolled again on every poll while it is being processed. Visible messages not yet seen are still returned."""
+def test_backfill_runs_once_per_chat_open():
+    """Push design (changed from the spike): the event queue holds what was emitted, so the history is not
+    scrolled again on every poll. The visible messages are still returned, and the queue drops those it knows."""
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
-    a, _, d = make_backfill(windows, backfill_days=0)
+    a, d = make_backfill(windows, backfill_days=0)
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]
     d.i = 0
     d.scrolls.clear()
@@ -178,7 +163,7 @@ def test_backfill_runs_once_per_chat_open_even_before_acks():
 
 def test_opening_another_chat_backfills_it():
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
-    a, _, d = make_backfill(windows, backfill_days=0)
+    a, d = make_backfill(windows, backfill_days=0)
     a.poll()
     d.conv, d.i = "g2", 0
     d.scrolls.clear()
@@ -189,7 +174,7 @@ def test_backfill_stops_at_the_day_window():
     day = 86400 * 1000
     now = 10 * day
     windows = [[raw("a", now - 1000)], [raw("b", now - 2 * day)], [raw("c", now - 4 * day)], [raw("d", now - 5 * day)]]
-    a, _, d = make_backfill(windows, backfill_days=3, clock=lambda: (BASE + now) / 1000)
+    a, d = make_backfill(windows, backfill_days=3, clock=lambda: (BASE + now) / 1000)
     assert [m.key for m in a.poll().messages] == ["g1/b", "g1/a"]  # c is older than 3 days: dropped; d never loaded
     assert d.i == 2
 
@@ -197,33 +182,33 @@ def test_backfill_stops_at_the_day_window():
 def test_private_chat_sender_falls_back_to_title():
     v = page([raw("1_u1", 1000, sender=None)])
     v["conversation"]["is_group"] = False
-    a, _ = make(v)
+    a = make(v)
     assert a.poll().messages[0].sender == "Shop"
 
 
 def test_group_sender_with_only_a_uid_is_empty_FR4():
-    a, _ = make(page([raw("1_u9", 1000, sender=None, sender_uid="u9")]))
+    a = make(page([raw("1_u9", 1000, sender=None, sender_uid="u9")]))
     assert a.poll().messages[0].sender == ""
 
 
 def test_sender_name_from_another_bubble_of_the_same_uid():
-    a, _ = make(page([raw("1_u1", 1000, sender=None)], senders={"u1": "Mai"}))
+    a = make(page([raw("1_u1", 1000, sender=None)], senders={"u1": "Mai"}))
     assert a.poll().messages[0].sender == "Mai"
 
 
 def test_sender_id_is_the_zalo_uid():
-    a, _ = make(page([raw("1_u1", 1000, sender_uid="123456789")]))
+    a = make(page([raw("1_u1", 1000, sender_uid="123456789")]))
     assert a.poll().messages[0].sender_id == "123456789"
 
 
 @pytest.mark.parametrize("uid,is_self", [("unknown", False), ("0", True), ("123", True)])
 def test_sender_id_is_empty_without_a_trusted_uid(uid, is_self):
-    a, _ = make(page([raw("1_x", 1000, sender_uid=uid, is_self=is_self)]))
+    a = make(page([raw("1_x", 1000, sender_uid=uid, is_self=is_self)]))
     assert a.poll().messages[0].sender_id == ""
 
 
 def test_own_message_is_marked_is_self():
-    a, _ = make(page([raw("1_0", 1000, sender=None, sender_uid="0", is_self=True)]))
+    a = make(page([raw("1_0", 1000, sender=None, sender_uid="0", is_self=True)]))
     m = a.poll().messages[0]
     assert m.is_self and m.sender == ""
 
@@ -241,12 +226,12 @@ def test_own_message_is_marked_is_self():
     ],
 )
 def test_states(value, state):
-    a, _ = make(value)
+    a = make(value)
     assert a.poll().state is state
 
 
 def test_browser_failure():
-    a, _ = make(error=BrowserError("x"))
+    a = make(error=BrowserError("x"))
     assert a.poll().state is ReaderStatus.BROWSER_FAILED
 
 

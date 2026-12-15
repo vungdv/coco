@@ -19,7 +19,7 @@ from tests.order_assistant.zalo.reading import (
 )
 from zalo_order_assistant.contracts.zalo_message import to_event as zalo_event
 from zalo_order_assistant.events import VN_TZ, FailureKind, Message, Op
-from zalo_order_assistant.intake_queue import Record, State
+from zalo_order_assistant.intake_queue import Delivery
 from zalo_order_assistant.order_assistant.language.calendar import (
     check_range,
     day_month,
@@ -452,7 +452,7 @@ def test_given_an_own_message_whose_sent_at_is_naive_when_it_is_handled_then_it_
     event = zalo_event(own, "00-" + "1" * 32 + "-" + "2" * 16 + "-01")
     object.__setattr__(event, "time", datetime(2026, 11, 23, 9, 30))  # naive: the envelope refuses it, a bug may not
     intent = ScriptedZalo(Answer(True, {"qty": 2}))
-    case = intent.open(Record(event, State.PROCESSING))  # what the worker does first, then admit()
+    case = intent.open(Delivery("inbox.zalo", event))  # what the worker does first, then admit()
     assert intent.admit(case) == skipped("own message") and intent.calls == 0
 
 

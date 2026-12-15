@@ -49,6 +49,7 @@ class EventQueue(Protocol):
     def nack(self, delivery: Delivery, *, delay: float = 0, count_attempt: bool = True) -> None: ...
     def depth(self, queue: str) -> int: ...                         # ready and in flight
     def recover(self) -> int: ...                                   # once, at start
+    def import_done(self, items: Iterable[tuple[str, CloudEvent, float]]) -> int: ...  # older stores, at start
     def shutdown(self) -> None: ...
 ```
 
@@ -61,9 +62,10 @@ class EventQueue(Protocol):
 | Priority | `dequeue` takes queues in priority order. While an earlier queue holds any event, also one waiting for its retry, later queues are not served. So while a voice command waits or is retried, no new Zalo message is taken |
 | Blocking `dequeue` | It waits up to `wait` seconds and returns as soon as an event is due. No part wakes another |
 | Atomic `ack` | Marks the event done, erases `data` and the checkpoint, and enqueues the `publish` events, all in one transaction. This is the [transactional outbox](#references) pattern in one database. The message text is private, so it goes as soon as the input is handled; the journal keeps the outcome |
-| Retention | After `ack` the envelope stays for the retention period, so a later `enqueue` of the same key is refused. The period is 7 days by default and never shorter than a channel may send the event again (`BACKFILL_DAYS`, 3). Then the queue deletes it. An event that is not done is never deleted |
+| Retention | After `ack` the envelope stays for the retention period, so a later `enqueue` of the same key is refused. The period is `QUEUE_RETENTION_DAYS`, 7 by default, and the start is refused if it is shorter than a channel may send the event again (`BACKFILL_DAYS`, 3). Then the queue deletes it. An event that is not done is never deleted |
 | `checkpoint` | Stores the consumer's own note on an in-flight event. A later delivery carries it. The queue never reads it |
 | `recover` | Puts every in-flight event back, counts one attempt and marks it as cut off |
+| `import_done` | Keeps events of an older store as done, so their keys are refused. It is the one way in for a store that predates the queue |
 
 The states of one event. Blue states are open, green is done.
 
@@ -92,7 +94,7 @@ stateDiagram-v2
 | `journal` | `assistant.order.outcome.v1` | Order Assistant | Journal |
 
 - **Return address.** An input that wants an answer names its reply queue in the CloudEvents extension attribute `replyto`. The voice command sets `replies.voice`. A Zalo message sets none, because the Assistant never answers on Zalo ([ADR-0011](0011-read-zalo-through-zalo-web.md)).
-- **Outcome event.** `source` is `/assistant`, `id` is built from the input's `source` and `id`, `subject` is the input's `id`, and `traceparent` is the input's. `data` holds `status`, `reason`, `order_id` and the channel's answer (`result`).
+- **Outcome event.** `source` is `/assistant`, `id` is built from the input's `source` and `id`, `subject` is the input's `id`, and `traceparent` is the input's. `data` holds `status`, `reason`, `order_id` and the channel's answer (`result`), and, for the journal, the `channel` and when the input was made (`sent_at`).
 - **One ack, all results.** The Order Assistant acks the input and publishes to `journal`, and to `replyto` when set, in one call. A crash leaves either the input to do again or both outcomes stored.
 - **Contracts.** The three event shapes move to a `contracts/` package. Producers and consumers import it, not each other. `OutcomeStatus` moves there from the queue.
 
@@ -142,7 +144,7 @@ Numbers in brackets, such as (3.5), are criteria of [order-intake](../../specs/o
 
 **Voice adapter.** It is a producer and a consumer, in its one thread:
 
-1. Take a due reply from `replies.voice`, `PATCH` it and `ack`. On a failure worth retrying, `nack` with a delay and no counted attempt. A `409`, a `400` or a `422` is logged and acked, with today's `result_unknown` fallback for an older API.
+1. Take a due reply from `replies.voice`, `PATCH` it and `ack`. On a failure worth retrying, `nack` with no counted attempt; the thread then waits with the Assistant's retry policy. A `409`, a `400` or a `422` is logged and acked, with today's `result_unknown` fallback for an older API.
 2. Otherwise, when `depth` of both `inbox.voice` and `replies.voice` is 0, claim one command and enqueue it. One command is held at a time (3.5).
 3. If `enqueue` returns False, the command was answered before: report `result_unknown` once (3.9).
 
@@ -153,7 +155,7 @@ Numbers in brackets, such as (3.5), are criteria of [order-intake](../../specs/o
 - The intent builds the answer for a given-up voice command, the same answer the voice channel builds today.
 - The call to the Order API stays a direct call. It is the one effect of an input, it is safe to repeat (its idempotency key is unchanged), and its answer decides the fallback and the outcome.
 
-**Journal.** A small consumer that writes one row per outcome to a `journal` table, without `result`, and acks. It runs on the Assistant's thread after each input. The `audit` view keeps its columns and reads this table, so the operator's query does not change.
+**Journal.** A small consumer that writes one row per outcome to a `journal` table, without `result`, and acks. It runs on the Assistant's thread after each input and at start. A row is written once per input, so a crash between the write and the ack does no harm. The table is in the queue's file, created by the same migration, so the `audit` view keeps its columns and its file name and the operator's query does not change.
 
 ### The public surface
 
@@ -178,8 +180,8 @@ Schema version 3, forward only:
 | Version 2 row | Version 3 |
 |---|---|
 | `queued` or `processing` | `ready` or `inflight` in `inbox.<channel>`; the stored line becomes the checkpoint |
-| `settled`, voice | Input `done`; one outcome in `replies.voice` and one in `journal` |
-| `settled` or `closed`, any channel | A `journal` row, and input `done` if it is still within retention |
+| `settled`, voice | Input `done`; one outcome event in `replies.voice` |
+| `settled` or `closed`, any channel | A `journal` row (the row is written directly, not through the queue), and input `done` if it is still within retention |
 
 ### Order of migration
 
@@ -191,6 +193,8 @@ One PR per slice. Each passes the usual checks and updates its docs.
 | 2 | `contracts/`: move the event shapes and `OutcomeStatus`; intents build the given-up answer | Same outcomes and answers |
 | 3 | The new queue, schema 3 and its migration, the voice reply queue and the journal | One contract suite on SQLite and the fake; migration from a version 2 file; crash between each pair of steps; the end-to-end run |
 | 4 | The Zalo adapter enqueues every message; `SeenKeys` goes | A restart with backfill saves nothing new (1.2) |
+
+Slices 3 and 4 were built in one change: removing `get` left the reader no way to ask the queue for a key, so `SeenKeys` could not wait.
 
 Slice 3 is large, because `ack` with `publish` replaces `settle` and `close` in the queue and in both its consumers at once.
 

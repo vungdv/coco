@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from zalo_order_assistant.contracts.outcome import Outcome
 from zalo_order_assistant.events import Order
-from zalo_order_assistant.intake_queue import Outcome
 from zalo_order_assistant.order_assistant.intent import OrderIntent
 
 

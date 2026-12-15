@@ -1,45 +1,39 @@
-"""The Zalo channel: carries what the Zalo reader reads into the intake queue, and closes each event once settled.
+"""The Zalo adapter: carries what the Zalo reader reads into `inbox.zalo`.
 
-ADR-0019 rule 1: it only carries. It wraps each message as an `intake.zalo.message.v1` CloudEvent and puts it in the
-queue, tells the consumer that something is waiting, and passes reader states on. It never reads the text. The
-Assistant never answers on Zalo (ADR-0011), so the closed event is the record of the outcome: on settle, the
-channel closes the event at once, which erases its text.
+ADR-0019 rule 1: it only carries. It wraps each message as an `intake.zalo.message.v1` CloudEvent and enqueues it, and
+passes reader states on. It never reads the text, and it enqueues every message it is given, those read again after a
+restart too: the message key is the event's `id`, and the queue stores a known key once (ADR-0021; order-intake 1.2).
+The Assistant never answers on Zalo (ADR-0011), so the event names no `replyto`: its outcome goes to the journal only.
 
-To the reader it is the `Mediator`; to the reader's adapter it is the store of keys already seen.
+To the reader it is the `Mediator`.
 """
 
 from __future__ import annotations
 
 import logging
 
+from zalo_order_assistant.contracts.queues import inbox
 from zalo_order_assistant.contracts.zalo_message import CHANNEL, to_event
-from zalo_order_assistant.events import Event, EventQueued, MessageReceived
-from zalo_order_assistant.intake_queue import IntakeQueue, Record
+from zalo_order_assistant.events import Event, MessageReceived
+from zalo_order_assistant.intake_queue import EventQueue
 from zalo_order_assistant.ports import Mediator
 from zalo_order_assistant.shared.trace_context import new_traceparent, trace_id
 
 log = logging.getLogger(__name__)
 
+INBOX = inbox(CHANNEL)
+
 
 class ZaloChannel:
-    def __init__(self, queue: IntakeQueue, consumer: Mediator) -> None:
+    def __init__(self, queue: EventQueue, consumer: Mediator) -> None:
         self._queue = queue
         self._consumer = consumer
-        queue.subscribe(CHANNEL, self._on_outcome)
 
     def notify(self, event: Event) -> None:
-        """From the reader's thread: a message is put in the queue; anything else goes to the consumer."""
+        """From the reader's thread: a message is enqueued; anything else goes to the consumer."""
         if not isinstance(event, MessageReceived):
             self._consumer.notify(event)
             return
-        rec, created = self._queue.put(to_event(event.message, new_traceparent()))
-        if created:
-            log.info("event_put channel=%s id=%s trace_id=%s", CHANNEL, rec.id, trace_id(rec.event.traceparent))
-            self._consumer.notify(EventQueued())
-
-    def contains(self, key: str) -> bool:
-        """True when the queue already holds this message, in any state (order-intake 1.2)."""
-        return self._queue.get(CHANNEL, key) is not None
-
-    def _on_outcome(self, rec: Record) -> None:
-        self._queue.close(CHANNEL, rec.id)
+        traceparent = new_traceparent()
+        if self._queue.enqueue(INBOX, to_event(event.message, traceparent)):
+            log.info("event_put channel=%s id=%s trace_id=%s", CHANNEL, event.message.key, trace_id(traceparent))

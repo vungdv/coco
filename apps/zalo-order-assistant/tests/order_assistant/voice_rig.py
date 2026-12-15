@@ -1,10 +1,11 @@
-"""The voice lane for tests, built from the production parts: the intake queue, the voice channel and its poller, the
-`voice` intent, the Order Assistant and its runner. Only the Voice Command API, the model and the Order API are fakes.
+"""The voice lane for tests, built from the production parts: the event queue, the voice adapter and its poller, the
+`voice` intent, the Order Assistant, its journal and its runner. Only the Voice Command API, the model and the Order
+API are fakes.
 
 The loop is the production one: `run` is `VoicePoller.run`, and `run_once` takes its turns (`VoicePoller.turn`), so
-what is acked, claimed or waited for is decided there and nowhere else. In one thread, the poller's waits are the Order
-Assistant's turn, and a fake clock can stand for every wait. `start` and `stop` run the production threads. Test support
-only.
+what is answered, claimed or waited for is decided there and nowhere else. In one thread, the poller's waits are the
+Order Assistant's turn, and a fake clock can stand for every wait. `start` and `stop` run the production threads. Test
+support only.
 """
 
 from __future__ import annotations
@@ -14,10 +15,11 @@ import time
 
 from zalo_order_assistant.channels.voice import VoiceChannel, VoicePoller
 from zalo_order_assistant.channels.voice.poller import Stopped
-from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
+from zalo_order_assistant.intake_queue.testing import InMemoryEventQueue
+from zalo_order_assistant.journal import Journal, MemoryJournalStore
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.status import LaneStatus
-from zalo_order_assistant.order_assistant.voice import VoiceIntent, given_up
+from zalo_order_assistant.order_assistant.voice import VoiceIntent
 from zalo_order_assistant.order_assistant.voice.prompt import VoiceAnswer
 from zalo_order_assistant.order_assistant.voice.types import Parsed
 from zalo_order_assistant.shared.retry import RetryPolicy
@@ -52,12 +54,19 @@ class VoiceRig:
         queue=None,
         clock=time.time,
     ) -> None:
-        self.queue = queue if queue is not None else InMemoryIntakeQueue(max_attempts=max_attempts, clock=clock)
+        self.queue = queue if queue is not None else InMemoryEventQueue(clock=clock)
+        self.journal = MemoryJournalStore()
         status = LaneStatus("voice", on_status)
         intent = VoiceIntent(ScriptedModel(model), status)
-        self.channel = VoiceChannel(self.queue, source, given_up=given_up, clock=clock)
+        self.channel = VoiceChannel(self.queue, source, clock=clock)
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
-            self.queue, [intent], publisher, retry=RetryPolicy(), skip=("zalo",), clock=clock
+            self.queue,
+            [intent],
+            publisher,
+            Journal(self.queue, self.journal, clock=clock),
+            max_attempts=max_attempts,
+            retry=RetryPolicy(),
+            clock=clock,
         )
         self.runner = Runner(self.assistant, statuses=[status], tick_seconds=0.01)
         self._status, self._wait = status, wait
@@ -65,9 +74,7 @@ class VoiceRig:
         self._main: threading.Thread | None = None
 
     def _poller(self, wait) -> VoicePoller:
-        return VoicePoller(
-            self.channel, wake=self.runner.wake, set_state=self._status.set, retry=RetryPolicy(), wait=wait
-        )
+        return VoicePoller(self.channel, set_state=self._status.set, retry=RetryPolicy(), wait=wait)
 
     # --- one thread ---------------------------------------------------------------------------------------------------
 
@@ -96,9 +103,9 @@ class VoiceRig:
     def _worker_turn(self, seconds: float) -> bool:
         """The poller's wait. While a command is open this is when the Order Assistant runs: it tries what is due, and
         the wait is then the one until its retry. True when asked to stop."""
-        if self.channel.has_open() and not self.poller.stopping:
+        if self.queue.depth("inbox.voice") and not self.poller.stopping:
             tried = self.assistant.step()
-            seconds = self.assistant.due_in() or (0.0 if tried else seconds)
+            seconds = self.queue.due_in("inbox.voice") or (0.0 if tried else seconds)
         if not seconds:
             return self.poller.stopping
         return self._wait(seconds) if self._wait else False

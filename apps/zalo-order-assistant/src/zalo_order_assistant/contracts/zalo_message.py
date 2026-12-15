@@ -17,7 +17,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from zalo_order_assistant.events import Message
-from zalo_order_assistant.intake_queue import IntakeEvent
+from zalo_order_assistant.intake_queue import CloudEvent
 
 CHANNEL = "zalo"
 MESSAGE_V1 = "intake.zalo.message.v1"
@@ -36,8 +36,8 @@ def source_of(conv_key: str) -> str:
     return f"/channels/{CHANNEL}/{quote(conv_key, safe='')}"
 
 
-def to_event(m: Message, traceparent: str) -> IntakeEvent:
-    return IntakeEvent(
+def to_event(m: Message, traceparent: str) -> CloudEvent:
+    return CloudEvent(
         id=m.key,
         source=source_of(conversation_key(m.key)),
         type=MESSAGE_V1,
@@ -48,7 +48,7 @@ def to_event(m: Message, traceparent: str) -> IntakeEvent:
     )
 
 
-def to_message(e: IntakeEvent) -> Message:
+def to_message(e: CloudEvent) -> Message:
     """Raises ValueError when the event is not a well-formed Zalo message."""
     d = e.data
     if e.type != MESSAGE_V1 or e.time is None or not isinstance(d, dict) or not isinstance(d.get("text"), str):

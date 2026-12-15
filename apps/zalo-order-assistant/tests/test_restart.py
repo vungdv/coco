@@ -1,17 +1,20 @@
-"""Crash and restart (order-intake 2.design.md "Attempts", "mark_sent"; zalo-intake 6.1, 6.2): the SQLite intake queue,
-the real Zalo channel, `zalo` intent and Order Assistant, a fake model and a fake ledger with the Order API's
-idempotency rule.
+"""Crash and restart (order-intake 2.design.md "Attempts", "checkpoint"; zalo-intake 6.1, 6.2): the SQLite event
+queue, the real Zalo adapter, `zalo` intent, Order Assistant and journal, a fake model and a fake ledger with the Order
+API's idempotency rule.
 
-A "process" is a queue on the file, an Order Assistant and a channel. An unclean exit is a `Crash` (a BaseException,
+A "process" is a queue on the file, an Order Assistant and an adapter. An unclean exit is a `Crash` (a BaseException,
 which nothing catches): the process is abandoned without stopping, and the next one opens the same file and recovers.
 Every test checks that no second line is written and nothing is lost.
 """
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import datetime
 
 from zalo_order_assistant.channels.zalo import ZaloChannel
+from zalo_order_assistant.contracts.outcome import from_event
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.events import (
     VN_TZ,
     FailureKind,
@@ -21,7 +24,8 @@ from zalo_order_assistant.events import (
     OrderPublished,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue import INTERRUPTED, Outcome, SqliteIntakeQueue, State
+from zalo_order_assistant.intake_queue import open_queue
+from zalo_order_assistant.journal import Journal, SqliteJournalStore
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.outcomes import not_an_order
 from zalo_order_assistant.order_assistant.status import PipelineStatus
@@ -96,7 +100,9 @@ class ScriptedIntent(ZaloIntent):
 
 class Process:
     def __init__(self, path, model: Model, ledger: Ledger, *, max_attempts: int = 5, lose_answers=()) -> None:
-        self.q = SqliteIntakeQueue(path, max_attempts=max_attempts)
+        self.path = path
+        self.q = open_queue(path)
+        self.store = SqliteJournalStore(path)
         lost = set(lose_answers)
 
         class Publisher:
@@ -109,7 +115,9 @@ class Process:
                 return PublishFailed(o.key, FailureKind.PERMANENT, status, "idempotency_conflict")
 
         board = PipelineStatus(lambda: 0)
-        self.assistant = OrderAssistant(self.q, [ScriptedIntent(model, board)], Publisher())
+        self.assistant = OrderAssistant(
+            self.q, [ScriptedIntent(model, board)], Publisher(), Journal(self.q, self.store), max_attempts=max_attempts
+        )
         self.runner = Runner(self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q, self.runner)
         self.recovery = self.q.recover()
@@ -132,8 +140,20 @@ class Process:
         self.runner.run()
         self.q.shutdown()
 
-    def state(self, k: str):
-        return self.q.get("zalo", f"g1/{k}")
+    def state(self, k: str) -> sqlite3.Row:
+        """The stored input: its `state`, `attempts` and `checkpoint`; None when the file does not have it."""
+        return self.look("SELECT state, attempts, checkpoint FROM event WHERE queue = 'inbox.zalo' AND id = ?", k)
+
+    def outcome(self, k: str) -> tuple[str, str] | None:
+        """The journal's row for the input: (status, reason)."""
+        return self.look("SELECT status, reason FROM journal WHERE channel = 'zalo' AND key = ?", k)
+
+    def look(self, sql: str, k: str):
+        db = sqlite3.connect(self.path)
+        try:
+            return db.execute(sql, (f"g1/{k}",)).fetchone()
+        finally:
+            db.close()
 
 
 def one_line_each(ledger: Ledger, *keys: str) -> bool:
@@ -148,14 +168,14 @@ def test_given_an_unclean_exit_mid_event_when_restarted_then_it_is_handled_once_
     model.silent.add("g1/a")
     p1 = Process(tmp_path / "intake.db", model, ledger)
     p1.read(msg("a"), msg("b"))
-    assert p1.state("a").state is State.PROCESSING  # the power goes off here
+    assert p1.state("a")[0] == "inflight"  # the power goes off here
     model.silent.clear()
     p2 = Process(tmp_path / "intake.db", model, ledger)
-    assert p2.recovery.requeued == 1
+    assert p2.recovery == 1
     p2.resume()
     assert one_line_each(ledger, "a", "b")
-    assert p2.state("a").attempts == 1 and p2.state("a").state is State.CLOSED
-    assert p2.state("b").attempts == 0 and p2.state("b").outcome.status == "done"
+    assert p2.state("a")[:2] == ("done", 1) and p2.outcome("a") == ("done", "")
+    assert p2.state("b")[:2] == ("done", 0) and p2.outcome("b") == ("done", "")
 
 
 def test_given_a_post_whose_answer_never_came_when_restarted_then_the_stored_line_is_re_sent_without_the_model(
@@ -166,12 +186,12 @@ def test_given_a_post_whose_answer_never_came_when_restarted_then_the_stored_lin
     model, ledger = Model(), Ledger()
     p1 = Process(tmp_path / "intake.db", model, ledger, lose_answers={"g1/a"})
     p1.read(msg("a"))
-    assert ledger.posts == [("g1/a", 201)] and p1.state("a").sent  # written, answer lost, then a crash
+    assert ledger.posts == [("g1/a", 201)] and p1.state("a")[2] is not None  # written, answer lost, then a crash
     p2 = Process(tmp_path / "intake.db", model, ledger)
     p2.resume()
     assert ledger.posts == [("g1/a", 201), ("g1/a", 200)]  # the same line again: a replay
     assert model.calls == ["g1/a"]  # the model was asked once
-    assert one_line_each(ledger, "a") and p2.state("a").outcome.status == "done"
+    assert one_line_each(ledger, "a") and p2.outcome("a") == ("done", "")
 
 
 def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(tmp_path):
@@ -181,7 +201,7 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(
     model, ledger = Model(), Ledger()
     entered, release = threading.Event(), threading.Event()
     p1 = Process(tmp_path / "intake.db", model, ledger)
-    p1.assistant.intents["zalo"].ask = lambda case, timeout: (entered.set(), release.wait(5), 2)[-1]
+    p1.assistant.intents["inbox.zalo"].ask = lambda case, timeout: (entered.set(), release.wait(5), 2)[-1]
     p1.runner.stop_timeout_seconds = 0.05
     running = threading.Thread(target=p1.runner.run)
     running.start()
@@ -194,9 +214,9 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(
     assert not running.is_alive() and not p1.runner.worker_thread.is_alive() and ledger.posts == []
     p1.q.shutdown()
     p2 = Process(tmp_path / "intake.db", model, ledger)
-    assert p2.recovery.requeued == 0
+    assert p2.recovery == 0
     p2.resume()
-    assert p2.state("a").attempts == 0 and one_line_each(ledger, "a")
+    assert p2.state("a")[1] == 0 and one_line_each(ledger, "a")
 
 
 def test_given_messages_already_handled_when_they_are_read_again_after_a_restart_then_nothing_is_sent(tmp_path):
@@ -215,7 +235,7 @@ def test_given_messages_already_handled_when_they_are_read_again_after_a_restart
 
 
 def test_given_a_message_that_crashes_every_start_then_it_is_given_up_and_the_queue_moves_on(tmp_path):
-    """Risk: one poison message stops the Assistant for ever (1.4)."""
+    """Risk: one poison message stops the Assistant for ever (1.4). It is given up before its text is read."""
     model, ledger = Model(), Ledger()
     model.silent.add("g1/a")
     p = Process(tmp_path / "intake.db", model, ledger, max_attempts=3)
@@ -224,10 +244,47 @@ def test_given_a_message_that_crashes_every_start_then_it_is_given_up_and_the_qu
         p = Process(tmp_path / "intake.db", model, ledger, max_attempts=3)
         p.resume()
     p = Process(tmp_path / "intake.db", model, ledger, max_attempts=3)
-    assert p.recovery.dead_lettered == 1
+    assert p.recovery == 1
     p.resume()
-    assert p.state("a").outcome == Outcome("retry_cap", INTERRUPTED)
+    assert p.outcome("a") == (OutcomeStatus.RETRY_CAP, "interrupted")
     assert one_line_each(ledger, "b")
+
+
+def acked_but_not_journaled(tmp_path, model, ledger) -> Process:
+    """A process that handled message "a" and died after the ack, before the journal wrote its row."""
+    p = Process(tmp_path / "intake.db", model, ledger)
+    p.assistant.journal.drain = lambda: 0  # type: ignore[method-assign]
+    p.channel.notify(MessageReceived(msg("a")))
+    assert p.assistant.step()
+    return p
+
+
+def test_given_a_crash_between_the_ack_and_the_journal_then_the_next_start_writes_the_row_once(tmp_path):
+    """Risk: an outcome that was acked but not yet journaled is lost, and the audit log misses a message (2.4)."""
+    model, ledger = Model(), Ledger()
+    model.not_orders.add("g1/a")
+    p1 = acked_but_not_journaled(tmp_path, model, ledger)
+    assert p1.state("a")[0] == "done" and p1.outcome("a") is None
+    p2 = Process(tmp_path / "intake.db", model, ledger)
+    p2.resume()
+    assert p2.outcome("a") == ("not_an_order", "receipt")
+    assert sqlite3.connect(tmp_path / "intake.db").execute("SELECT COUNT(*) FROM journal").fetchone()[0] == 1
+
+
+def test_given_a_crash_between_the_journal_write_and_its_ack_then_the_row_is_not_written_twice(tmp_path):
+    """Risk: the audit log lists a message twice, or the restart cannot journal because the row exists."""
+    model, ledger = Model(), Ledger()
+    model.not_orders.add("g1/a")
+    p1 = acked_but_not_journaled(tmp_path, model, ledger)
+    d = p1.q.dequeue(["journal"])  # the journal took the outcome and wrote the row, and the process died
+    assert d is not None
+    assert p1.store.add(from_event(d.event), 1.0)
+    p2 = Process(tmp_path / "intake.db", model, ledger)
+    assert p2.recovery == 1
+    p2.resume()
+    db = sqlite3.connect(tmp_path / "intake.db")
+    assert db.execute("SELECT COUNT(*) FROM journal").fetchone()[0] == 1
+    assert db.execute("SELECT COUNT(*) FROM event WHERE queue = 'journal' AND state <> 'done'").fetchone()[0] == 0
 
 
 def test_given_every_event_closed_then_no_message_text_is_left_in_the_file(tmp_path):

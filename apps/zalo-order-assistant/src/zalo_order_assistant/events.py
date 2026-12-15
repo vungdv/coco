@@ -95,15 +95,7 @@ class ReaderState:
     fatal: bool = False  # True when the Reader gave up (browser restarts exhausted): the Assistant stops
 
 
-# --- Channel -> Order Assistant -------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class EventQueued:
-    """A channel put a new event in the intake queue: the Order Assistant takes the next one if it is idle."""
-
-
-Event = MessageReceived | ReaderState | EventQueued
+Event = MessageReceived | ReaderState
 
 
 # --- Order API client -> Order Assistant ----------------------------------------------------------------------------

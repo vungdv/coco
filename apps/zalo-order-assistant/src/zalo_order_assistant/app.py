@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from zalo_order_assistant.channels.voice import CHANNEL as VOICE_CHANNEL
 from zalo_order_assistant.channels.voice import VoicePoller
 from zalo_order_assistant.channels.zalo import ZaloChannel
-from zalo_order_assistant.intake_queue import IntakeQueue
+from zalo_order_assistant.contracts.queues import REPLIES_VOICE, inbox
+from zalo_order_assistant.intake_queue import EventQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.status import PipelineStatus
 from zalo_order_assistant.ports import LinePublisher, MessageSource
@@ -24,20 +25,14 @@ class App:
     status: PipelineStatus
     reader: MessageSource
     publisher: LinePublisher
-    queue: IntakeQueue
+    queue: EventQueue
     channel: ZaloChannel
     voice: VoicePoller | None = None
 
     def run(self) -> None:
         try:
-            recovery = self.queue.recover()  # before anything is taken: finish what an unclean exit cut off
-            if recovery.requeued or recovery.dead_lettered or recovery.redelivered:
-                log.warning(
-                    "queue_recovered requeued=%d dead_lettered=%d redelivered=%d",
-                    recovery.requeued,
-                    recovery.dead_lettered,
-                    recovery.redelivered,
-                )
+            if requeued := self.queue.recover():  # before anything is taken: finish what an unclean exit cut off
+                log.warning("queue_recovered requeued=%d", requeued)
             if not self.voice:
                 warn_voice_held(self.queue)
             self.status.emit()
@@ -54,9 +49,9 @@ class App:
             self.queue.shutdown()
 
 
-def warn_voice_held(queue: IntakeQueue) -> None:
+def warn_voice_held(queue: EventQueue) -> None:
     """Voice is off but the file still holds voice commands from a run that had it on (order-intake 3.10): they wait,
     untouched, for a start with voice on, and Zalo is not held behind them. Counts only, never text or a name."""
-    s = queue.stats().get(VOICE_CHANNEL)
-    if s is not None and (s.open or s.settled_unclosed):
-        log.warning("voice_events_held voice=OFF open=%d unacked=%d", s.open, s.settled_unclosed)
+    open_, unanswered = queue.depth(inbox(VOICE_CHANNEL)), queue.depth(REPLIES_VOICE)
+    if open_ or unanswered:
+        log.warning("voice_events_held voice=OFF open=%d unacked=%d", open_, unanswered)

@@ -2,8 +2,9 @@
 
 Ported from the zalo-adater spike (`adapter.py`). Changes for the push design:
 - the history of a chat is backfilled once each time the chat is opened, not again on every poll until all of it is
-  acked: the intake queue holds what was emitted, and a restart backfills again;
-- the keys already handled are asked of `SeenKeys` (the Zalo channel, which asks the intake queue); there is no ack;
+  acked: the event queue holds what was emitted, and a restart backfills again;
+- every message read is emitted, also one read before: the Zalo channel enqueues it and the queue stores a known key
+  once (order-intake 1.2); there is no ack;
 - a sender with no display name is "" (FR-4) instead of the numeric uid; the uid itself is kept apart as
   `sender_id`, a stable customer identity that survives a change of display name;
 - a bubble whose time cannot be read (sent_at_ms 0, or before 2020) is never emitted and so never acked: it is
@@ -18,7 +19,6 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
 
 from pydantic import ValidationError
 
@@ -42,12 +42,6 @@ def _sender_id(raw: ReaderMessage) -> str:
     return uid
 
 
-class SeenKeys(Protocol):
-    """Message keys already held for handling, so a re-read or a restart does not emit them again (order-intake 1.2)."""
-
-    def contains(self, key: str) -> bool: ...
-
-
 @dataclass(frozen=True)
 class PollResult:
     state: ReaderStatus
@@ -58,7 +52,6 @@ class ZaloWebAdapter:
     def __init__(
         self,
         driver: Driver,
-        store: SeenKeys,
         reader_script: str,
         *,
         scroll_script: Callable[[int | None], str] | None = None,
@@ -70,7 +63,6 @@ class ZaloWebAdapter:
         rebackfill_seconds: float = 300.0,
     ) -> None:
         self.driver = driver
-        self.store = store
         self.reader_script = reader_script
         self.scroll_script = scroll_script  # None disables backfill (only the visible messages are read)
         self.backfill_max_steps = backfill_max_steps
@@ -188,7 +180,7 @@ class ZaloWebAdapter:
         out: list[Message] = []
         for raw in sorted(raws, key=lambda m: m.sent_at_ms):
             key = f"{conv.key}/{raw.message_key}"
-            if raw.kind != "text" or not raw.text or self.store.contains(key):
+            if raw.kind != "text" or not raw.text:
                 continue
             if raw.sent_at_ms < EARLIEST_MS:  # not emitted, so not queued: read again once the bubble has a time
                 log.warning("time_unknown key=%s", key)

@@ -1,7 +1,7 @@
 # ADR-0021: Apply event-driven architecture to the Assistant
 
-- Status: Proposed
-- Date: 2026-12-15
+- Status: Accepted
+- Date: 2026-12-15; accepted 2026-12-15
 
 ## Context and problem statement
 
@@ -196,7 +196,7 @@ Slice 3 is large, because `ack` with `publish` replaces `settle` and `close` in 
 
 ### What this changes in earlier ADRs
 
-When this ADR is accepted, the Status line of [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md) says that this ADR amends its queue: rule 4, outcome routing, dead letters and retention (its open question 2). Its other rules stand.
+This ADR amends the queue of [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md): rule 4, outcome routing, dead letters and retention (its open question 2). Its other rules stand.
 
 ### Consequences
 

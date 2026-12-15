@@ -14,7 +14,7 @@ import time
 
 from zalo_order_assistant.channels.voice import VoiceChannel, VoicePoller
 from zalo_order_assistant.channels.voice.poller import Stopped
-from zalo_order_assistant.intake_queue import InMemoryIntakeQueue
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.voice import VoiceIntent

@@ -21,7 +21,8 @@ from zalo_order_assistant.channels.voice import (
     to_event,
 )
 from zalo_order_assistant.events import VN_TZ, FailureKind
-from zalo_order_assistant.intake_queue import DEAD_LETTER, InMemoryIntakeQueue, IntakeEvent, Outcome, State
+from zalo_order_assistant.intake_queue import DEAD_LETTER, IntakeEvent, Outcome, State
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7, False), DayOrder("", "Minh", 2, True))

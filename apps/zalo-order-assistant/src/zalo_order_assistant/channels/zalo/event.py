@@ -16,7 +16,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 from zalo_order_assistant.events import Message
-from zalo_order_assistant.intake_queue.envelope import IntakeEvent
+from zalo_order_assistant.intake_queue import IntakeEvent
 
 CHANNEL = "zalo"
 MESSAGE_V1 = "intake.zalo.message.v1"

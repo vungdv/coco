@@ -14,7 +14,7 @@ import logging
 
 from zalo_order_assistant.channels.zalo.event import CHANNEL, to_event
 from zalo_order_assistant.events import Event, EventQueued, MessageReceived
-from zalo_order_assistant.intake_queue.port import IntakeQueue, Record
+from zalo_order_assistant.intake_queue import IntakeQueue, Record
 from zalo_order_assistant.ports import Mediator
 from zalo_order_assistant.shared.trace_context import new_traceparent, trace_id
 

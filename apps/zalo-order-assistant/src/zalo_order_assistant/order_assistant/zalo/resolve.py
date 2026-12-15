@@ -14,7 +14,7 @@ import logging
 from datetime import date
 
 from zalo_order_assistant.events import Op, Order
-from zalo_order_assistant.intake_queue.port import Outcome
+from zalo_order_assistant.intake_queue import Outcome
 from zalo_order_assistant.order_assistant.outcomes import not_applied
 from zalo_order_assistant.order_assistant.zalo.case import ZaloCase
 from zalo_order_assistant.order_assistant.zalo.checks import Checked, parse_model_date

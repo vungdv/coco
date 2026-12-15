@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from zalo_order_assistant.events import FailureKind, Order, OrderNotApplied, OrderPublished, PublishFailed
-from zalo_order_assistant.intake_queue.port import Outcome, Record
+from zalo_order_assistant.intake_queue import Outcome, Record
 
 
 @dataclass(frozen=True)

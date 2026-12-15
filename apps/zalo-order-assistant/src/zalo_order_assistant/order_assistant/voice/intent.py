@@ -22,7 +22,7 @@ from zalo_order_assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from zalo_order_assistant.intake_queue.port import Outcome, Record
+from zalo_order_assistant.intake_queue import Outcome, Record
 from zalo_order_assistant.order_assistant.intent import RetryableFailure, Status
 from zalo_order_assistant.order_assistant.outcomes import done, failed
 from zalo_order_assistant.order_assistant.voice.case import VoiceCase

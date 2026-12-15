@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from zalo_order_assistant.intake_queue.port import Outcome
+from zalo_order_assistant.intake_queue import Outcome
 from zalo_order_assistant.order_assistant.language.day_words import resolve
 from zalo_order_assistant.order_assistant.language.injection import INJECTION, REPLY_WORDS
 from zalo_order_assistant.order_assistant.outcomes import failed, not_an_order

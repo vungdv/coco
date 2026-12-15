@@ -19,7 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 from zalo_order_assistant.channels.voice.command import Command, DayOrder
-from zalo_order_assistant.intake_queue.envelope import IntakeEvent
+from zalo_order_assistant.intake_queue import IntakeEvent
 
 CHANNEL = "voice"
 # The `result.error` of a command whose line was sent with no final answer: the line may be stored (order-intake 3.8).

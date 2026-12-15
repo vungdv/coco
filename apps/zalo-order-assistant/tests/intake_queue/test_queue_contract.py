@@ -20,7 +20,6 @@ from zalo_order_assistant.intake_queue import (
     INTERRUPTED,
     SCHEMA_VERSION,
     Closed,
-    InMemoryIntakeQueue,
     IntakeEvent,
     Outcome,
     OutcomeStatus,
@@ -30,6 +29,7 @@ from zalo_order_assistant.intake_queue import (
     State,
     StateError,
 )
+from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
 
 T0 = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ)
 
@@ -515,7 +515,7 @@ def test_given_a_file_of_schema_1_when_opened_then_it_is_migrated_forward_and_ke
     """Risk: the slice 2 upgrade loses the events waiting in a slice 1 file, or cannot store a voice answer (1.1)."""
     import sqlite3
 
-    from zalo_order_assistant.intake_queue.sqlite import MIGRATIONS
+    from zalo_order_assistant.intake_queue._sqlite import MIGRATIONS
 
     path = tmp_path / "intake.db"
     db = sqlite3.connect(path)

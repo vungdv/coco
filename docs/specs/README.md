@@ -18,7 +18,7 @@ What the product is for, who uses it, and how its parts fit together. Each part 
 
 ## 3. Product flow
 
-How an order gets from a customer to the day's list. People are stick figures, the parts built in this repo are blue (the order book, dark blue, is what every path writes to), and grey dashed boxes run outside this repo. The name in italics is the capability, which the story map (§4) links. The Assistant, a program on the shop's computer, reads the chat and carries out the spoken commands.
+How an order gets from a customer to the day's list. People are stick figures, the parts built in this repo are blue (the order book, dark blue, is what every path writes to), and grey dashed boxes run outside this repo. The name in italics is the capability, which the story map (§4) links. The Assistant, a program on the shop's computer, is the one helper between the chat or the chef's voice and the order book: it turns each chat message and each spoken command into a change to the order book, and the order book keeps it. The walk-in form and the row commands do not use it.
 
 ```mermaid
 usecase-beta
@@ -32,14 +32,17 @@ systemBoundary outsideBox["Outside this repo"]:::outsideGroup
 end
 
 systemBoundary hereBox["Built in this repo"]:::hereGroup
-  intake["`Reads the chat, records each order
+  intake["`Reads the chat for orders
 *zalo-intake*`"]:::here
-  voice["`Carries out a spoken command
+  voice["`Takes the chef's spoken command
 *voice-commands*`"]:::here
   walkin["`Walk-in order form
 *walk-in*`"]:::here
   rows["`Change, cancel, delete or note one row
 *row-commands*`"]:::here
+  assistant["`The Order Assistant: turns each Zalo
+message and spoken command into an order change
+*order-assistant*`"]:::key
   ledger["`The order book: every order and change
 *order-ledger*`"]:::key
   board["`The day's list, ticked as food goes out
@@ -54,8 +57,9 @@ speech --> voice
 speech -- "swipes right" --> walkin
 chef -- "slides a row" --> rows
 chef -- "ticks delivered" --> board
-intake --> ledger
-voice --> ledger
+intake --> assistant
+voice --> assistant
+assistant --> ledger
 walkin --> ledger
 rows --> ledger
 board --> ledger
@@ -103,7 +107,7 @@ The activities run left to right in the order a day goes. Under each is the capa
 |---|---|---|---|
 | [zalo-intake](zalo-intake/1.requirements.md): pre-orders, changes and cancellations written in the Zalo group become order lines | [voice-commands](voice-commands/1.requirements.md): the chef says "Lê Hương, 4 suất" and the Assistant does it | [row-commands](row-commands/1.requirements.md): slide a row to change its number, cancel, delete, or record a note by voice | [order-board](order-board/1.requirements.md): the day's orders and counts, ticked delivered, live on every phone |
 | | [walk-in](walk-in/1.requirements.md): the chef says a name, swipes right and types the number, without the Assistant | | |
-| [order-intake](order-intake/1.requirements.md), under both ways to order: the Assistant keeps every message until it has handled it, handles it once, and keeps a record of what made no order | | | |
+| [order-assistant](order-assistant/1.requirements.md), under both ways to order: one Order Assistant takes every Zalo message and every spoken command, keeps it until it has handled it, handles it once, and keeps a record of what made no order | | | |
 | [order-ledger](order-ledger/1.requirements.md), under every activity: the order book that keeps each customer's order and every change to it | | | |
 | [restaurants](restaurants/1.requirements.md), under every activity: each restaurant sees and changes only its own orders | | | |
 
@@ -112,7 +116,7 @@ The order book and restaurants serve every activity. The order book stays one ca
 | Capability | Activity | Status |
 |---|---|---|
 | [zalo-intake](zalo-intake/1.requirements.md) | Order by chat | Built here, running at the shop. Notes sent on Zalo: planned. |
-| [order-intake](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here. Zalo messages go through it, and since slice 2 the chef's spoken commands too, each on its own channel; one Order Assistant reading both comes later. |
+| [order-assistant](order-assistant/1.requirements.md) | Order by chat, Order at the counter | Built here. One Order Assistant handles the messages of [zalo-intake](zalo-intake/1.requirements.md) and the spoken commands of [voice-commands](voice-commands/1.requirements.md), each on its own channel, through one queue. |
 | [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app and Assistant). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
 | [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (staff app). Shown with the talk bar. |
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (staff app). Live. |

@@ -117,14 +117,14 @@ Quality requirements are usually **architecturally significant**: they shape the
 
 ## 8. Diagrams
 
-Diagrams are Mermaid in the markdown, so they are diffed and reviewed in the PR like code. Do not use image files. The legends below are the one place the style is defined.
+These rules apply to diagrams in every document: specs, architecture docs, ADRs and any other. Diagrams are Mermaid in the markdown, so they are diffed and reviewed in the PR like code. Do not use image files. The legends below are the one place the style is defined.
 
 - **One question per diagram**: the sentence before the diagram says what it answers. Use a `usecase-beta` when there is a person in it (§8.1), a `flowchart` when there is none, and a `stateDiagram-v2` for a lifecycle. Any other kind of diagram needs a change to this section first.
-- **Colour by role**: give every box and every subgraph one class from the legends below, and copy their `classDef` lines exactly. Use no other colours and no `style` lines. Each fill has its own dark text colour, so the diagram reads in light and dark mode.
-- **Legend in the caption**: the sentence before the diagram also names the colours it uses, in words (for example "grey dashed boxes run outside this repo").
+- **One highlight**: in a flowchart or a use case diagram, style only what the diagram is about, with class `key` (blue). Every other box, group, person and arrow gets no class, `classDef`, `style` or `linkStyle`, so it keeps the viewer's theme colours and reads in light and dark mode. Copy the `classDef` line from the legends below. State diagrams colour their states as their legend shows.
+- **Legend in the caption**: the sentence before the diagram also says in words what the colours mean (for example "the blue box is the part this diagram is about").
 - **People look like people**: draw every human actor (customer, staff, owner, operator and so on) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: an assistant, an integration and other systems are boxes, even when they act on their own. Use the same name for a role in every diagram, and draw each role once.
 - **Shapes**: in a flowchart, a database is a cylinder `[(…)]`, and browser events through `window` are a circle `((…))`. Everything else is a plain box `[…]`.
-- **Groups**: use a subgraph (a `systemBoundary` in a use case diagram) for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Give it class `hereGroup` when it holds boxes built here and `outsideGroup` when it holds boxes outside.
+- **Groups**: use a subgraph (a `systemBoundary` in a use case diagram) for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Its title says what they share, and where they run if that is not this repo.
 - **Labels**: say what the box is in a few words, then put the capability or code name under it in `<small>`. Break lines at about 25 characters with `<br/>`. Use case diagrams do this differently (§8.1). Write an element name as `&lt;name&gt;`.
 - **Arrows**: a solid arrow is an action, a call or data. A dotted arrow `-.->` is a browser event, or a step back to an earlier box. Label an arrow when the reason for it is not obvious.
 - **Links**: a `click` link points to a file that exists, relative to the markdown file.
@@ -134,38 +134,26 @@ Legend for flowcharts:
 
 ```mermaid
 flowchart LR
-  subgraph hereBox ["Built in this repo<br/><small>hereGroup</small>"]
-    here["A part of this capability<br/><small>here</small>"]
-    key["The box the diagram<br/>is about<br/><small>key</small>"]
-    neighbour["Another capability<br/>or a shared module<br/><small>neighbour</small>"]
-    event(("window<br/><small>event</small>"))
+  subgraph hereBox ["Built in this repo"]
+    part["A part of this capability"]
+    key["The box the diagram<br/>is about"]
+    neighbour["Another capability<br/>or a shared module"]
+    event(("window"))
   end
 
-  subgraph outsideBox ["Outside this repo<br/><small>outsideGroup</small>"]
-    outside["Another system<br/><small>outside</small>"]
-    db[("Its database<br/><small>outside</small>")]
+  subgraph outsideBox ["Outside this repo"]
+    outside["Another system"]
+    db[("Its database")]
   end
 
-  here -->|an action| key
+  part -->|an action| key
   key --> neighbour
   key -.->|a browser event| event
   neighbour --> outside
   outside --> db
 
-  classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
-  classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
-  classDef neighbour fill:#ffffff,stroke:#2f6fcf,color:#0b2a5c
-  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-  classDef event fill:#f3e8ff,stroke:#7e57c2,color:#2e1a5c
-  classDef hereGroup fill:none,stroke:#2f6fcf
-  classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
-  class here here
+  classDef key fill:#1d4ed8,stroke:#93c5fd,stroke-width:4px,color:#ffffff
   class key key
-  class neighbour neighbour
-  class outside,db outside
-  class event event
-  class hereBox hereGroup
-  class outsideBox outsideGroup
 ```
 
 Legend for use case diagrams:
@@ -173,18 +161,18 @@ Legend for use case diagrams:
 ```mermaid
 usecase-beta
 direction LR
-actor person("A person"):::human
-systemBoundary hereBox["Built in this repo"]:::hereGroup
-  goal("Something they do"):::here
+actor person("A person")
+systemBoundary hereBox["Built in this repo"]
+  goal("Something they do")
   part["`A part
-*its code name*`"]:::here
+*its code name*`"]
   main["`The box it is about
 *its code name*`"]:::key
   other["`Another capability
-*its code name*`"]:::neighbour
+*its code name*`"]
 end
-systemBoundary outsideBox["Outside this repo"]:::outsideGroup
-  system["Another system"]:::outside
+systemBoundary outsideBox["Outside this repo"]
+  system["Another system"]
 end
 person --> goal
 person -- "an action" --> part
@@ -193,13 +181,7 @@ main --> other
 other --> system
 main live@-- "an event" --> part
 
-classDef human fill:#fff4d6,stroke:#c98a00
-classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
-classDef key fill:#2f6fcf,stroke:#163d7a,stroke-width:3px,color:#ffffff
-classDef neighbour fill:#ffffff,stroke:#2f6fcf,color:#0b2a5c
-classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-classDef hereGroup fill:none,stroke:#2f6fcf
-classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
+classDef key fill:#1d4ed8,stroke:#93c5fd,stroke-width:4px,color:#ffffff
 classDef dotted stroke-dasharray:3 3
 class live dotted
 ```
@@ -235,7 +217,7 @@ The syntax differs from a flowchart's:
 
 | To draw | Flowchart | Use case diagram |
 |---|---|---|
-| A person | Not used | `actor person("A person"):::human`. The class sets no text colour: the name is drawn on the page, so dark text would vanish in dark mode |
+| A person | Not used | `actor person("A person")`, with no class: the name is drawn on the page, so dark text would vanish in dark mode |
 | A group | `subgraph`, may be nested | `systemBoundary`, one level only, with a title short enough for one line |
 | A code name under a label | `<br/>` and `<small>` | A Markdown label, with the code name in italics on a second line, as in the legend. HTML tags print as they are, and long lines wrap by themselves |
 | A labelled arrow | <code>a --&gt;&#124;label&#124; b</code> | `a -- "label" --> b` |

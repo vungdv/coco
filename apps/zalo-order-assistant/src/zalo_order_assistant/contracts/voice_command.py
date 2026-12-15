@@ -1,7 +1,7 @@
-"""The voice channel's event type, `intake.voice.command.v1`: a claimed voice `Command` as a CloudEvent and back.
+"""The voice command: one claimed `Command`, and its event shape, `intake.voice.command.v1`, as a CloudEvent and back.
 
-The contract between the voice channel and the `voice` intent: the intent imports this module only, `Command` and
-`DayOrder` included. Data only, no I/O. The voice channel wraps with `to_event`; the consumer (the Order Assistant's
+The contract between the voice channel and the `voice` intent: both import this module, and neither imports the other.
+Data only, no I/O. The voice channel wraps with `to_event`; the consumer (the Order Assistant's
 voice intent) unwraps with `to_command`. Attributes (order-intake 2.design.md "Envelope"):
 
 - `id`: the `voice_commands` row id; with the channel, the duplicate key, and the Order API's `external_id`
@@ -16,9 +16,11 @@ voice intent) unwraps with `to_command`. Attributes (order-intake 2.design.md "E
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
-from zalo_order_assistant.channels.voice.command import Command, DayOrder
 from zalo_order_assistant.intake_queue import IntakeEvent
 
 CHANNEL = "voice"
@@ -26,6 +28,29 @@ CHANNEL = "voice"
 RESULT_UNKNOWN = "result_unknown"
 COMMAND_V1 = "intake.voice.command.v1"
 SOURCE = f"/channels/{CHANNEL}"
+
+# The answer for a command the Assistant gave up on, from whether a line was sent and the reason: the `result` of the
+# board's `failed`. The `voice` intent builds it.
+GivenUp = Callable[[bool, str], dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class DayOrder:
+    """One order of the command's date, as the claim lists it: the context for name matching only."""
+
+    customer_id: str
+    customer_name: str = field(repr=False)
+    quantity: int = 0
+    delivered: bool = False
+
+
+@dataclass(frozen=True)
+class Command:
+    id: str
+    transcript: str = field(repr=False)  # never logged (V11)
+    delivery_date: str  # YYYY-MM-DD, the date on the chef's screen
+    created_at: datetime
+    orders: tuple[DayOrder, ...] = ()
 
 
 def to_event(c: Command, traceparent: str, deadline: float) -> IntakeEvent:

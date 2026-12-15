@@ -20,11 +20,10 @@ from collections.abc import Callable
 from typing import Any
 
 from zalo_order_assistant.channels.voice.client import ApiError
-from zalo_order_assistant.channels.voice.command import Command
-from zalo_order_assistant.channels.voice.event import CHANNEL, RESULT_UNKNOWN, to_event
 from zalo_order_assistant.channels.voice.ports import CommandSource
+from zalo_order_assistant.contracts.voice_command import CHANNEL, RESULT_UNKNOWN, Command, GivenUp, to_event
 from zalo_order_assistant.events import FailureKind
-from zalo_order_assistant.intake_queue import DEAD_LETTER, IntakeQueue, Record, State
+from zalo_order_assistant.intake_queue import IntakeQueue, Record, State
 from zalo_order_assistant.shared.trace_context import new_traceparent, trace_id
 
 log = logging.getLogger(__name__)
@@ -35,15 +34,13 @@ ANSWERED_BEFORE = "answered before"
 RESULT_UNKNOWN_FALLBACK = {"error": "order_api_error", "detail": RESULT_UNKNOWN}
 
 
-def answer(rec: Record) -> tuple[str, dict[str, Any]]:
-    """The `PATCH` body for a settled voice event: the handler's own answer, or one for a dead letter."""
+def answer(rec: Record, given_up: GivenUp) -> tuple[str, dict[str, Any]]:
+    """The `PATCH` body for a settled voice event: the intent's own answer, or its answer for a dead letter."""
     outcome = rec.outcome
     assert outcome is not None
     if outcome.result is not None:
         return outcome.status, outcome.result
-    if rec.sent:  # given up after a POST whose answer never came: the line may be stored (3.8)
-        return "failed", {"error": RESULT_UNKNOWN}
-    return "failed", {"error": "assistant_error", "detail": outcome.reason or outcome.status or DEAD_LETTER}
+    return "failed", given_up(rec.sent, outcome.reason or outcome.status)
 
 
 class VoiceChannel:
@@ -52,11 +49,13 @@ class VoiceChannel:
         queue: IntakeQueue,
         source: CommandSource,
         *,
+        given_up: GivenUp,
         clock: Callable[[], float] = time.time,
         lease_seconds: float = 120.0,
         ack_reserve_seconds: float = 15.0,
     ) -> None:
         self._queue, self._source, self._clock = queue, source, clock
+        self._given_up = given_up
         self._budget = lease_seconds - ack_reserve_seconds
         self._unacked: dict[str, Record] = {}
         self.answers = threading.Event()  # set when there is an answer to ack: the poller waits on it
@@ -110,7 +109,7 @@ class VoiceChannel:
         if rec is None or rec.state is not State.SETTLED:
             del self._unacked[id_]  # closed already
             return
-        status, result = answer(rec)
+        status, result = answer(rec, self._given_up)
         tp = rec.event.traceparent or new_traceparent()
         try:
             if not self._report(rec.id, status, result, tp):

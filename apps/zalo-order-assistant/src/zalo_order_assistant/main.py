@@ -30,7 +30,7 @@ from zalo_order_assistant.logs import setup_logging
 from zalo_order_assistant.order_assistant import OrderAssistant, Runner
 from zalo_order_assistant.order_assistant.intent import AnyIntent, Status
 from zalo_order_assistant.order_assistant.status import LaneStatus, PipelineStatus
-from zalo_order_assistant.order_assistant.voice import VoiceIntent
+from zalo_order_assistant.order_assistant.voice import VoiceIntent, given_up
 from zalo_order_assistant.order_assistant.zalo import ZaloIntent
 from zalo_order_assistant.order_publisher import SupabaseOrderPublisher
 from zalo_order_assistant.ports import Mediator, MessageSource
@@ -63,7 +63,7 @@ class VoiceWiring:
         client = VoiceCommandClient(
             config.publisher.supabase_url, config.publisher.api_key, config.publisher.timeout_seconds
         )
-        return cls(intent, VoiceChannel(queue, client))
+        return cls(intent, VoiceChannel(queue, client, given_up=given_up))
 
     @classmethod
     def off(cls) -> VoiceWiring:

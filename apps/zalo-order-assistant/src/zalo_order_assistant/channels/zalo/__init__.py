@@ -2,7 +2,7 @@
 closing the event. Spec: docs/specs/order-intake/2.design.md."""
 
 from zalo_order_assistant.channels.zalo.channel import ZaloChannel
-from zalo_order_assistant.channels.zalo.event import CHANNEL, MESSAGE_V1, to_event, to_message
 from zalo_order_assistant.channels.zalo.legacy import import_legacy_stores
+from zalo_order_assistant.contracts.zalo_message import CHANNEL
 
-__all__ = ["CHANNEL", "MESSAGE_V1", "ZaloChannel", "import_legacy_stores", "to_event", "to_message"]
+__all__ = ["CHANNEL", "ZaloChannel", "import_legacy_stores"]

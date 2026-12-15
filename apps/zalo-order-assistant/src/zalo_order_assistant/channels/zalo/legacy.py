@@ -20,9 +20,10 @@ from collections.abc import Iterator
 from datetime import datetime
 from pathlib import Path
 
-from zalo_order_assistant.channels.zalo.event import MESSAGE_V1, conversation_key, source_of
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
+from zalo_order_assistant.contracts.zalo_message import MESSAGE_V1, conversation_key, source_of
 from zalo_order_assistant.events import VN_TZ
-from zalo_order_assistant.intake_queue import Closed, IntakeEvent, IntakeQueue, Outcome, OutcomeStatus
+from zalo_order_assistant.intake_queue import Closed, IntakeEvent, IntakeQueue, Outcome
 
 log = logging.getLogger(__name__)
 

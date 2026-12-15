@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 
-from zalo_order_assistant.channels.zalo.event import CHANNEL, to_event
+from zalo_order_assistant.contracts.zalo_message import CHANNEL, to_event
 from zalo_order_assistant.events import Event, EventQueued, MessageReceived
 from zalo_order_assistant.intake_queue import IntakeQueue, Record
 from zalo_order_assistant.ports import Mediator

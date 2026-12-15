@@ -8,8 +8,8 @@ from datetime import datetime
 
 import pytest
 
-from zalo_order_assistant.channels.zalo import MESSAGE_V1, ZaloChannel, import_legacy_stores, to_event, to_message
-from zalo_order_assistant.channels.zalo.event import conversation_key
+from zalo_order_assistant.channels.zalo import ZaloChannel, import_legacy_stores
+from zalo_order_assistant.contracts.zalo_message import MESSAGE_V1, conversation_key, to_event, to_message
 from zalo_order_assistant.events import VN_TZ, EventQueued, Message, MessageReceived, ReaderState, ReaderStatus
 from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, SqliteIntakeQueue, State
 from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue

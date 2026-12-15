@@ -10,8 +10,9 @@ is `result_unknown` (order-intake 3.8). `next_open_order` is never sent.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
-from zalo_order_assistant.channels.voice.event import CHANNEL, RESULT_UNKNOWN, to_command
+from zalo_order_assistant.contracts.voice_command import CHANNEL, RESULT_UNKNOWN, to_command
 from zalo_order_assistant.events import (
     VN_TZ,
     FailureKind,
@@ -143,6 +144,13 @@ class VoiceIntent:
 
     def settled(self, case: VoiceCase | None, rec: Record, order: Order | None, outcome: Outcome) -> None:
         pass  # the worker's `event_settled` line records the decision; the channel acks it
+
+
+def given_up(sent: bool, reason: str) -> dict[str, Any]:
+    """The answer for a command the Assistant gave up on: its last try failed, or was cut off."""
+    if sent:  # a POST whose answer never came: the line may be stored (order-intake 3.8)
+        return {"error": RESULT_UNKNOWN}
+    return {"error": ASSISTANT_ERROR, "detail": reason}
 
 
 def _failed(why: VoiceRejection) -> Outcome:

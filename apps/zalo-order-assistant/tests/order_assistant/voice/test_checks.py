@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from zalo_order_assistant.channels.voice import DayOrder
+from zalo_order_assistant.contracts.voice_command import DayOrder
 from zalo_order_assistant.order_assistant.voice.checks import check, numbers
 from zalo_order_assistant.order_assistant.voice.names import Ambiguous, Match, NoMatch, resolve_customer
 from zalo_order_assistant.order_assistant.voice.types import Parsed, VoiceRejection

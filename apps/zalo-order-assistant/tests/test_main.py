@@ -131,7 +131,7 @@ def test_given_voice_on_then_the_voice_channel_subscribes_to_the_queue_before_re
     (order-intake 3.6)."""
     from datetime import datetime
 
-    from zalo_order_assistant.channels.voice import Command, to_event
+    from zalo_order_assistant.contracts.voice_command import Command, to_event
     from zalo_order_assistant.events import VN_TZ
     from zalo_order_assistant.intake_queue import Outcome, SqliteIntakeQueue
 
@@ -154,7 +154,7 @@ def test_given_voice_off_with_a_voice_command_left_in_the_file_then_zalo_is_not_
     behind it (order-intake 3.10)."""
     from datetime import datetime
 
-    from zalo_order_assistant.channels.voice import Command, to_event
+    from zalo_order_assistant.contracts.voice_command import Command, to_event
     from zalo_order_assistant.events import VN_TZ
     from zalo_order_assistant.intake_queue import IntakeEvent, Outcome, SqliteIntakeQueue, State
 

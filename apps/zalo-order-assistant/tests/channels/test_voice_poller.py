@@ -9,10 +9,12 @@ import threading
 import time
 from datetime import datetime
 
-from zalo_order_assistant.channels.voice import ApiError, Command, VoiceChannel, VoicePoller
+from zalo_order_assistant.channels.voice import ApiError, VoiceChannel, VoicePoller
+from zalo_order_assistant.contracts.voice_command import Command
 from zalo_order_assistant.events import VN_TZ, FailureKind
 from zalo_order_assistant.intake_queue import Outcome, State
 from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
+from zalo_order_assistant.order_assistant.voice import given_up
 from zalo_order_assistant.shared.retry import RetryPolicy
 
 POLL, HELD = 7.0, 3.0
@@ -54,7 +56,7 @@ class Loop:
         self.states: list[str] = []
         self.woken = 0
         self.q = InMemoryIntakeQueue()
-        self.channel = VoiceChannel(self.q, api)
+        self.channel = VoiceChannel(self.q, api, given_up=given_up)
         self.poller = VoicePoller(
             self.channel,
             wake=self.wake,
@@ -144,7 +146,7 @@ def test_given_a_claim_refused_for_good_then_it_is_logged_and_tried_again_at_the
 def threaded(api: Api) -> tuple[VoicePoller, VoiceChannel, InMemoryIntakeQueue]:
     """The production waits, with intervals so long that only an event can end them."""
     q = InMemoryIntakeQueue()
-    channel = VoiceChannel(q, api)
+    channel = VoiceChannel(q, api, given_up=given_up)
     return VoicePoller(channel, poll_seconds=60, held_check_seconds=60), channel, q
 
 

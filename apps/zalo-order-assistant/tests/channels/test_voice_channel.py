@@ -10,19 +10,12 @@ from datetime import datetime
 
 import pytest
 
-from zalo_order_assistant.channels.voice import (
-    CHANNEL,
-    COMMAND_V1,
-    ApiError,
-    Command,
-    DayOrder,
-    VoiceChannel,
-    to_command,
-    to_event,
-)
+from zalo_order_assistant.channels.voice import CHANNEL, ApiError, VoiceChannel
+from zalo_order_assistant.contracts.voice_command import COMMAND_V1, Command, DayOrder, to_command, to_event
 from zalo_order_assistant.events import VN_TZ, FailureKind
 from zalo_order_assistant.intake_queue import DEAD_LETTER, IntakeEvent, Outcome, State
 from zalo_order_assistant.intake_queue.testing import InMemoryIntakeQueue
+from zalo_order_assistant.order_assistant.voice import given_up
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7, False), DayOrder("", "Minh", 2, True))
@@ -68,7 +61,7 @@ def rig():
 
 
 def channel(q, api, clock) -> VoiceChannel:
-    return VoiceChannel(q, api, clock=clock, lease_seconds=120, ack_reserve_seconds=15)
+    return VoiceChannel(q, api, given_up=given_up, clock=clock, lease_seconds=120, ack_reserve_seconds=15)
 
 
 def settle(q, cid="c1", outcome=None):

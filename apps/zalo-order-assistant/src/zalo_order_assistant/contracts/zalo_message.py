@@ -1,7 +1,8 @@
-"""The Zalo channel's event type, `intake.zalo.message.v1`: a Zalo `Message` as a CloudEvent and back.
+"""The Zalo message's event shape, `intake.zalo.message.v1`: a Zalo `Message` as a CloudEvent and back.
 
-Data only, no I/O. The Zalo channel wraps with `to_event`; the consumer (the Order Assistant's zalo intent)
-unwraps with `to_message`. Attributes (order-intake 2.design.md "Envelope"):
+The contract between the Zalo channel and the `zalo` intent. Data only, no I/O. The Zalo channel wraps with
+`to_event`; the consumer (the Order Assistant's zalo intent) unwraps with `to_message`. Attributes (order-intake
+2.design.md "Envelope"):
 
 - `id`: the Zalo message key, `<conversation key>/<message key>`; with the channel, the duplicate key
 - `source`: `/channels/zalo/<conversation key>`, percent-encoded as one URI path segment; never the group's title

@@ -15,6 +15,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Any, Protocol
 
+from zalo_order_assistant.contracts.outcome_status import OutcomeStatus
 from zalo_order_assistant.intake_queue._envelope import IntakeEvent
 
 # The channel taken first: the chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).
@@ -27,18 +28,6 @@ class State(StrEnum):
     PROCESSING = "processing"
     SETTLED = "settled"
     CLOSED = "closed"
-
-
-class OutcomeStatus(StrEnum):
-    """How an event was settled (order-intake 2.design.md "Outcomes"). The value is the text stored in intake.db and
-    shown in the audit view; every status but `done` is in the audit view."""
-
-    DONE = "done"  # a line was saved
-    SKIPPED = "skipped"
-    NOT_AN_ORDER = "not_an_order"
-    NOT_APPLIED = "not_applied"
-    FAILED = "failed"
-    RETRY_CAP = "retry_cap"  # given up after the last attempt: the dead letter
 
 
 DEAD_LETTER = OutcomeStatus.RETRY_CAP  # the status of an event given up after its last attempt (order-intake 2.2)

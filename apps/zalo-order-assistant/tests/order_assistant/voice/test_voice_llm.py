@@ -9,7 +9,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from zalo_order_assistant.channels.voice import Command
+from zalo_order_assistant.contracts.voice_command import Command
 from zalo_order_assistant.events import VN_TZ
 from zalo_order_assistant.order_assistant.status import LaneStatus
 from zalo_order_assistant.order_assistant.voice import VoiceIntent

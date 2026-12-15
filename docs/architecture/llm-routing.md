@@ -4,11 +4,11 @@ Which language model answers each use of it, how a call is routed, and what is k
 
 ## 1. Uses and routing
 
-Two uses call the model, each through the model adapter (`shared/model_adapter/`, see [zalo-intake design](../specs/zalo-intake/2.design.md#model-providers)). Each use is an intent with its own answer type, and keeps its own prompt, answer parser and code checks. Each is routed by its own settings.
+Two uses call the model, each through the model adapter (`shared/model_adapter/`, see [preorder design](../specs/preorder/2.design.md#model-providers)). Each use is an intent with its own answer type, and keeps its own prompt, answer parser and code checks. Each is routed by its own settings.
 
 | Use | Capability | Prompt and parser | Provider setting | Default | Timeout |
 |---|---|---|---|---|---|
-| `zalo` intent: is this Zalo message a pre-order, with which op, quantity and day | [zalo-intake](../specs/zalo-intake/2.design.md#extraction) | `order_assistant/zalo/prompt.py` (`system_prompt`, intent `zalo`, `ZaloAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
+| `zalo` intent: is this Zalo message a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#extraction) | `order_assistant/preorder/prompt.py` (`system_prompt`, intent `zalo`, `PreorderAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
 | `voice` intent: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md) | `order_assistant/voice/prompt.py` (`SYSTEM_PROMPT`, intent `voice`, `VoiceAnswer`, `parse_answer`) | `VOICE_LLM_PROVIDER` | local, whatever `LLM_PROVIDER` is | `VOICE_LLM_TIMEOUT_SECONDS`, 15 s |
 
 ```mermaid
@@ -49,11 +49,11 @@ The full list of settings is in the [Assistant's manual](../../apps/assistant/RE
 
 ### Hosted contract
 
-`POST https://api.cloudflare.com/client/v4/accounts/<account>/ai/v1/chat/completions`, the OpenAI-compatible endpoint of Workers AI ([its documentation](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/); the URL and JSON mode for the chosen model are to be confirmed, zalo-intake task 15). Header `Authorization: Bearer <token>`. Body: `model`, `temperature: 0`, `response_format: {"type": "json_object"}`, and the same system and user messages as for the local provider. The answer is `choices[0].message.content`, read as the intent's answer type. Unchanged in slice 3.
+`POST https://api.cloudflare.com/client/v4/accounts/<account>/ai/v1/chat/completions`, the OpenAI-compatible endpoint of Workers AI ([its documentation](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/); the URL and JSON mode for the chosen model are to be confirmed, preorder task 15). Header `Authorization: Bearer <token>`. Body: `model`, `temperature: 0`, `response_format: {"type": "json_object"}`, and the same system and user messages as for the local provider. The answer is `choices[0].message.content`, read as the intent's answer type. Unchanged in slice 3.
 
 ### Structured answers
 
-Every call asks for a JSON object and gives the model its use's prompt unchanged (Pydantic AI `PromptedOutput`, no schema text added). The answer is then read as the intent's answer type: only its `tool` is strict, and the use's own code checks the rest, as before. Asking the provider to hold the answer to a JSON schema (`NativeOutput`) was measured and not chosen ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). Pydantic AI's Workers AI profile claims JSON-schema answers only for `llama-4-scout` and no JSON mode for the default model, so the adapter turns JSON mode on for the hosted route, as the client before did. Live behaviour is still zalo-intake task 15.
+Every call asks for a JSON object and gives the model its use's prompt unchanged (Pydantic AI `PromptedOutput`, no schema text added). The answer is then read as the intent's answer type: only its `tool` is strict, and the use's own code checks the rest, as before. Asking the provider to hold the answer to a JSON schema (`NativeOutput`) was measured and not chosen ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). Pydantic AI's Workers AI profile claims JSON-schema answers only for `llama-4-scout` and no JSON mode for the default model, so the adapter turns JSON mode on for the hosted route, as the client before did. Live behaviour is still preorder task 15.
 
 Every call is one request: no tools, no output retry, no retry inside the provider's SDK, and the use's timeout or the time left if less ([ADR-0019](decisions/0019-order-assistant-reads-an-internal-message-queue.md) rule 8).
 
@@ -72,7 +72,7 @@ Both routes raise the same three kinds, so the Order Assistant treats every prov
 | Server error | 5xx | 408 or another 5xx | `PER_MESSAGE` |
 | Other client error, no answer (empty, a tool call, a body that is not JSON), answer that is not JSON, JSON that is not the answer type | yes | yes | `PERMANENT` |
 
-`SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([zalo-intake design](../specs/zalo-intake/2.design.md#failure-kinds), voice-commands 6.3–6.4).
+`SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([preorder design](../specs/preorder/2.design.md#failure-kinds), voice-commands 6.3–6.4).
 
 ## 3. Prompts
 
@@ -97,16 +97,16 @@ Reports are in [`apps/assistant/reports/`](../../apps/assistant/reports/). They 
 | Voice command parser | [voice-accuracy-v3](../../apps/assistant/reports/voice-accuracy-v3.md) | `qwen2.5:7b-instruct` | 81 (52 change an order) | 0 wrong actions; 96 % of valid commands done; p95 1.4 s |
 | Both, order-intake slice 3 (Pydantic AI, prompted answers) | [order-intake design](../specs/order-intake/2.design.md#model-runtime) | `qwen2.5:7b-instruct` | 109 messages, 81 commands | The same as before on both: extractor 107/109 with the same two misses; voice 0 wrong actions, 50/52. `qwen2.5:14b-instruct` also the same as before (99/109; 0 wrong actions, 48/52), and `qwen3:4b` with thinking off (97/109; 1 wrong action, the model's, on both) |
 
-Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass bar for the extractor: [zalo-intake design](../specs/zalo-intake/2.design.md#testing). A hosted model is accepted for a use only when it meets the same bar on the same fixture set (zalo-intake task 15, voice-commands task 10).
+Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass bar for the extractor: [preorder design](../specs/preorder/2.design.md#testing). A hosted model is accepted for a use only when it meets the same bar on the same fixture set (preorder task 15, voice-commands task 10).
 
 ## 5. Gaps
 
 | Gap | Why it matters | Where it is tracked |
 |---|---|---|
-| No hosted-model report for either use | Accuracy, latency against the timeouts, cost and quota are unknown | zalo-intake task 15, voice-commands task 10, [R-9](risks.md) |
-| The hosted endpoint and JSON mode for the chosen model are unconfirmed | The contract in §2 may need changing | zalo-intake task 15 |
+| No hosted-model report for either use | Accuracy, latency against the timeouts, cost and quota are unknown | preorder task 15, voice-commands task 10, [R-9](risks.md) |
+| The hosted endpoint and JSON mode for the chosen model are unconfirmed | The contract in §2 may need changing | preorder task 15 |
 | Voice latency during a Zalo backfill is not measured | Both uses share one local model, so a command can wait behind a backfill | voice-commands task 7, [R-5](risks.md) |
 | Fixture sets are synthetic and small (105 messages, 81 commands) | A real chat may differ; 100 % on 105 is not a promise | Add real, anonymised cases as they appear |
-| No run-time comparison of providers | Owner switches by trial, on the fixture set | Non-goal (zalo-intake story 9) |
+| No run-time comparison of providers | Owner switches by trial, on the fixture set | Non-goal (preorder story 9) |
 | The model runtime is a pinned third-party library (Pydantic AI) | A new version can change the request on the wire or the answers; an old one misses fixes | [R-10](risks.md): upgrade at least every three months, only when both accuracy runs match |
 | Hosted use sends customers' text to a third party abroad | Duties as in [R-8](risks.md); the owner's notice to customers | [R-9](risks.md), [Q-SEC-9](quality/security.md) |

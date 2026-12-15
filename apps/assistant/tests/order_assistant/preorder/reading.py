@@ -9,9 +9,9 @@ from assistant.events import FailureKind, Message, Order
 from assistant.order_assistant import RetryableFailure
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.status import LaneStatus
-from assistant.order_assistant.zalo import ZaloIntent
-from assistant.order_assistant.zalo.case import ZaloCase
-from assistant.order_assistant.zalo.prompt import ZaloAnswer
+from assistant.order_assistant.preorder import PreorderIntent
+from assistant.order_assistant.preorder.case import PreorderCase
+from assistant.order_assistant.preorder.prompt import PreorderAnswer
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 
 
@@ -41,7 +41,7 @@ class Answer:
     args: dict = field(default_factory=dict)
 
 
-class ScriptedZalo(ZaloIntent):
+class ScriptedPreorder(PreorderIntent):
     """The `zalo` intent with the model call replaced by one scripted answer (or error). Everything before and after
     the call is the real intent; it records what the call was asked about."""
 
@@ -49,18 +49,18 @@ class ScriptedZalo(ZaloIntent):
         super().__init__(None, LaneStatus("zalo"), **kwargs)  # type: ignore[arg-type]
         self.out, self.created, self.day, self.calls = out, None, None, 0
 
-    def ask(self, case: ZaloCase, timeout: float | None) -> ZaloAnswer:
+    def ask(self, case: PreorderCase, timeout: float | None) -> PreorderAnswer:
         self.created, self.day = case.created, case.day
         self.calls += 1
         if isinstance(self.out, Exception):
             raise self.out
         assert self.out is not None
         tool = "record_order" if self.out.is_order else "ignore_message"
-        return ZaloAnswer.model_validate({"tool": tool, **self.out.args})
+        return PreorderAnswer.model_validate({"tool": tool, **self.out.args})
 
 
-def extract_now(intent: ZaloIntent, message: Message) -> OrderExtracted | NotAnOrder | ExtractFailed:
-    case = ZaloCase.of(message)
+def extract_now(intent: PreorderIntent, message: Message) -> OrderExtracted | NotAnOrder | ExtractFailed:
+    case = PreorderCase.of(message)
     result = intent.admit(case)
     if result is None:
         try:

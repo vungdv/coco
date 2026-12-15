@@ -1,5 +1,5 @@
 """Shared data types: the messages, orders and results passed between the channels, the Order Assistant and the Order
-API client (zalo-intake 2.design.md, order-intake 2.design.md).
+API client (preorder 2.design.md, order-intake 2.design.md).
 
 Data only, no logic beyond `PipelineState.for_publisher`, the state for a refused send.
 """
@@ -36,7 +36,7 @@ class Op(StrEnum):
     REDUCE = "reduce"  # fewer portions by qty
     SET = "set"  # the total becomes qty
     CANCEL = "cancel"  # the whole order is off (no qty)
-    NOTE = "note"  # words about the order that change no portions ("ít cơm nhé"); no qty (spec zalo-intake 4.10)
+    NOTE = "note"  # words about the order that change no portions ("ít cơm nhé"); no qty (spec preorder 4.10)
     DELETE = "delete"  # the order was a mistake (no qty); only chef voice commands send it (spec v3)
 
 

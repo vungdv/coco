@@ -162,7 +162,7 @@ def test_given_a_setting_only_the_model_runtime_can_check_then_the_start_stops_w
     monkeypatch, capsys
 ):
     """Risk: a bad OLLAMA_URL found while building ends the start with a raw traceback instead of naming the setting
-    (zalo-intake 9.3). The real .env is not read."""
+    (preorder 9.3). The real .env is not read."""
     import assistant.main as main_module
 
     def bad_build(*args, **kwargs):

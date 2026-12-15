@@ -6,7 +6,7 @@ Reads the shop's Zalo group chat, picks out the pre-order messages ("mai cho ch�
 - Messages are understood by a Qwen model that runs **on this computer** (Ollama) unless you choose a hosted model (`LLM_PROVIDER=cloudflare`, section 4). With the default, chat content only goes to your own Supabase project; with a hosted model, message text also goes to Cloudflare, and you tell your customers first.
 - The delivery date is worked out in code from day words ("mai", "thứ sáu", "28/11", ...) relative to the day the message was written, not from the model.
 
-Requirements and design: [Zalo intake](../../docs/specs/zalo-intake/1.requirements.md) and [voice commands](../../docs/specs/voice-commands/1.requirements.md). This app is part of the Bếp Phương Bắc monorepo ([root README](../../README.md)).
+Requirements and design: [Zalo intake](../../docs/specs/preorder/1.requirements.md) and [voice commands](../../docs/specs/voice-commands/1.requirements.md). This app is part of the Bếp Phương Bắc monorepo ([root README](../../README.md)).
 
 ## 1. Setup (once)
 
@@ -183,13 +183,13 @@ One input's path through `src/assistant/`, in run order. The [Components](../../
 1. `zalo_reader/` reads the group chat in Zalo Web. `channels/voice/` claims spoken commands from the Voice Command API.
 2. `channels/zalo/` and `channels/voice/` enqueue each input in `intake_queue/` as a CloudEvent, in `inbox.zalo` and `inbox.voice`. `contracts/` holds the shape of each event, which the adapter writes and the intent reads.
 3. `order_assistant/worker.py` dequeues one event at a time and picks its intent from the inbox it came from.
-4. The intent, `order_assistant/zalo/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
+4. The intent, `order_assistant/preorder/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
 5. `order_publisher/` sends that line to the Order API.
 6. The worker acks the event and publishes its outcome to the `journal` queue, which `journal/` writes to the audit log, and, for voice, to `replies.voice`, from which `channels/voice/` sends the answer back to the board.
 
 `main.py` builds all of these, and `app.py` starts and stops them. `config.py` holds the settings and `logs.py` the log setup. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
 
-Tests mirror this layout: the tests of a package are under the same path in `tests/` (`tests/order_assistant/zalo/` tests `order_assistant/zalo/`). Tests that run several packages together stay at the top of `tests/`: restart (`test_restart.py`, `test_voice_restart.py`), wiring (`test_main.py`) and `e2e/`. So do the tests of the modules at the top of the package: `test_config.py` and `test_logs.py`.
+Tests mirror this layout: the tests of a package are under the same path in `tests/` (`tests/order_assistant/preorder/` tests `order_assistant/preorder/`). Tests that run several packages together stay at the top of `tests/`: restart (`test_restart.py`, `test_voice_restart.py`), wiring (`test_main.py`) and `e2e/`. So do the tests of the modules at the top of the package: `test_config.py` and `test_logs.py`.
 
 ### Verifying the chat search (open check of T5b)
 

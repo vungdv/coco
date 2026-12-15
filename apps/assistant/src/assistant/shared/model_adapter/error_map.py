@@ -1,4 +1,4 @@
-"""The runtime's errors mapped to the three kinds of `ModelError`, as before this step (spec zalo-intake 9.7-9.9).
+"""The runtime's errors mapped to the three kinds of `ModelError`, as before this step (spec preorder 9.7-9.9).
 
 | Runtime error | Ollama | Workers AI |
 |---|---|---|

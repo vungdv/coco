@@ -10,7 +10,7 @@ import pytest
 from assistant.events import VN_TZ, Message
 from assistant.order_assistant.language.day_words import Resolution, resolve
 from assistant.order_assistant.language.words import plain
-from tests.order_assistant.zalo.reading import Answer, NotAnOrder, OrderExtracted, ScriptedZalo, extract_now
+from tests.order_assistant.preorder.reading import Answer, NotAnOrder, OrderExtracted, ScriptedPreorder, extract_now
 
 MON = date(2026, 11, 23)
 D = date.fromisoformat
@@ -160,7 +160,7 @@ def test_resolution_type():
 
 
 def extract(text: str, answer: Answer, created: datetime = datetime(2026, 11, 23, 9, tzinfo=VN_TZ)):
-    intent = ScriptedZalo(answer)
+    intent = ScriptedPreorder(answer)
     return extract_now(intent, Message("g1/1", "Bếp", "Mai", False, text, created)), intent
 
 

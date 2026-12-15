@@ -16,7 +16,7 @@ ADR-0019 put both channels behind one Order Assistant. The run order is now easy
    - `voice/model.py` reads as "the language model", but it holds the voice intent's data types.
    - `zalo/checks.py` and `zalo/validate.py` sound the same, and `checks.py` calls `validate.py`.
 2. **`main.py` does four jobs.** It holds configuration (`env_bool`, `PipelineConfig`, `Config`), log redaction (`RedactSecrets`, `setup_logging`), the app's lifecycle (`App`, `warn_voice_held`) and the wiring (`build`, `main`). Its docstring describes only the wiring. In `build`, `voice_intent`, `voice_channel` and `voice` are each tested for `None` in a separate place.
-3. **Steps pass data by changing the case.** `zalo/guards.py` `guard()` sets `case.created` and `case.day`. Later steps must then `assert case.created is not None` (`ZaloIntent.ask`, `zalo/resolve.py`).
+3. **Steps pass data by changing the case.** `zalo/guards.py` `guard()` sets `case.created` and `case.day`. Later steps must then `assert case.created is not None` (`PreorderIntent.ask`, `zalo/resolve.py`).
 
 There are also smaller problems inside single files, and two gaps in finding things: the README has no code map, and the test folders `tests/order_extractor/` and `tests/voice_commands/` match no package.
 
@@ -45,7 +45,7 @@ Rule: inside the Assistant, **"intent"** means only an `OrderIntent` (one per ch
 | Now | Where | Becomes | Why |
 |---|---|---|---|
 | `Intent` | `shared/model_adapter/intent.py` | `ModelQuery`, in `shared/model_adapter/query.py` | One request to the model, not a channel's intent. `AnswerModel.ask(query: ModelQuery[A], …)` |
-| `ZALO = Intent("zalo", ZaloAnswer)` | `order_assistant/zalo/prompt.py` | `ZALO_QUERY = ModelQuery("zalo", ZaloAnswer)` | Not the channel name |
+| `ZALO = Intent("zalo", PreorderAnswer)` | `order_assistant/preorder/prompt.py` | `PREORDER_QUERY = ModelQuery("zalo", PreorderAnswer)` | Not the channel name |
 | `VOICE = Intent("voice", VoiceAnswer)` | `order_assistant/voice/prompt.py` | `VOICE_QUERY = ModelQuery("voice", VoiceAnswer)` | Same |
 | `CHANNEL as ZALO`, `CHANNEL as VOICE` | `main.py` imports | `CHANNEL as ZALO_CHANNEL`, `CHANNEL as VOICE_CHANNEL` | Each bare name had two meanings |
 | `Failure` (dataclass) | `order_assistant/intent.py` | `RetryableFailure` | What the worker retries |
@@ -53,8 +53,8 @@ Rule: inside the Assistant, **"intent"** means only an `OrderIntent` (one per ch
 | `Failure = ModelUnavailable \| ModelTimeout \| ModelInvalid` | `shared/model_adapter/failures.py` | `class ModelError(Exception)` in `errors.py`, base of the three | One name for "the model call failed". The worker catches `ModelError` instead of the tuple |
 | `to_failure`, `failures.py` | `shared/model_adapter/` | `to_model_error`, `error_map.py` | No "failure" left in the adapter |
 | `voice/model.py` | `order_assistant/voice/` | `voice/types.py` | Holds `Parsed` and `VoiceRejection`, not a model |
-| `validate.py` (`validate`, `parse_qty`, `parse_stated_qty`, `parse_model_date`, `Valid`, `Rejected`) | `order_assistant/zalo/` | Merged into `zalo/checks.py` | One file for the checks after the model answers. `guards.py` stays the checks before it |
-| `Answer` (the parsed answer) | `order_assistant/zalo/prompt.py` | `ParsedAnswer` | Not found in the review, but the same problem: it sits next to `ZaloAnswer`, the model's answer type |
+| `validate.py` (`validate`, `parse_qty`, `parse_stated_qty`, `parse_model_date`, `Valid`, `Rejected`) | `order_assistant/preorder/` | Merged into `zalo/checks.py` | One file for the checks after the model answers. `guards.py` stays the checks before it |
+| `Answer` (the parsed answer) | `order_assistant/preorder/prompt.py` | `ParsedAnswer` | Not found in the review, but the same problem: it sits next to `PreorderAnswer`, the model's answer type |
 
 The query's `name` stays `"zalo"` and `"voice"`, so span names and log fields do not change.
 
@@ -111,10 +111,10 @@ flowchart LR
 
 ### 3. The case is built once
 
-`ZaloIntent.open()` builds `ZaloCase` with `created`, the day the message was written in Vietnam. `created` becomes a `date`, never `None`, and both `assert case.created is not None` go.
+`PreorderIntent.open()` builds `PreorderCase` with `created`, the day the message was written in Vietnam. `created` becomes a `date`, never `None`, and both `assert case.created is not None` go.
 
 - The check that `sent_at` is valid (aware, not before 2020) stays in `guard()`, in the same order after `admit()`. An invalid date still settles as `failed` with reason `extractor: invalid created date`. An own message with an invalid date is still `skipped`. `open()` does not raise for it, because a `ValueError` from `open()` would settle as `invalid event` instead.
-- `day` is still set by `guard()`. It is now the only field a step sets, and the `ZaloCase` docstring says so.
+- `day` is still set by `guard()`. It is now the only field a step sets, and the `PreorderCase` docstring says so.
 
 ### 4. Local cleanups
 
@@ -136,7 +136,7 @@ A fitness function keeps `scan` small: ruff's `C901` rule is turned on with `max
 1. `zalo_reader/` reads the group chat in Zalo Web. `channels/voice/` claims spoken commands from the Voice Command API.
 2. `channels/zalo/` and `channels/voice/` put each input in `intake_queue/` as a CloudEvent.
 3. `order_assistant/worker.py` takes one event at a time and picks its intent from the event's source.
-4. `order_assistant/zalo/` or `order_assistant/voice/` runs guard, ask (through `shared/model_adapter/`), check and resolve.
+4. `order_assistant/preorder/` or `order_assistant/voice/` runs guard, ask (through `shared/model_adapter/`), check and resolve.
 5. `order_publisher/` sends the one order line to the Order API.
 6. The worker settles the event. The channel closes it, and for voice, sends the answer back.
 
@@ -146,13 +146,13 @@ A fitness function keeps `scan` small: ruff's `C901` rule is turned on with `max
 
 | Now | Becomes |
 |---|---|
-| `tests/order_extractor/test_extractor.py` | `tests/order_assistant/zalo/test_intent.py` |
-| `tests/order_extractor/zalo_reading.py` | `tests/order_assistant/zalo/reading.py` |
-| `tests/order_extractor/test_accuracy_llm.py` | `tests/order_assistant/zalo/test_accuracy_llm.py` |
+| `tests/order_extractor/test_extractor.py` | `tests/order_assistant/preorder/test_intent.py` |
+| `tests/order_extractor/zalo_reading.py` | `tests/order_assistant/preorder/reading.py` |
+| `tests/order_extractor/test_accuracy_llm.py` | `tests/order_assistant/preorder/test_accuracy_llm.py` |
 | `tests/order_extractor/test_day_words.py` | `tests/order_assistant/language/test_day_words.py` |
 | `tests/voice_commands/test_understanding.py` | `tests/order_assistant/voice/test_checks.py` |
 | `tests/voice_commands/test_voice_llm.py`, `test_voice_accuracy_llm.py` | `tests/order_assistant/voice/` |
-| `tests/test_order_assistant.py` | `tests/order_assistant/test_worker_zalo.py` |
+| `tests/test_order_assistant.py` | `tests/order_assistant/test_worker_preorder.py` |
 | `tests/voice_commands/test_worker.py` | `tests/order_assistant/test_worker_voice.py` |
 | `tests/voice_commands/test_voice_lane.py` | `tests/order_assistant/test_voice_deadline.py` |
 | `tests/voice_commands/rig.py` | `tests/order_assistant/voice_rig.py` |
@@ -188,9 +188,9 @@ One PR per slice, in this order, so that later slices edit files where they will
 
 | # | Slice | Checks besides the usual three | Docs in the same PR |
 |---|---|---|---|
-| 1 | Finding your way: move the tests as §5 says; write the README code map | `pytest --collect-only -q` counts the same number of tests before and after | README §8; the test paths in the Testing tables of order-intake, zalo-intake and voice-commands `2.design.md`, and in the quality requirements that cite them ([maintainability](../quality/maintainability.md), [reliability](../quality/reliability.md), [security](../quality/security.md)) |
-| 2 | Names: every row of §1 | None: renames only | order-intake `2.design.md` (Components table, Model runtime section and its diagram labels); zalo-intake `2.design.md` Components (`validate.py`) |
-| 3 | Entry point: `config.py`, `logs.py`, `app.py`, `main.py`; `VoiceWiring` | The dependency test in `test_intents.py` also checks that no module imports `main`, and that `logs.py` imports nothing from the app. `build` is tested with voice on and off. `./start.sh` starts with `VOICE_COMMANDS=0` and `=1` | order-intake `2.design.md` Components table ("Wiring" row split in four; `recover()`, `import_closed` and the voice-off note now name `app.py` or `main.py` as the code does); the test paths for `test_main.py` in zalo-intake and voice-commands `2.design.md`, and in [Q-SEC-4](../quality/security.md) (redaction moves to `test_logs.py`) |
+| 1 | Finding your way: move the tests as §5 says; write the README code map | `pytest --collect-only -q` counts the same number of tests before and after | README §8; the test paths in the Testing tables of order-intake, preorder and voice-commands `2.design.md`, and in the quality requirements that cite them ([maintainability](../quality/maintainability.md), [reliability](../quality/reliability.md), [security](../quality/security.md)) |
+| 2 | Names: every row of §1 | None: renames only | order-intake `2.design.md` (Components table, Model runtime section and its diagram labels); preorder `2.design.md` Components (`validate.py`) |
+| 3 | Entry point: `config.py`, `logs.py`, `app.py`, `main.py`; `VoiceWiring` | The dependency test in `test_intents.py` also checks that no module imports `main`, and that `logs.py` imports nothing from the app. `build` is tested with voice on and off. `./start.sh` starts with `VOICE_COMMANDS=0` and `=1` | order-intake `2.design.md` Components table ("Wiring" row split in four; `recover()`, `import_closed` and the voice-off note now name `app.py` or `main.py` as the code does); the test paths for `test_main.py` in preorder and voice-commands `2.design.md`, and in [Q-SEC-4](../quality/security.md) (redaction moves to `test_logs.py`) |
 | 4 | The case is built once: `created` in `open()` | New: *Given an own message whose `sent_at` is naive, when it is handled, then it is `skipped` with "own message"*. The existing invalid-date test still gets `extractor: invalid created date` | None: order-intake `2.design.md` Intents already puts the created-time check in the guards, and it stays there |
 | 5 | Local cleanups: every row of §4; ruff `C901` at 12 | New: the `OutcomeStatus` read-back contract test, on both queues. Both accuracy runs match the last reports on the local route with `qwen2.5:7b-instruct`: `scripts/extractor_accuracy.py` (107/109, the same two misses) and `-m llm` (0 wrong actions, 79/81, 50/52) | order-intake `2.design.md` Outcomes ("status" as `OutcomeStatus`); `docs/architecture/quality/maintainability.md` names the complexity gate as the fitness function of Q-MNT-3 |
 
@@ -205,7 +205,7 @@ Slice 5 may ship as two PRs if it grows: 5a holds the understanding code (`scan`
 
 ## Open questions
 
-- Should `ZaloCase.day` also stop being set by a step? That would need `guard()` to return the day, which changes the `OrderIntent` protocol for both intents. Left out until a third intent needs the same.
+- Should `PreorderCase.day` also stop being set by a step? That would need `guard()` to return the day, which changes the `OrderIntent` protocol for both intents. Left out until a third intent needs the same.
 
 ## More information
 

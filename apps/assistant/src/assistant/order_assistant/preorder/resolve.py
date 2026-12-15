@@ -1,4 +1,4 @@
-"""The `zalo` intent's resolver: one checked answer and the event's own data become one order line.
+"""The pre-order intent's resolver: one checked answer and the event's own data become one order line.
 
 - The customer is the event's `subject` (the sender's Zalo id), never the text or the answer (ADR-0019 rule 6). The
   ledger's conditional ops apply the line to that customer's order only; no lookup happens here.
@@ -16,8 +16,8 @@ from datetime import date
 from assistant.contracts.outcome import Outcome
 from assistant.events import Op, Order
 from assistant.order_assistant.outcomes import not_applied
-from assistant.order_assistant.zalo.case import ZaloCase
-from assistant.order_assistant.zalo.checks import Checked, parse_model_date
+from assistant.order_assistant.preorder.case import PreorderCase
+from assistant.order_assistant.preorder.checks import Checked, parse_model_date
 
 MESSAGE_MAX_CHARS = 2000
 NO_SENDER_ID = "no_sender_id"
@@ -25,7 +25,7 @@ NO_SENDER_ID = "no_sender_id"
 log = logging.getLogger(__name__)
 
 
-def resolve(case: ZaloCase, checked: Checked) -> Order | Outcome:
+def resolve(case: PreorderCase, checked: Checked) -> Order | Outcome:
     m = case.message
     if m.is_self and not m.sender_id and checked.op is not Op.ADD:
         return not_applied(NO_SENDER_ID)

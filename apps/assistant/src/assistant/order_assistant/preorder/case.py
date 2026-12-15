@@ -1,4 +1,4 @@
-"""One Zalo message on its way through the `zalo` intent, and how `open()` builds it. No I/O."""
+"""One Zalo message on its way through the pre-order intent, and how `open()` builds it. No I/O."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ NO_DAY = date.min  # `created` when `sent_at` has no day in Vietnam: missing, no
 
 
 @dataclass
-class ZaloCase:
-    """Built once, by `ZaloIntent.open()` through `ZaloCase.of`. Later steps read it and change only `day`.
+class PreorderCase:
+    """Built once, by `PreorderIntent.open()` through `PreorderCase.of`. Later steps read it and change only `day`.
 
     - `created` is the day the message was written, in Vietnam. A `sent_at` that is missing, has no zone or is out
       of range has no such day, so `created` is then `NO_DAY`. `guard()` fails every case created before 2020
@@ -28,7 +28,7 @@ class ZaloCase:
     day: date | None = None
 
     @classmethod
-    def of(cls, message: Message) -> ZaloCase:
+    def of(cls, message: Message) -> PreorderCase:
         return cls(message, created_day(message.sent_at))
 
 

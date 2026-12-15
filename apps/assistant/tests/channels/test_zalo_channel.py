@@ -70,7 +70,7 @@ def test_given_a_conversation_key_with_reserved_characters_then_it_is_percent_en
 
 
 def test_given_an_own_message_then_it_has_no_subject():
-    """Risk: the owner's account becomes the customer of an order typed for someone else (zalo-intake 5.1)."""
+    """Risk: the owner's account becomes the customer of an order typed for someone else (preorder 5.1)."""
     assert to_event(msg(is_self=True, sender_id=""), TP).subject is None
 
 

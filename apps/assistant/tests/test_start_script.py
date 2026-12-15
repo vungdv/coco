@@ -1,4 +1,4 @@
-"""start.sh checks the local model provider only for a use routed to it (spec zalo-intake 9.1, 9.2).
+"""start.sh checks the local model provider only for a use routed to it (spec preorder 9.1, 9.2).
 
 The script runs for real with stub `uv`, `playwright-cli` and `curl` on PATH: the stubs record what was called, and
 `curl` can be told to fail, which stands for "Ollama is not running".

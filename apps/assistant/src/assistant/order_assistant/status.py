@@ -26,7 +26,7 @@ _ACTION = {
 
 class PipelineStatus:
     """The reader state, the pipeline state and the Zalo messages waiting. A state that is not OK is logged as an error
-    when it changes, and again every `repeat_seconds` while it lasts (zalo-intake 8.1-8.4). Safe from any thread."""
+    when it changes, and again every `repeat_seconds` while it lasts (preorder 8.1-8.4). Safe from any thread."""
 
     def __init__(
         self,

@@ -1,4 +1,4 @@
-"""The three kinds of model error, the same for every provider (spec zalo-intake 9.7-9.9)."""
+"""The three kinds of model error, the same for every provider (spec preorder 9.7-9.9)."""
 
 
 class ModelError(Exception):

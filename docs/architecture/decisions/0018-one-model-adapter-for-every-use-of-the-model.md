@@ -37,7 +37,7 @@ ADR-0017's decision that the voice worker stays on Ollama is superseded. The res
 ### Consequences
 
 - Good: routing is a setting per use; adding a use or a provider touches the adapter once.
-- Good: TD-2 is resolved for the model client (zalo-intake task 12, voice-commands task 10).
+- Good: TD-2 is resolved for the model client (preorder task 12, voice-commands task 10).
 - Bad: with `VOICE_LLM_PROVIDER=cloudflare` the chef's transcript, which can name a customer, goes to Cloudflare. The model still never sees the day's customer list (voice-commands V4). The owner opts in, and the notice to customers of [R-9](../risks.md) covers it.
 - Bad: a hosted voice model adds an internet round trip to the 15 s voice timeout; it must be measured before use (voice-commands task 10).
 - Bad: a mixed setup (Zalo hosted, voice local, or the reverse) needs both Ollama and a Cloudflare token to be right; start-up checks each use only for its own provider.

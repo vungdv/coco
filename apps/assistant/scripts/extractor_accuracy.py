@@ -67,7 +67,7 @@ def run_case(intent: PreorderIntent, case: dict) -> dict:
         kind = e.kind if isinstance(e, RetryableFailure) else FailureKind.PERMANENT
         got = f"FAILED {kind}: {e.reason.removeprefix('extractor: ')}"
         row.update(got=got, ok_class=False, ok_op=False, ok_qty=False, ok_date=False)
-    elif isinstance(e, Order):
+    elif isinstance(e, Order) and not e.unclear:  # an unclear note (spec preorder 2.6) is scored as not an order
         o = e
         row.update(
             got=f"{o.op.value} qty={o.qty} date={o.date}",
@@ -78,7 +78,7 @@ def run_case(intent: PreorderIntent, case: dict) -> dict:
         )
     else:
         row.update(
-            got=f"not an order ({e.reason})",
+            got=f"not an order ({e.unclear if isinstance(e, Order) else e.reason})",
             ok_class=not exp["order"],
             ok_op=not exp["order"],
             ok_qty=not exp["order"],

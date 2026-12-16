@@ -137,7 +137,7 @@ def test_given_both_channels_waiting_then_one_worker_gives_each_its_intent_and_v
     assert "Lê Hương" not in model.asked[0][1], "the model never sees the day's customers"
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("event_settled")]
     assert "intent=voice intent_version=1 op=set status=done" in lines[0]
-    assert "intent=zalo intent_version=1 op=add status=done" in lines[1]
+    assert "intent=zalo intent_version=2 op=add status=done" in lines[1]
     assert not any("Lê Hương" in line or "phần" in line for line in lines)
 
 
@@ -174,14 +174,16 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
         ({"tool": "record_order", "op": "note"}, "nhớ để ít cơm"),
     ],
 )
-def test_given_the_shops_own_message_without_a_sender_id_then_it_may_only_add(answer, text):
+def test_given_the_shops_own_message_without_a_sender_id_then_it_may_only_add_so_a_change_is_a_note(answer, text):
     """Risk: a change with no sender id to guard it lands on whoever shares the shop's display name (ADR-0019 step 4;
-    preorder 5.5)."""
+    preorder 5.5); a note changes no total, so it is safe to send (2.6), and the shop's never opens an order."""
     q, ledger = InMemoryEventQueue(), Ledger()
     put(q, zalo_message(text=text, is_self=True, sender_id=""))
     a = order_assistant(q, [zalo(Model(answer), include_own_messages=True)], ledger)
     drain(a)
-    assert outcome(a, "zalo", "g1/1") == Outcome(OutcomeStatus.NOT_APPLIED, "no_sender_id") and ledger.sent == []
+    assert outcome(a, "zalo", "g1/1").status == OutcomeStatus.DONE
+    sent = [(o.op, o.qty, o.opens_order, o.who, o.customer_id, o.message) for o in ledger.sent]
+    assert sent == [(Op.NOTE, None, False, "Mai", "", text)]
 
 
 def test_given_the_shops_own_add_then_it_is_saved_under_its_name():
@@ -207,16 +209,52 @@ def test_given_a_customer_with_no_readable_id_then_the_line_is_keyed_by_name_and
     assert sum(r.getMessage().startswith("sender_id_missing channel=zalo") for r in caplog.records) == 1
 
 
-@pytest.mark.parametrize("op", [Op.REDUCE, Op.SET, Op.CANCEL, Op.NOTE])
-def test_given_a_zalo_change_with_nothing_open_then_not_applied_and_next_open_order_is_not_asked_for(op):
-    """Risk: a change moves to a later order before preorder task 10 decides it may (order-ledger 9.1)."""
-    words = {Op.REDUCE: "bớt 1 phần", Op.SET: "sửa 1 phần", Op.CANCEL: "hủy đơn", Op.NOTE: "ít cơm"}[op]
+@pytest.mark.parametrize("op", [Op.REDUCE, Op.SET, Op.CANCEL])
+def test_given_a_zalo_change_with_nothing_open_then_it_is_sent_again_as_an_opening_note_under_the_same_key(op):
+    """Risk: a change with nothing open is lost, so the kitchen never sees it (preorder 4.9, 2.6); or it moves to a
+    later order before preorder task 10 decides it may (order-ledger 9.1)."""
+    words = {Op.REDUCE: "bớt 1 phần", Op.SET: "sửa 1 phần", Op.CANCEL: "hủy đơn"}[op]
     q, ledger = InMemoryEventQueue(), Ledger(OrderNotApplied("g1/1", "no_open_order"))
     put(q, zalo_message(text=words))
     a = order_assistant(q, [zalo(Model({"tool": "record_order", "op": op.value, "qty": 1}))], ledger)
     drain(a)
+    assert outcome(a, "zalo", "g1/1").status == OutcomeStatus.DONE
+    assert [(o.key, o.op, o.opens_order) for o in ledger.sent] == [("g1/1", op, True), ("g1/1", Op.NOTE, True)]
+    assert ledger.sent[1].unclear == "no_open_order"
+    fallback = ledger.sent[1]
+    assert (fallback.qty, fallback.message, fallback.customer_id) == (None, words, "zalo:42")
+    assert all("next_open_order" not in vars(o) for o in ledger.sent)
+
+
+def test_given_the_shops_own_change_with_nothing_open_then_it_is_not_applied_and_not_sent_again_as_a_note():
+    """Risk: the shop's own "hủy đơn" with nothing open opens an order of 0 under the shop's name (5.5, 2.6)."""
+    q, ledger = InMemoryEventQueue(), Ledger(OrderNotApplied("g1/1", "no_open_order"))
+    put(q, zalo_message(text="hủy đơn", is_self=True, sender_id="7"))
+    a = order_assistant(q, [zalo(Model({"tool": "record_order", "op": "cancel"}), include_own_messages=True)], ledger)
+    drain(a)
+    assert [(o.op, o.opens_order) for o in ledger.sent] == [(Op.CANCEL, False)]
     assert outcome(a, "zalo", "g1/1") == Outcome(OutcomeStatus.NOT_APPLIED, "no_open_order")
-    assert len(ledger.sent) == 1 and "next_open_order" not in vars(ledger.sent[0])
+
+
+def test_given_a_zalo_note_then_it_asks_to_open_the_order_and_is_never_sent_again():
+    """Risk: a note to a customer with nothing open is lost (2.6), or a not_applied note loops through the fallback."""
+    q, ledger = InMemoryEventQueue(), Ledger(OrderNotApplied("g1/1", "no_open_order"))
+    put(q, zalo_message(text="ít cơm"))
+    a = order_assistant(q, [zalo(Model({"tool": "record_order", "op": "note"}))], ledger)
+    drain(a)
+    assert [(o.op, o.opens_order) for o in ledger.sent] == [(Op.NOTE, True)]
+    assert outcome(a, "zalo", "g1/1") == Outcome(OutcomeStatus.NOT_APPLIED, "no_open_order")
+
+
+def test_given_the_note_after_a_change_is_refused_too_then_the_message_fails_and_is_not_sent_a_third_time():
+    """Risk: the fallback loops, or a refusal of the note is reported as done."""
+    refused = PublishFailed("g1/1", FailureKind.PERMANENT, 422, "validation_failed")
+    q, ledger = InMemoryEventQueue(), Ledger(OrderNotApplied("g1/1", "no_open_order"), refused)
+    put(q, zalo_message(text="hủy đơn"))
+    a = order_assistant(q, [zalo(Model({"tool": "record_order", "op": "cancel"}))], ledger)
+    drain(a)
+    assert outcome(a, "zalo", "g1/1").status == OutcomeStatus.FAILED
+    assert [o.op for o in ledger.sent] == [Op.CANCEL, Op.NOTE]
 
 
 def test_given_the_voice_fallback_add_conflicts_too_then_it_fails_as_an_order_api_error():

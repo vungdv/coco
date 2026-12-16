@@ -62,6 +62,24 @@ def test_given_a_fixture_case_when_the_script_reads_it_then_the_case_has_its_cre
     assert row["ok"]
 
 
+def test_given_a_message_the_model_rejects_when_scored_then_its_unclear_note_counts_as_not_an_order_2_6():
+    """Risk: since every message is a line (spec preorder 2.6), a correct "not an order" is scored as wrong, and the
+    report shows a fall in accuracy the model did not make."""
+    intent = ScriptedPreorder(Answer(False, {"reason": "receipt"}))
+    case = {"id": 0, "text": "đã nhận 2 phần rồi nhé", "created": "2026-11-23T09:15:00+07:00"}
+    row = extractor_accuracy.run_case(intent, {**case, "expect": {"order": False}})
+    assert row["got"] == "not an order (model: receipt)" and row["ok"]
+
+
+def test_given_a_real_note_when_scored_then_it_is_an_order_not_an_unclear_one():
+    intent = ScriptedPreorder(Answer(True, {"op": "note"}))
+    expect = {"order": True, "op": "note", "qty": None, "date": None}
+    row = extractor_accuracy.run_case(
+        intent, {"id": 0, "text": "nhớ để ít cơm nhé", "created": "2026-11-23T09:15:00+07:00", "expect": expect}
+    )
+    assert row["got"] == "note qty=None date=2026-11-23" and row["ok"]
+
+
 @pytest.mark.llm
 def test_accuracy_against_local_model():
     try:

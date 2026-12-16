@@ -53,8 +53,9 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         ...
 
     # --- understand: guard, ask, check, resolve -----------------------------------------------------------------------
-    def guard(self, case: Case) -> Outcome | None:
-        """Decided before the model: rejected text never reaches it."""
+    def guard(self, case: Case) -> Order | Outcome | None:
+        """Decided before the model: rejected text never reaches it. A rejected input may still make a line without
+        the model (the `zalo` intent's unclear note, spec preorder 2.6), or settle with an outcome."""
         ...
 
     def ask(self, case: Case, timeout: float | None) -> Answer:

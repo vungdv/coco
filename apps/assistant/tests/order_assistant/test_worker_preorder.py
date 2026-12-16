@@ -62,7 +62,8 @@ def msg(k: str, sender: str = "Mai", is_self: bool = False, text: str = SECRET_T
 
 
 def order(full_key: str, op: Op = Op.ADD) -> Order:
-    return Order(full_key, "Mai", None if op in (Op.CANCEL, Op.NOTE) else 2, "2026-11-24", SECRET_TEXT, SENT, op=op)
+    qty = None if op in (Op.CANCEL, Op.NOTE) else 2
+    return Order(full_key, "Mai", qty, "2026-11-24", SECRET_TEXT, SENT, op=op, opens_order=True)  # a customer's line
 
 
 class Crash(BaseException):
@@ -307,16 +308,18 @@ def test_permanent_publish_failure_is_recorded_and_closed(rig, status):
     assert rig.board.state is PipelineState.OK
 
 
-def test_change_with_no_open_order_is_recorded_not_applied_and_closed_AZ5_AZ6(rig, caplog):
+def test_change_with_no_open_order_is_sent_again_as_a_note_and_closed_AZ5_AZ6_2_6(rig, caplog):
+    """Risk: a change with nothing open is lost (preorder 4.9, 2.6), or the queue stops behind it."""
     rig.ext.script["a"] = [Op.SET]
     rig.pub.script["a"] = ["not_applied"]
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.INFO):
         rig.receive(msg("a"), msg("b"))
-    assert rig.pub.calls == ["a", "b"] and rig.closed == ["a", "b"]  # never retried, the queue moves on
-    assert rig.audit_rows == [("a", "no_open_order", "not_applied")]
+    assert rig.pub.calls == ["a", "a", "b"] and rig.closed == ["a", "b"]  # never retried, the queue moves on
+    assert rig.pub.ops == [Op.SET, Op.NOTE, Op.ADD]
+    assert rig.audit_rows == []  # done: the message is on the customer's order
     assert rig.board.state is PipelineState.OK and not rig.retry_waits
-    line = next(r.getMessage() for r in caplog.records if "order_not_applied" in r.getMessage())
-    assert "op=set" in line and "date=2026-11-24" in line and SECRET_TEXT not in line
+    line = next(r.getMessage() for r in caplog.records if "order_unclear" in r.getMessage())
+    assert line == f"order_unclear key={key('a')} reason=no_open_order op=set" and SECRET_TEXT not in line
 
 
 def test_note_is_published_and_closed_4_10(rig):
@@ -325,12 +328,14 @@ def test_note_is_published_and_closed_4_10(rig):
     assert rig.pub.calls == ["a"] and rig.closed == ["a"] and rig.audit_rows == []
 
 
-def test_note_with_no_open_order_is_recorded_not_applied_4_10(rig, caplog):
+def test_note_the_ledger_did_not_apply_is_recorded_not_applied_and_not_sent_again_4_10(rig, caplog):
+    """A Zalo note asks the ledger to open the order (2.6), so this is a ledger that refused anyway: no loop."""
     rig.ext.script["a"] = [Op.NOTE]
     rig.pub.script["a"] = ["not_applied"]
     with caplog.at_level(logging.WARNING):
         rig.receive(msg("a"))
-    assert rig.closed == ["a"] and rig.audit_rows == [("a", "no_open_order", "not_applied")]
+    assert rig.pub.ops == [Op.NOTE] and rig.closed == ["a"]
+    assert rig.audit_rows == [("a", "no_open_order", "not_applied")]
     line = next(r.getMessage() for r in caplog.records if "order_not_applied" in r.getMessage())
     assert "op=note" in line and SECRET_TEXT not in line
 

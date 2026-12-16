@@ -1,11 +1,12 @@
 """One Zalo message through the `zalo` intent, as the worker does it (admit, then guard, ask, check, resolve), with
-the outcome named by what happened: an order, not an order, or a failure and its kind. Test support only."""
+the outcome named by what happened: an order, an unclear message (a note, spec preorder 2.6) and its reason, not
+an order, or a failure and its kind. Test support only."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from assistant.events import FailureKind, Message, Order
+from assistant.events import FailureKind, Message, Op, Order
 from assistant.order_assistant import RetryableFailure
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
@@ -18,6 +19,15 @@ from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnav
 @dataclass(frozen=True)
 class OrderExtracted:
     order: Order
+
+
+@dataclass(frozen=True)
+class Unclear:
+    """A note: the message is not clear enough to be a valid line. `reason` is the line's `unclear`."""
+
+    key: str
+    reason: str
+    order: Order | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -59,7 +69,7 @@ class ScriptedPreorder(PreorderIntent):
         return PreorderAnswer.model_validate({"tool": tool, **self.out.args})
 
 
-def extract_now(intent: PreorderIntent, message: Message) -> OrderExtracted | NotAnOrder | ExtractFailed:
+def extract_now(intent: PreorderIntent, message: Message) -> OrderExtracted | Unclear | NotAnOrder | ExtractFailed:
     case = PreorderCase.of(message)
     result = intent.admit(case)
     if result is None:
@@ -69,6 +79,9 @@ def extract_now(intent: PreorderIntent, message: Message) -> OrderExtracted | No
             result = intent.model_failed(case, error)
         except Exception as error:  # as the worker hands a bug to the intent
             result = intent.crashed(case, "read", False, error)
+    if isinstance(result, Order) and result.unclear:
+        assert result.op is Op.NOTE and result.qty is None
+        return Unclear(result.key, result.unclear, result)
     if isinstance(result, Order):
         return OrderExtracted(result)
     assert result is not None

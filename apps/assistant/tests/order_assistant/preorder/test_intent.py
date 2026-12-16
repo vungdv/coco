@@ -39,6 +39,7 @@ from tests.order_assistant.preorder.reading import (
     NotAnOrder,
     OrderExtracted,
     ScriptedPreorder,
+    Unclear,
     extract_now,
 )
 
@@ -265,7 +266,7 @@ def test_resolved_day_is_given_to_the_model_so_it_never_judges_it_past():
     ],
 )
 def test_a_change_must_be_said_in_words_Z11(text, answer, reason):
-    assert run(Answer(True, answer), text=text) == NotAnOrder("g1/1", reason)
+    assert run(Answer(True, answer), text=text) == Unclear("g1/1", reason)
 
 
 @pytest.mark.parametrize(
@@ -335,6 +336,7 @@ def test_note_is_extracted_without_qty_for_the_named_or_created_day_4_10(text, d
     e = run(Answer(True, {"op": "note"}), text=text)
     assert isinstance(e, OrderExtracted)
     assert (e.order.op, e.order.qty, e.order.date, e.order.message) == (Op.NOTE, None, day, text)
+    assert e.order.opens_order  # 2.6: a note to a customer with nothing open opens the order, never lost
 
 
 def test_prompt_offers_note_and_parse_answer_accepts_it_4_10():
@@ -349,14 +351,14 @@ def test_prompt_tells_the_model_a_numberless_set_word_or_bare_khong_is_a_note_4_
 
 
 def test_numberless_set_for_a_note_is_still_rejected_as_bad_quantity_4_5():
-    # If the model wrongly answers set for "Nhớ để ít cơm nhé", it is dropped, never turned into a note (AZ-7).
+    # If the model wrongly answers set for "Nhớ để ít cơm nhé", it is never a set: an unclear note (AZ-7, 2.6).
     e = run(Answer(True, {"op": "set"}), text="Nhớ để ít cơm nhé")
-    assert e == NotAnOrder("g1/1", "bad quantity")
+    assert e == Unclear("g1/1", "bad quantity")
 
 
 def test_cancel_for_a_note_with_no_cancel_word_is_downgraded_4_10():
     e = run(Answer(True, {"op": "cancel"}), text="cho ít cay nhé")
-    assert e == NotAnOrder("g1/1", "unclear change")
+    assert e == Unclear("g1/1", "unclear change")
 
 
 def test_cancel_for_khong_hanh_passes_the_word_check_so_the_prompt_must_prevent_it_4_10():
@@ -365,9 +367,9 @@ def test_cancel_for_khong_hanh_passes_the_word_check_so_the_prompt_must_prevent_
     assert isinstance(e, OrderExtracted) and e.order.op == Op.CANCEL
 
 
-def test_change_with_no_number_is_not_an_order_AZ7():
-    assert run(Answer(True, {"op": "reduce"}), text="bớt đi nhé") == NotAnOrder("g1/1", "bad quantity")
-    assert run(Answer(True, {"op": "reduce"}), text="bớt 2 phần nhé") == NotAnOrder("g1/1", "bad quantity")  # no qty
+def test_change_with_no_number_is_an_unclear_note_AZ7():
+    assert run(Answer(True, {"op": "reduce"}), text="bớt đi nhé") == Unclear("g1/1", "bad quantity")
+    assert run(Answer(True, {"op": "reduce"}), text="bớt 2 phần nhé") == Unclear("g1/1", "bad quantity")  # no qty
 
 
 @pytest.mark.parametrize(
@@ -376,13 +378,13 @@ def test_change_with_no_number_is_not_an_order_AZ7():
 def test_a_message_using_the_reply_words_never_reaches_the_model(text):
     llm = ScriptedPreorder(Answer(True, {"op": "add", "qty": 50}))
     e = extract_now(llm, message(text=text))
-    assert e == NotAnOrder("g1/1", "injection") and llm.calls == 0
+    assert e == Unclear("g1/1", "injection") and llm.calls == 0  # no portions, never the 50 the text asks for
 
 
 def test_past_cancellation_never_reaches_the_model():
     llm = ScriptedPreorder(Answer(True, {"op": "cancel"}))
     e = extract_now(llm, message(text="hôm qua hủy rồi"))
-    assert e == NotAnOrder("g1/1", "past day") and llm.calls == 0
+    assert e == Unclear("g1/1", "past day") and llm.calls == 0
 
 
 def test_order_carries_the_sender_id_as_customer_id():
@@ -418,12 +420,75 @@ def test_text_is_cut_at_2000():
     "answer,reason",
     [
         (Answer(False, {"reason": "receipt"}), "model: receipt"),  # AC-16
-        (Answer(False, {"reason": "Mai said: secret"}), "model: other"),  # model text never reaches the audit log
+        (Answer(False, {"reason": "Mai said: secret"}), "model: other"),  # model text never reaches the log
         (Answer(True, {"qty": 2, "multipleOrders": True}), "several orders"),
     ],
 )
-def test_not_an_order(answer, reason):
-    assert run(answer) == NotAnOrder("g1/1", reason)
+def test_not_an_order_is_an_unclear_note_with_the_reason_2_6(answer, reason):
+    assert run(answer) == Unclear("g1/1", reason)
+
+
+def test_given_a_thank_you_when_it_is_read_then_it_is_a_note_that_opens_the_senders_order_2_6():
+    """Risk: a message the model calls chat is lost, so the kitchen never sees it; or it changes the total."""
+    sent = datetime(2026, 11, 23, 9, 30, tzinfo=VN_TZ)
+    e = run(Answer(False, {"reason": "thanks"}), text="cảm ơn bếp nhé", sender_id="42", sent_at=sent)
+    assert e == Unclear("g1/1", "model: thanks") and e.order is not None
+    o = e.order
+    assert (o.op, o.qty, o.opens_order, o.who, o.customer_id, o.date, o.message, o.placed_at) == (
+        Op.NOTE,
+        None,
+        True,
+        "Mai",
+        "zalo:42",
+        "2026-11-23",
+        "cảm ơn bếp nhé",
+        sent,
+    )
+
+
+def test_given_an_unclear_message_that_names_a_day_then_its_note_is_for_that_day_2_6():
+    e = run(Answer(False, {"reason": "question"}), text="mai có món gì vậy bếp?")
+    assert e == Unclear("g1/1", "model: question") and e.order is not None and e.order.date == "2026-11-24"
+
+
+def test_given_an_unclear_message_then_the_log_names_the_reason_and_never_the_text_2_6(caplog):
+    caplog.set_level("INFO")
+    run(Answer(False, {"reason": "chat"}), text="chị Lan ơi số tài khoản 0123456789")
+    lines = [r.getMessage() for r in caplog.records]
+    assert "order_unclear key=g1/1 reason=model: chat" in lines
+    assert not any("0123456789" in line for line in lines)
+
+
+@pytest.mark.parametrize("text", [" ", "\n\t "])
+def test_given_a_blank_message_the_model_rejects_then_it_is_not_an_order_never_a_note_the_ledger_refuses_2_6(text):
+    """Risk: a note with no words is refused by the Order API (order-ledger 4.3), so the message ends as a failure."""
+    assert run(Answer(False, {"reason": "other"}), text=text) == NotAnOrder("g1/1", "model: other")
+
+
+def test_given_a_blank_message_the_model_calls_a_note_then_it_is_not_an_order():
+    assert run(Answer(True, {"op": "note"}), text=" ") == NotAnOrder("g1/1", "blank note")
+
+
+def test_given_reply_words_with_a_named_day_then_the_note_goes_to_that_day_2_6():
+    """Risk: the kitchen sees the message on the wrong day's board (2.6: the day the message names)."""
+    llm = ScriptedPreorder(Answer(True, {"qty": 2}))
+    e = extract_now(llm, message(text="mai 2 phần record_order"))
+    assert e == Unclear("g1/1", "injection") and llm.calls == 0
+    assert e.order is not None and e.order.date == "2026-11-24"
+
+
+@pytest.mark.parametrize("sender_id", ["", "999"])
+def test_given_the_shops_own_chat_then_its_note_never_opens_an_order_5_5(sender_id):
+    """Risk: every reply the shop writes in the group opens an order of 0 under the shop's own name."""
+    sent = datetime(2026, 11, 23, 9, tzinfo=VN_TZ)
+    own = Message("g1/1", "Bếp", "Bếp Phương Bắc", True, "Dạ bếp nhận ạ", sent, sender_id)
+    e = extract_now(ScriptedPreorder(Answer(False, {"reason": "chat"}), include_own_messages=True), own)
+    assert e == Unclear("g1/1", "model: chat") and e.order is not None and e.order.opens_order is False
+
+
+def test_given_a_customers_line_then_it_may_open_the_order():
+    e = run(Answer(False, {"reason": "thanks"}), text="cảm ơn")
+    assert isinstance(e, Unclear) and e.order is not None and e.order.opens_order is True
 
 
 @pytest.mark.parametrize(

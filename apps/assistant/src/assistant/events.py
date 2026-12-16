@@ -79,6 +79,10 @@ class Order:
     customer_id: str = ""  # the backend's full customer id ("zalo:<uid>"); "" when unknown
     op: Op = Op.ADD
     source: str = "zalo"  # with `key`, the backend's idempotency key
+    # The line is a customer's, so as a note (or the note it falls back to) it opens the order when none is open
+    # (order-ledger 4.4, spec preorder 2.6). Never for the shop's own messages (5.5).
+    opens_order: bool = False
+    unclear: str = ""  # a note the message was not clear enough for: the reason, a fixed phrase, never text (2.6)
 
 
 # --- Zalo reader -> Zalo channel ------------------------------------------------------------------------------------

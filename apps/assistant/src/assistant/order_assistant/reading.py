@@ -17,8 +17,8 @@ def read_line[Case](intent: OrderIntent[Case, Any, Any], case: Case, timeout: fl
     """The line, or the outcome when there is none. Raises ModelUnavailable, ModelTimeout or ModelInvalid.
 
     `timeout` caps the model call below the intent's own timeout."""
-    if (outcome := intent.guard(case)) is not None:
-        return outcome
+    if (guarded := intent.guard(case)) is not None:  # a line or an outcome without asking the model
+        return guarded
     checked = intent.check(case, intent.ask(case, timeout))
     if isinstance(checked, Outcome):
         return checked

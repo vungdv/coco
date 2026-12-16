@@ -1,5 +1,6 @@
 """The pre-order intent's answer checks, run once the model has answered (ADR-0019 rule 5; spec preorder 4.x, §1.3).
-A failed check is a reject with a reason code, never a guess, and the model is never asked again.
+A failed check is never a guess, and the model is never asked again: the message becomes a note, with a reason code,
+that opens the customer's order when none is open (spec preorder 2.6), so the kitchen still sees it.
 
 `validate` and the `parse_*` helpers are pure functions on the model's arguments; `check` runs them in order, after
 the op is matched to the words of the message. First failure wins.
@@ -12,10 +13,8 @@ import re
 from dataclasses import dataclass
 from datetime import date
 
-from assistant.contracts.outcome import Outcome
 from assistant.events import Op
 from assistant.order_assistant.language.calendar import INVALID_DATE
-from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder.op_words import check_op
 from assistant.order_assistant.preorder.prompt import IGNORE_REASONS, PreorderAnswer, parse_answer
 
@@ -108,21 +107,30 @@ class Checked:
     op: Op
     qty: int | None
     model_date: object = None  # the model's day, only to log a disagreement with the resolver
+    unclear: str = ""  # set on an unclear note: the reason the message is not a clear order (a fixed phrase)
 
 
-def check(answer: PreorderAnswer, text: str, key: str) -> Checked | Outcome:
-    """Raises ModelInvalid when the answer is unusable (spec v2 Z10)."""
+def unclear(reason: str) -> Checked:
+    """A message that is not clear enough to be a valid line still becomes one: a note, which changes no total and
+    opens the customer's order when none is open, so the kitchen sees it (spec preorder 2.6). `reason` is what made
+    it unclear."""
+    return Checked(Op.NOTE, None, None, reason)
+
+
+def check(answer: PreorderAnswer, text: str, key: str) -> Checked:
+    """Raises ModelInvalid when the answer is unusable (spec v2 Z10). Every other answer is a line: what the checks
+    reject is an unclear note with the reason (spec preorder 2.6)."""
     parsed = parse_answer(answer.model_dump(exclude_unset=True))  # only the keys the model wrote
     if not parsed.is_order:
         reason = parsed.args.get("reason")
-        return not_an_order(f"model: {reason if reason in IGNORE_REASONS else 'other'}")
+        return unclear(f"model: {reason if reason in IGNORE_REASONS else 'other'}")
     model_op = Op(parsed.args.get("op") or Op.ADD)  # parse_answer already rejected an unknown op
     said = check_op(model_op, text)  # spec v2 Z11: a change must be said in words
     if not isinstance(said, Op):  # a reason (Op is a StrEnum, so test for Op)
-        return not_an_order(said)
+        return unclear(said)
     if said is not model_op:
         log.info("op_corrected key=%s model=%s resolved=%s", key, model_op.value, said.value)
     valid = validate({**parsed.args, "op": said.value})
     if isinstance(valid, Rejected):
-        return not_an_order(valid.reason)
+        return unclear(valid.reason)
     return Checked(valid.op, valid.qty, parsed.args.get("date"))

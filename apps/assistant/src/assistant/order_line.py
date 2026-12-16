@@ -23,6 +23,8 @@ def order_to_line(order: Order) -> dict[str, Any]:
         "customer_id": order.customer_id,
         "op": order.op.value,
         "source": order.source,
+        "opens_order": order.opens_order,
+        "unclear": order.unclear,
     }
 
 
@@ -37,4 +39,6 @@ def order_from_line(line: dict[str, Any]) -> Order:
         customer_id=line["customer_id"],
         op=Op(line["op"]),
         source=line["source"],
+        opens_order=line.get("opens_order", False),  # a line stored before the field: a note did not open
+        unclear=line.get("unclear", ""),
     )

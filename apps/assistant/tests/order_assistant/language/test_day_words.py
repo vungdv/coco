@@ -10,7 +10,7 @@ import pytest
 from assistant.events import VN_TZ, Message
 from assistant.order_assistant.language.day_words import Resolution, resolve
 from assistant.order_assistant.language.words import plain
-from tests.order_assistant.preorder.reading import Answer, NotAnOrder, OrderExtracted, ScriptedPreorder, extract_now
+from tests.order_assistant.preorder.reading import Answer, OrderExtracted, ScriptedPreorder, Unclear, extract_now
 
 MON = date(2026, 11, 23)
 D = date.fromisoformat
@@ -191,14 +191,16 @@ def test_model_date_is_corrected_by_the_resolver(text, model_date, expected, cap
         ("31/11 2 phần", "invalid date"),  # AC-22
     ],
 )
-def test_day_word_rejections_never_reach_the_model(text, reason):
+def test_day_word_rejections_never_reach_the_model_and_are_a_note_on_the_created_day_2_6(text, reason):
+    """Risk: a day the resolver refused is guessed, or the message is lost: it is sent as a note for the kitchen."""
     e, llm = extract(text, Answer(True, {"qty": 2}))
-    assert e == NotAnOrder("g1/1", reason) and llm.calls == 0
+    assert e == Unclear("g1/1", reason) and llm.calls == 0
+    assert e.order is not None and e.order.date == "2026-11-23"
 
 
 def test_beyond_horizon_AC21():
     e, _ = extract("28/11 2 phần", Answer(True, {"qty": 2}), datetime(2026, 12, 1, 10, tzinfo=VN_TZ))
-    assert e == NotAnOrder("g1/1", "beyond horizon")
+    assert e == Unclear("g1/1", "beyond horizon") and e.order is not None and e.order.date == "2026-12-01"
 
 
 def test_backfilled_message_keeps_its_own_day_AC15():

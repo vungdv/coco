@@ -191,6 +191,15 @@ def test_note_sends_its_words_and_no_quantity_4_10():
 
     p = build_payload(replace(ORDER, op=Op.NOTE, qty=None))
     assert p["op"] == "note" and "quantity" not in p and p["message"] == ORDER.message and p["customer_name"] == "Mai"
+    assert "note_opens_order" not in p  # additive: a line that does not ask keeps the ledger's no_open_order
+
+
+def test_given_a_note_that_opens_the_order_then_the_payload_asks_the_ledger_to_open_it_2_6():
+    """Risk: without the flag a Zalo note to a customer with nothing open is not applied, and the message is lost."""
+    from dataclasses import replace
+
+    p = build_payload(replace(ORDER, op=Op.NOTE, qty=None, opens_order=True))
+    assert (p["op"], p["note_opens_order"], p["customer_name"]) == ("note", True, "Mai") and "quantity" not in p
 
 
 def problem(error: str) -> bytes:

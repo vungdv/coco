@@ -71,6 +71,8 @@ def build_payload(order: Order) -> dict:
     }
     if order.op not in (Op.CANCEL, Op.DELETE, Op.NOTE):  # the backend rejects a quantity on these
         payload["quantity"] = order.qty
+    if order.op is Op.NOTE and order.opens_order:  # order-ledger 4.4: with nothing open, the note opens the order
+        payload["note_opens_order"] = True
     if order.customer_id:
         # the stable customer id: the backend keys the customer by it, so a renamed customer keeps one order
         payload["customer_id"] = order.customer_id

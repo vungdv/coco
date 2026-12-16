@@ -20,7 +20,8 @@ paths:
         to the customer's nearest open order after that day, in the key's restaurant; the answer's `delivery_date` is
         that order's day, which may differ from the request's. A replay (`200`) carries the stored order's day, which
         may be later than the request's. With no open order on or after that day the answer is `409 no_open_order`.
-        Without the flag, or for a delete or note, an open order on the day named is needed.
+        Without the flag, or for a delete or note, an open order on the day named is needed, except that a note with
+        `note_opens_order: true` opens an order with a total of 0 when there is none.
       parameters:
         - name: traceparent
           in: header
@@ -54,7 +55,7 @@ paths:
           description: >
             `error` is `idempotency_conflict` (the key was used with other content; the body carries the stored
             order and line) or `no_open_order` (no open order on the day named, or with `next_open_order` on or after
-            it; delete and note always need the day named).
+            it; delete and note always need the day named, and a note needs an open order unless `note_opens_order`).
             Nothing is stored.
           content:
             application/problem+json:
@@ -126,6 +127,13 @@ components:
           description: >
             Reduce, set and cancel only. When true and the customer has no open order on `delivery_date`, the line goes
             to the customer's nearest open order after it (order-ledger 9.1). Additive: absent keeps the day named.
+        note_opens_order:
+          type: boolean
+          default: false
+          description: >
+            Note only. When true and the customer has no open order on `delivery_date`, the note opens one, with a total
+            of 0, so the message still reaches the kitchen (order-ledger 4.4); `customer_name` is then required.
+            Additive: absent keeps no_open_order.
     Line:
       type: object
       properties:

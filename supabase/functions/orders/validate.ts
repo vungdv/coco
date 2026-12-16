@@ -13,7 +13,8 @@ export function validate(b: Record<string, unknown>) {
   const hasName = typeof b.customer_name === 'string' && !!b.customer_name.trim()
   if (b.customer_name !== undefined && !hasName) f.customer_name = 'must be a non-empty string'
   if (b.customer_id !== undefined && (typeof b.customer_id !== 'string' || !b.customer_id.trim())) f.customer_id = 'must be a non-empty string'
-  if (op === 'add' && !hasName) f.customer_name = 'required'
+  const opens = b.note_opens_order === true // order-ledger 4.4: an opening note may create the order, which needs a name
+  if ((op === 'add' || opens) && !hasName) f.customer_name = 'required'
   else if (!hasName && b.customer_id === undefined) f.customer_name = 'customer_name or customer_id is required'
   const q = b.quantity as number
   if (op === 'cancel' || op === 'delete' || op === 'note') {
@@ -28,6 +29,8 @@ export function validate(b: Record<string, unknown>) {
   if (b.external_id !== undefined && b.external_id !== null && typeof b.external_id !== 'string') f.external_id = 'must be a string'
   if (b.source !== undefined && (typeof b.source !== 'string' || !b.source)) f.source = 'must be a non-empty string'
   if (b.next_open_order !== undefined && typeof b.next_open_order !== 'boolean') f.next_open_order = 'must be a boolean'
+  if (b.note_opens_order !== undefined && typeof b.note_opens_order !== 'boolean') f.note_opens_order = 'must be a boolean'
+  else if (opens && op !== 'note') f.note_opens_order = 'only for note'
   if (b.placed_at !== undefined && (typeof b.placed_at !== 'string' || !DATE_TIME.test(b.placed_at) ||
       Number.isNaN(Date.parse(b.placed_at)))) f.placed_at = 'must be an RFC 3339 date-time with offset'
   return f

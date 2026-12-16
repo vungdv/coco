@@ -73,6 +73,18 @@ Deno.test('Given a note over 2000 characters, Then a message error (E15)', () =>
   assertEquals(validate({ ...note, message: 'a'.repeat(2000) }), {})
   assertEquals(Object.keys(validate({ ...note, message: 'a'.repeat(2001) })), ['message'])
 })
+// order-ledger 4.4: Zalo intake sends a message it cannot read as a clear order as a note that opens the order
+Deno.test('Given a note with note_opens_order true and a name, Then valid, so the message is not refused', () => {
+  assertEquals(validate({ ...note, message: 'cảm ơn bếp', customer_name: 'Lan', note_opens_order: true }), {})
+  assertEquals(validate({ ...note, message: 'x', note_opens_order: false }), {})
+})
+Deno.test('Given an opening note with only customer_id, Then customer_name is required (the order it opens shows a name)', () => {
+  assertEquals(Object.keys(validate({ op: 'note', message: 'x', customer_id: 'zalo:1', delivery_date: '2026-11-23', note_opens_order: true })), ['customer_name'])
+})
+Deno.test('Given note_opens_order on another op or not a boolean, Then a note_opens_order error', () => {
+  assertEquals(Object.keys(validate({ ...base, note_opens_order: true })), ['note_opens_order'])
+  assertEquals(Object.keys(validate({ ...note, message: 'x', note_opens_order: 'yes' })), ['note_opens_order'])
+})
 Deno.test('Given next_open_order that is not a boolean, Then a next_open_order error (order-ledger 9.1)', () => {
   assertEquals(validate({ ...note, message: 'x', next_open_order: true }), {})
   assertEquals(Object.keys(validate({ ...note, message: 'x', next_open_order: 'yes' })), ['next_open_order'])

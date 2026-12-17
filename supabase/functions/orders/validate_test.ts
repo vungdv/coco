@@ -89,3 +89,38 @@ Deno.test('Given next_open_order that is not a boolean, Then a next_open_order e
   assertEquals(validate({ ...note, message: 'x', next_open_order: true }), {})
   assertEquals(Object.keys(validate({ ...note, message: 'x', next_open_order: 'yes' })), ['next_open_order'])
 })
+
+// order-ledger 10: a fallback for when nothing is open (on_no_open_order)
+const day = { customer_name: 'Lan', customer_id: 'zalo:1', delivery_date: '2026-12-18' }
+Deno.test('Given a set of 1 or more with on_no_open_order add, Then valid, so a spoken total opens an order in one request (10.1)', () => {
+  assertEquals(validate({ ...day, op: 'set', quantity: 4, on_no_open_order: 'add' }), {})
+})
+Deno.test('Given a reduce, set or cancel with words and on_no_open_order note, Then valid, so a Zalo change reaches the kitchen in one request (10.2)', () => {
+  assertEquals(validate({ ...day, op: 'reduce', quantity: 1, message: 'bớt 1 phần', on_no_open_order: 'note' }), {})
+  assertEquals(validate({ ...day, op: 'set', quantity: 0, message: 'chốt 0 phần', on_no_open_order: 'note' }), {})
+  assertEquals(validate({ ...day, op: 'cancel', message: 'hủy đơn', on_no_open_order: 'note' }), {})
+})
+Deno.test('Given on_no_open_order add on anything but a set of 1 or more, Then an on_no_open_order error, so no order of 0 is opened (10.7)', () => {
+  assertEquals(Object.keys(validate({ ...day, op: 'set', quantity: 0, on_no_open_order: 'add' })), ['on_no_open_order'])
+  assertEquals(Object.keys(validate({ ...day, op: 'reduce', quantity: 1, on_no_open_order: 'add' })), ['on_no_open_order'])
+  assertEquals(Object.keys(validate({ ...day, op: 'add', quantity: 1, on_no_open_order: 'add' })), ['on_no_open_order'])
+})
+Deno.test('Given on_no_open_order note on add, delete or note, Then an on_no_open_order error (10.7)', () => {
+  assertEquals(Object.keys(validate({ ...day, op: 'add', quantity: 1, message: 'x', on_no_open_order: 'note' })), ['on_no_open_order'])
+  assertEquals(Object.keys(validate({ ...day, op: 'delete', message: 'x', on_no_open_order: 'note' })), ['on_no_open_order'])
+  assertEquals(Object.keys(validate({ ...day, op: 'note', message: 'x', on_no_open_order: 'note' })), ['on_no_open_order'])
+})
+Deno.test('Given on_no_open_order note with no words, Then a message error, since a note needs words (10.7)', () => {
+  assertEquals(Object.keys(validate({ ...day, op: 'cancel', on_no_open_order: 'note' })), ['message'])
+  assertEquals(Object.keys(validate({ ...day, op: 'cancel', message: '  ', on_no_open_order: 'note' })), ['message'])
+})
+Deno.test('Given a fallback without a customer name, Then a customer_name error, since it may open an order (10.7)', () => {
+  const { customer_name: _, ...byId } = day
+  assertEquals(Object.keys(validate({ ...byId, op: 'set', quantity: 2, on_no_open_order: 'add' })), ['customer_name'])
+  assertEquals(Object.keys(validate({ ...byId, op: 'cancel', message: 'hủy', on_no_open_order: 'note' })), ['customer_name'])
+})
+Deno.test('Given on_no_open_order that is not add or note, Then an on_no_open_order error (10.7)', () => {
+  for (const v of ['order', 'ADD', true, null, 1]) {
+    assertEquals(Object.keys(validate({ ...day, op: 'set', quantity: 2, message: 'x', on_no_open_order: v })), ['on_no_open_order'])
+  }
+})

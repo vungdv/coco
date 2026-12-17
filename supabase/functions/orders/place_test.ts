@@ -19,7 +19,7 @@ Deno.test('Given a minimal add, Then the defaults of the Order API apply and the
   assertEquals(placeArgs(base, R1), {
     p_delivery_date: '2030-06-01', p_op: 'add', p_quantity: 2, p_customer_name: 'Lan', p_customer_id: null,
     p_source: 'api', p_external_id: null, p_message: '', p_placed_at: null, p_restaurant_id: R1,
-    p_nearest_open: false, p_note_opens: false,
+    p_nearest_open: false, p_note_opens: false, p_on_no_open: null,
   })
 })
 Deno.test('Given placed_at with an offset, Then it is sent as UTC (order-ledger 1.7)', () => {
@@ -32,4 +32,9 @@ Deno.test('Given note_opens_order true, Then the ledger may open an order for th
 Deno.test('Given next_open_order true, Then the ledger is asked to redirect; absent or any other value, Then not (order-ledger 9.1, voice-commands 3.2)', () => {
   assertEquals(placeArgs({ ...base, next_open_order: true }, R1).p_nearest_open, true)
   for (const v of [undefined, false, 'true', 1]) assertEquals(placeArgs({ ...base, next_open_order: v }, R1).p_nearest_open, false)
+})
+Deno.test('Given on_no_open_order add or note, Then the ledger gets that fallback; absent or any other value, Then none (order-ledger 10)', () => {
+  assertEquals(placeArgs({ ...base, op: 'set', on_no_open_order: 'add' }, R1).p_on_no_open, 'add')
+  assertEquals(placeArgs({ ...base, op: 'cancel', on_no_open_order: 'note' }, R1).p_on_no_open, 'note')
+  for (const v of [undefined, null, 'order', true]) assertEquals(placeArgs({ ...base, on_no_open_order: v }, R1).p_on_no_open, null)
 })

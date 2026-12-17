@@ -4,6 +4,12 @@ export { problem }
 
 export type PlaceResult = { status: 'created' | 'replayed' | 'conflict' | 'no_open_order'; order: Record<string, unknown> | null; line: Record<string, unknown> | null }
 
+/** The fallback a new line was stored as (order-ledger 10.5): its op when it differs from the op asked, for the log. */
+export function fallbackOf({ status, line }: PlaceResult): string | undefined {
+  const op = line?.op, asked = line?.requested_op
+  return status === 'created' && typeof op === 'string' && typeof asked === 'string' && op !== asked ? op : undefined
+}
+
 /** Map the DB outcome to HTTP (spec v2 §4): 201 new line, 200 replay, 409 idempotency conflict / nothing to adjust. */
 export function respond({ status, order, line }: PlaceResult): Response {
   if (status === 'conflict') return problem(409, 'Conflict', {

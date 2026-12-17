@@ -5,14 +5,14 @@ import { apiKeyAuth } from '../_shared/auth.ts'
 import { logRequest, traceOf } from '../_shared/trace.ts'
 import { validate } from './validate.ts'
 import { placeArgs } from './place.ts'
-import { problem, respond, type PlaceResult } from './http.ts'
+import { fallbackOf, problem, respond, type PlaceResult } from './http.ts'
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
 const authenticate = apiKeyAuth(db, 60)
 
 Deno.serve(async (req) => {
   const trace = traceOf(req), started = Date.now()
-  const log: { op?: string; error?: string } = {}
+  const log: Log = {}
   let res: Response
   try {
     res = await handle(req, log)
@@ -24,7 +24,9 @@ Deno.serve(async (req) => {
   return res
 })
 
-async function handle(req: Request, log: { op?: string; error?: string }): Promise<Response> {
+type Log = { op?: string; error?: string; fallback?: string }
+
+async function handle(req: Request, log: Log): Promise<Response> {
   if (req.method !== 'POST') return problem(405, 'Method Not Allowed', {}, { allow: 'POST' })
 
   const auth = await authenticate(req)
@@ -43,5 +45,6 @@ async function handle(req: Request, log: { op?: string; error?: string }): Promi
   await db.from('api_keys').update({ last_used_at: new Date().toISOString() }).eq('id', auth.keyId)
   const result = data as PlaceResult
   if (result.status !== 'created' && result.status !== 'replayed') log.error = result.status
+  log.fallback = fallbackOf(result)
   return respond(result)
 }

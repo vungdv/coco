@@ -1,6 +1,6 @@
 // Run: npx deno test supabase/functions/orders
 import { assertEquals } from 'jsr:@std/assert@1'
-import { respond } from './http.ts'
+import { fallbackOf, respond } from './http.ts'
 
 const order = { id: 'o1', quantity: 5 }, line = { id: 'l1', quantity: 5 }
 
@@ -33,4 +33,18 @@ Deno.test('Given a reduce for a day with no order went to a later open order, Th
   const r = respond({ status: 'created', order: later, line: { op: 'reduce', quantity: -2 } })
   const body = await r.json()
   assertEquals([r.status, body.delivery_date, body.quantity], [201, '2030-07-03', 3])
+})
+
+// order-ledger 10.5: a fallback line says what was stored and what was asked
+Deno.test('Given a set stored as its fallback add, Then 201 with line.op add and line.requested_op set, and the log names the fallback', async () => {
+  const stored = { status: 'created' as const, order, line: { op: 'add', requested_op: 'set', quantity: 4 } }
+  const r = respond(stored)
+  assertEquals([r.status, (await r.json()).line.requested_op], [201, 'set'])
+  assertEquals(fallbackOf(stored), 'add')
+})
+Deno.test('Given a line stored as asked, a replay, or an older line with no requested_op, Then no fallback is logged', () => {
+  assertEquals(fallbackOf({ status: 'created', order, line: { op: 'set', requested_op: 'set' } }), undefined)
+  assertEquals(fallbackOf({ status: 'replayed', order, line: { op: 'note', requested_op: 'reduce' } }), undefined)
+  assertEquals(fallbackOf({ status: 'created', order, line: { op: 'add' } }), undefined)
+  assertEquals(fallbackOf({ status: 'no_open_order', order: null, line: null }), undefined)
 })

@@ -105,20 +105,38 @@ def test_given_a_total_for_an_open_order_then_one_set_and_one_done_report():
     assert payload == {
         "source": "voice", "external_id": "c1", "op": "set", "quantity": 4, "customer_name": "Lê Hương",
         "customer_id": "zalo:111", "delivery_date": "2026-11-28", "message": "Lê Hương, 4 suất",
-        "placed_at": "2026-11-28T09:12:00+07:00",
+        "placed_at": "2026-11-28T09:12:00+07:00", "on_no_open_order": "add",
     }
     [(cid, status, result, traceparent)] = source.finished
     assert (cid, status, result["quantity"], result["delta"]) == ("c1", "done", 4, -3)
     assert traceparent == publisher.traces[0]  # VC-12: one trace across both calls
 
 
-@pytest.mark.parametrize("first", [NOT_OPEN, PublishFailed("c1", FailureKind.PERMANENT, 409, "idempotency_conflict")])
-def test_given_nothing_open_or_a_replayed_fallback_then_total_is_added_under_the_same_key(first):
-    source, publisher = Source(command("Minh, 2 suất")), Publisher(first)
+def test_given_a_total_with_nothing_open_then_one_request_opens_the_order_and_the_add_is_reported():
+    """Risk: a new walk-in order is lost (voice-commands 3.2), or the board is told of a set that did not happen."""
+    opened = OrderPublished("c1", {"id": "o1", "customer_name": "Minh", "quantity": 2,
+                                   "line": {"op": "add", "requested_op": "set", "quantity": 2}})
+    source, publisher = Source(command("Minh, 2 suất")), Publisher(opened)
     worker(source, Parsed("Minh", "total", 2), publisher).run_once()
-    assert [(o.op, o.key, o.customer_id, o.who) for o in publisher.sent] == [
-        (Op.SET, "c1", "", "Minh"), (Op.ADD, "c1", "", "Minh")]
-    assert source.finished[0][1] == "done"
+    assert [(o.op, o.on_no_open_order, o.key, o.who) for o in publisher.sent] == [(Op.SET, Op.ADD, "c1", "Minh")]
+    [(_, status, result, _)] = source.finished
+    assert (status, result["op"], result["quantity"]) == ("done", "add", 2)
+
+
+@pytest.mark.parametrize(
+    ("transcript", "answer"),
+    [
+        ("Lê Hương, 0 suất", Parsed("Lê Hương", "total", 0)),
+        ("Lê Hương bớt 1", Parsed("Lê Hương", "reduce", 1)),
+        ("Lê Hương huỷ đơn", Parsed("Lê Hương", "cancel")),
+        ("Lê Hương thêm 1", Parsed("Lê Hương", "add", 1)),
+    ],
+)
+def test_given_anything_but_a_total_of_one_or_more_then_no_fallback_is_asked(transcript, answer):
+    """Risk: a cancel or a reduce with nothing open creates an order."""
+    publisher = Publisher()
+    worker(Source(command(transcript)), answer, publisher).run_once()
+    assert "on_no_open_order" not in build_payload(publisher.sent[0])
 
 
 @pytest.mark.parametrize(

@@ -156,8 +156,6 @@ class OrderAssistant:
 
     def _write(self, t: _Try, order: Order) -> None:
         result = self._send(t, order)
-        if isinstance(result, PublishResult) and (other := t.intent.fallback(order, result)) is not None:
-            order, result = other, self._send(t, other)
         if isinstance(result, RetryableFailure | Outcome):
             self._apply(t, result)
         elif isinstance(result, PublishFailed) and result.kind is FailureKind.SYSTEMIC:

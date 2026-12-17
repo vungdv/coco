@@ -63,7 +63,10 @@ def msg(k: str, sender: str = "Mai", is_self: bool = False, text: str = SECRET_T
 
 def order(full_key: str, op: Op = Op.ADD) -> Order:
     qty = None if op in (Op.CANCEL, Op.NOTE) else 2
-    return Order(full_key, "Mai", qty, "2026-11-24", SECRET_TEXT, SENT, op=op, opens_order=True)  # a customer's line
+    fallback = Op.NOTE if op in (Op.REDUCE, Op.SET, Op.CANCEL) else None
+    return Order(  # a customer's line
+        full_key, "Mai", qty, "2026-11-24", SECRET_TEXT, SENT, op=op, opens_order=True, on_no_open_order=fallback
+    )
 
 
 class Crash(BaseException):
@@ -128,6 +131,9 @@ class FakePublisher:
             return OrderPublished(o.key, {"id": f"order-{short(o.key)}"})
         if out is None:
             return PublishFailed(o.key, FailureKind.SYSTEMIC, None, "ConnectionError")
+        if out == "as_note":  # nothing open: the ledger took the caller's fallback
+            line = {"op": o.on_no_open_order.value, "requested_op": o.op.value}
+            return OrderPublished(o.key, {"id": f"order-{short(o.key)}", "line": line})
         if out == "not_applied":
             return OrderNotApplied(o.key, "no_open_order")
         if out == "conflict":
@@ -308,14 +314,14 @@ def test_permanent_publish_failure_is_recorded_and_closed(rig, status):
     assert rig.board.state is PipelineState.OK
 
 
-def test_change_with_no_open_order_is_sent_again_as_a_note_and_closed_AZ5_AZ6_2_6(rig, caplog):
+def test_change_with_no_open_order_is_stored_as_a_note_and_closed_AZ5_AZ6_2_6(rig, caplog):
     """Risk: a change with nothing open is lost (preorder 4.9, 2.6), or the queue stops behind it."""
     rig.ext.script["a"] = [Op.SET]
-    rig.pub.script["a"] = ["not_applied"]
+    rig.pub.script["a"] = ["as_note"]
     with caplog.at_level(logging.INFO):
         rig.receive(msg("a"), msg("b"))
-    assert rig.pub.calls == ["a", "a", "b"] and rig.closed == ["a", "b"]  # never retried, the queue moves on
-    assert rig.pub.ops == [Op.SET, Op.NOTE, Op.ADD]
+    assert rig.pub.calls == ["a", "b"] and rig.closed == ["a", "b"]  # one request each, the queue moves on
+    assert rig.pub.ops == [Op.SET, Op.ADD]
     assert rig.audit_rows == []  # done: the message is on the customer's order
     assert rig.board.state is PipelineState.OK and not rig.retry_waits
     line = next(r.getMessage() for r in caplog.records if "order_unclear" in r.getMessage())

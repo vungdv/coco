@@ -2,9 +2,10 @@
 "Intents").
 
 The model sees the transcript only; the day's orders stay in code. The customer is the spoken name, matched against
-the claim's orders. Ops: add, reduce, set (a total), cancel, delete. A total with nothing open falls back to an add
-under the same key (V8). The command has a deadline under the claim's lease; a line sent with no final answer by then
-is `result_unknown` (order-intake 3.8). `next_open_order` is never sent.
+the claim's orders. Ops: add, reduce, set (a total), cancel, delete. A total of 1 or more carries
+`on_no_open_order: add`, so the ledger opens the order in the same write when nothing is open (V8). The command has a
+deadline under the claim's lease; a line sent with no final answer by then is `result_unknown` (order-intake 3.8).
+`next_open_order` is never sent.
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ from assistant.contracts.voice_command import CHANNEL, RESULT_UNKNOWN, to_comman
 from assistant.events import (
     VN_TZ,
     FailureKind,
-    Op,
     Order,
     OrderNotApplied,
     OrderPublished,
@@ -39,20 +39,19 @@ from assistant.order_assistant.voice.prompt import (
     parse_answer,
     user_prompt,
 )
-from assistant.order_assistant.voice.resolve import add_instead, done_result, plan
+from assistant.order_assistant.voice.resolve import done_result, plan
 from assistant.order_assistant.voice.types import Parsed, VoiceRejection
 from assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
 from assistant.shared.trace_context import trace_id
 
 log = logging.getLogger(__name__)
 
-IDEMPOTENCY_CONFLICT = "idempotency_conflict"
 ASSISTANT_ERROR = "assistant_error"
 
 
 class VoiceIntent:
     name = CHANNEL
-    version = 1
+    version = 2  # 2: the ledger takes a total's fallback (V8)
 
     def __init__(self, model: AnswerModel, status: Status) -> None:
         self.model, self.status = model, status
@@ -90,14 +89,6 @@ class VoiceIntent:
     def resolve(self, case: VoiceCase, checked: Parsed) -> Order | Outcome:
         order = plan(case.command, checked, resolve_customer(checked.customer, case.command.orders))
         return _failed(order) if isinstance(order, VoiceRejection) else order
-
-    def fallback(self, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Order | None:
-        """V8: a total with nothing open, or a replay of a run that already fell back (the key holds that add), is
-        an add under the same key."""
-        replayed = isinstance(result, PublishFailed) and result.reason == IDEMPOTENCY_CONFLICT
-        if order.op is Op.SET and (isinstance(result, OrderNotApplied) or replayed):
-            return add_instead(order)
-        return None
 
     def concluded(
         self, case: VoiceCase, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed

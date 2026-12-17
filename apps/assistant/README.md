@@ -174,6 +174,8 @@ uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite repo
 
 Every model call runs through Pydantic AI, pinned to one version in `pyproject.toml` and `uv.lock` ([risk R-10](../../docs/architecture/risks.md)). Upgrade it at least once every three months, and only when both accuracy runs above (`-m llm` for voice, `scripts/extractor_accuracy.py` for Zalo) match the last reports on every provider in use. Its update check and banner are turned off in `shared/model_adapter/`.
 
+**Upgrading from a version that sent a second request when no order was open:** upgrade with an empty intake queue. A reduce, set or cancel stored before the upgrade and not yet acked carries no `on_no_open_order`, so with no open order it ends `not_applied` and its text is erased.
+
 `E2E_SUPABASE_URL=... E2E_SUPABASE_API_KEY=... uv run pytest -m e2e` runs the end-to-end test against a real Supabase **test** project. Never point it at production.
 
 ### Code map

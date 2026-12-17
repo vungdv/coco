@@ -30,6 +30,7 @@ log = logging.getLogger(__name__)
 
 
 BLANK_NOTE = "blank note"
+CHANGES = (Op.REDUCE, Op.SET, Op.CANCEL)
 
 
 def resolve(case: PreorderCase, checked: Checked) -> Order | Outcome:
@@ -56,5 +57,7 @@ def resolve(case: PreorderCase, checked: Checked) -> Order | Outcome:
         customer_id=f"zalo:{m.sender_id}" if m.sender_id else "",
         op=checked.op,
         opens_order=not m.is_self,
+        # spec preorder 4.9: a customer's change with nothing open is stored as a note, so it reaches the kitchen
+        on_no_open_order=Op.NOTE if not m.is_self and checked.op in CHANGES else None,
         unclear=checked.unclear,
     )

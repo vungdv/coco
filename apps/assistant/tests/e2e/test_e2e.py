@@ -40,6 +40,12 @@ EXPECTED_TOTALS = {
     ("Ngọc", "2026-11-24"): [0],  # add 3, cancel: listed as cancelled (AZ-2)
     ("Phúc", "2026-11-23"): [2],  # add 2, set 3, reduce 1 (AZ-3)
     ("Vy", "2026-11-25"): [0],  # "kia 2 phần", "kia hủy nhé" (AZ-10)
+    # opened by a note: a message that is not a clear order, or a change with nothing open (preorder 2.6, 4.9)
+    ("Lan", "2026-11-23"): [0],
+    ("Hùng", "2026-11-23"): [0],
+    ("Tú", "2026-11-23"): [0],
+    ("Quân", "2026-11-23"): [0],
+    ("Vy", "2026-11-23"): [0],
 }
 REAL_URL = os.environ.get("E2E_SUPABASE_URL")
 REAL_KEY = os.environ.get("E2E_SUPABASE_API_KEY")
@@ -134,32 +140,31 @@ class Run:
         return {m.key: e["audit"] for m, e in self.chat if "audit" in e}
 
     def check_final(self, supabase) -> None:
-        not_applied = {k for k, status in self.audited().items() if status == "not_applied"}
-        # one line per order message, stored once (201) and only ever replayed after (200): no duplicates.
-        # A change with nothing open to change is posted and answered 409 no_open_order, never stored.
-        assert set(self.recorder.statuses) == set(self.orders()) | not_applied
+        # one line per customer message, stored once (201) and only ever replayed after (200): no duplicates
+        assert set(self.recorder.statuses) == set(self.orders())
         for key, statuses in self.recorder.statuses.items():
             stored = [s for s in statuses if s != 401]  # 401s are the revoked-key attempts
-            if key in not_applied:
-                assert set(stored) == {409}, (key, statuses)
-            else:
-                assert stored[0] == 201 and all(s == 200 for s in stored[1:]), (key, statuses)
+            assert stored[0] == 201 and all(s == 200 for s in stored[1:]), (key, statuses)
         if supabase is not None:
             lines = {ext: line for (_src, ext), line in supabase.lines.items()}
             assert set(lines) == set(self.orders())
             for key, want in self.orders().items():
                 line = lines[key]
                 order = supabase.orders[line["order"]]
-                assert (order["customer_name"], line["op"], line["requested_quantity"], order["delivery_date"]) == (
+                op = want.get("op", "add")
+                assert (order["customer_name"], line["op"], line["requested_op"]) == (
                     want["who"],
-                    want.get("op", "add"),
+                    op,
+                    want.get("requested_op", op),
+                ), key
+                assert (line["requested_quantity"], order["delivery_date"]) == (
                     want["qty"],
                     want["date"],
                 ), key
                 assert line["message"] == next(m.text for m, _ in self.chat if m.key == key)
             # what the kitchen sees: one order per customer and day, with its running total (spec v2 §6)
             assert supabase.totals() == EXPECTED_TOTALS
-        # every message that made no order is in the audit view, without its text; every event is done
+        # every message that made no line is in the audit view, without its text; every event is done
         db = sqlite3.connect(self.tmp / "intake.db")
         entries = db.execute("SELECT key, sent_at, reason, status FROM audit").fetchall()
         states = {(q, st): n for q, st, n in db.execute("SELECT queue, state, COUNT(*) FROM event GROUP BY 1, 2")}

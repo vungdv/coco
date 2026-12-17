@@ -40,7 +40,8 @@ INVALID_EVENT = "invalid event"
 
 class PreorderIntent:
     name = CHANNEL
-    version = 3  # 2: an unclear message is a note that opens the order (2.6); 3: the ledger takes the fallback (4.9)
+    # 2: an unclear message is a note that opens the order (2.6); 3: the ledger takes the fallback (4.9)
+    version = 4  # 4: a "reduce" of "hủy" with no number is a cancel (4.4)
 
     def __init__(
         self, model: AnswerModel, status: Status, *, include_own_messages: bool = False, max_days_ahead: int = 31

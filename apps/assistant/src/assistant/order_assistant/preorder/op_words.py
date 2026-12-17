@@ -7,7 +7,9 @@ in words is not trusted:
 - `set` needs a set word; without one it is a plain `add` with the same quantity (a set with nothing open would be
   lost by the backend, an add is what the customer asked for);
 - `reduce` needs a reduce word and `cancel` a cancel word; without one the message is not an order (unclear change);
-- `reduce` and `set` need a number written in the message (Z3): the model must not invent one ("bớt đi nhé").
+- `reduce` and `set` need a number written in the message (Z3): the model must not invent one ("bớt đi nhé");
+- a `reduce` with no number that says "hủy" and no word for fewer is a `cancel` (spec preorder 4.4): the model tends to
+  answer "reduce 1" for "kia hủy nhé". Only with its diacritics here: plain "huy" is also a name.
 
 Matching follows language/words.py: a word matches written exactly with its diacritics, or fully without them.
 Plain forms that are everyday words are not accepted: "con" (child, I) for "còn", "chi" (chị) for "chỉ". "bỏ" is not
@@ -35,7 +37,9 @@ def _words(with_plain: tuple[str, ...], exact_only: tuple[str, ...] = ()) -> fro
 
 SET_WORDS = _words(("sửa", "đổi", "thành", "vẫn", "chốt", "nhớ", "nhầm"), ("còn", "chỉ"))
 OPENING_SET_WORDS = frozenset({"à"})
-REDUCE_WORDS = _words(("bớt", "giảm", "hủy", "huỷ", "trừ"))
+FEWER_WORDS = _words(("bớt", "giảm", "trừ"))
+HUY_WORDS = frozenset({"hủy", "huỷ"})
+REDUCE_WORDS = FEWER_WORDS | _words(("hủy", "huỷ"))
 CANCEL_WORDS = _words(("hủy", "huỷ", "cancel", "không", "ko", "thôi"), ("k",))
 _NEEDS = {Op.REDUCE: REDUCE_WORDS, Op.CANCEL: CANCEL_WORDS}
 
@@ -59,6 +63,8 @@ def check_op(op: Op, text: str) -> Op | str:
         return Op.ADD
     if op in _NEEDS and not _has(_NEEDS[op], toks):
         return UNCLEAR_CHANGE
+    if op is Op.REDUCE and not _has_number(text, toks) and _has(HUY_WORDS, toks) and not _has(FEWER_WORDS, toks):
+        return Op.CANCEL
     if op in (Op.REDUCE, Op.SET) and not _has_number(text, toks):
         return BAD_QUANTITY
     return op

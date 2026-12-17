@@ -25,6 +25,7 @@ def order_to_line(order: Order) -> dict[str, Any]:
         "source": order.source,
         "opens_order": order.opens_order,
         "unclear": order.unclear,
+        "on_no_open_order": order.on_no_open_order.value if order.on_no_open_order else None,
     }
 
 
@@ -41,4 +42,5 @@ def order_from_line(line: dict[str, Any]) -> Order:
         source=line["source"],
         opens_order=line.get("opens_order", False),  # a line stored before the field: a note did not open
         unclear=line.get("unclear", ""),
+        on_no_open_order=Op(line["on_no_open_order"]) if line.get("on_no_open_order") else None,
     )

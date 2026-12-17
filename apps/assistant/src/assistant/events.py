@@ -82,6 +82,9 @@ class Order:
     # The line is a customer's, so as a note (or the note it falls back to) it opens the order when none is open
     # (order-ledger 4.4, spec preorder 2.6). Never for the shop's own messages (5.5).
     opens_order: bool = False
+    # What the ledger stores, in the same write, when a reduce, set or cancel finds nothing open (order-ledger 10);
+    # None keeps `no_open_order`. Only ADD or NOTE.
+    on_no_open_order: Op | None = None
     unclear: str = ""  # a note the message was not clear enough for: the reason, a fixed phrase, never text (2.6)
 
 

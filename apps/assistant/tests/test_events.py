@@ -46,6 +46,16 @@ def test_given_a_note_that_opens_the_order_when_stored_then_the_retry_sends_it_a
     assert order_from_line(order_to_line(o)) == o
 
 
+def test_given_a_change_with_a_fallback_when_stored_then_the_retry_asks_for_it_again():
+    """Risk: a retry drops the fallback, so the message is not applied, or conflicts with the note already stored."""
+    from assistant.events import Op
+    from assistant.order_line import order_from_line, order_to_line
+
+    sent = datetime(2026, 11, 23, 9, tzinfo=VN_TZ)
+    o = Order("g1/1", "Mai", None, "2026-11-23", "hủy", sent, op=Op.CANCEL, on_no_open_order=Op.NOTE)
+    assert order_from_line(order_to_line(o)) == o
+
+
 def test_given_a_line_stored_before_opens_order_existed_when_read_then_it_does_not_open():
     """Risk: a line checkpointed by the previous version cannot be read after the upgrade, so its message is stuck."""
     from assistant.order_line import order_from_line, order_to_line

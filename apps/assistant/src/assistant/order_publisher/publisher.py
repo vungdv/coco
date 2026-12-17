@@ -73,6 +73,8 @@ def build_payload(order: Order) -> dict:
         payload["quantity"] = order.qty
     if order.op is Op.NOTE and order.opens_order:  # order-ledger 4.4: with nothing open, the note opens the order
         payload["note_opens_order"] = True
+    if order.on_no_open_order:  # order-ledger 10: the ledger decides inside the one write
+        payload["on_no_open_order"] = order.on_no_open_order.value
     if order.customer_id:
         # the stable customer id: the backend keys the customer by it, so a renamed customer keeps one order
         payload["customer_id"] = order.customer_id

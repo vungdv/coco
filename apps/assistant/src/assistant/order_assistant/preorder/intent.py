@@ -3,21 +3,19 @@
 The model sees the text and its day, never the sender or any order. The customer of the line is the event's `subject`.
 Ops: add, reduce, set, cancel, note. Every message of a customer becomes one line (spec preorder 2.6): one that is not
 clear enough to be a valid line is a note (no portions), and every note opens the customer's order when none is open
-(order-ledger 4.4). A change the ledger finds nothing open for is sent again, under the same key, as such a note (the
-fallback). No deadline. `next_open_order` is not sent yet (preorder task 10).
+(order-ledger 4.4). A customer's change carries `on_no_open_order: note`, so the ledger stores such a note in the same
+write when nothing is open. No deadline. `next_open_order` is not sent yet (preorder task 10).
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import replace
 
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.zalo_message import CHANNEL, to_message
 from assistant.events import (
     FailureKind,
-    Op,
     Order,
     OrderNotApplied,
     OrderPublished,
@@ -42,7 +40,7 @@ INVALID_EVENT = "invalid event"
 
 class PreorderIntent:
     name = CHANNEL
-    version = 2  # 2: an unclear message is a note that opens the order, never dropped (spec preorder 2.6)
+    version = 3  # 2: an unclear message is a note that opens the order (2.6); 3: the ledger takes the fallback (4.9)
 
     def __init__(
         self, model: AnswerModel, status: Status, *, include_own_messages: bool = False, max_days_ahead: int = 31
@@ -81,20 +79,11 @@ class PreorderIntent:
     def resolve(self, case: PreorderCase, checked: Checked) -> Order | Outcome:
         return resolve(case, checked)
 
-    def fallback(self, order: Order, result: object) -> Order | None:
-        """A change with nothing open to apply it to (spec preorder 4.9) is sent again as a note that opens the order,
-        so the message still reaches the kitchen (2.6). The ledger stored nothing under the key, so the key is reused.
-        A note is never sent again: a customer's opens the order itself. The shop's own line never opens an order
-        (5.5), so it has no fallback."""
-        if not isinstance(result, OrderNotApplied) or order.op is Op.NOTE or not order.opens_order:
-            return None
-        log.info("order_unclear key=%s reason=%s op=%s", order.key, result.reason, order.op.value)
-        return replace(order, op=Op.NOTE, qty=None, unclear=result.reason)
-
     def concluded(
         self, case: PreorderCase, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed
     ) -> Outcome:
         if isinstance(result, OrderPublished):
+            _log_fallback(order, result.body)
             order_id = result.body.get("id") if isinstance(result.body, dict) else None
             return done(order_id if isinstance(order_id, str) else None)
         if isinstance(result, OrderNotApplied):
@@ -164,6 +153,13 @@ class PreorderIntent:
             if not m.is_self and not m.sender_id:  # keyed by name: a weaker guard, so it is counted
                 log.info("sender_id_missing channel=%s key=%s trace_id=%s", CHANNEL, key, trace)
         self.status.set(PipelineState.OK)
+
+
+def _log_fallback(order: Order, body: dict | None) -> None:
+    """The ledger found nothing open and stored the message as a note (spec preorder 4.9)."""
+    line = body.get("line") if isinstance(body, dict) else None
+    if isinstance(line, dict) and line.get("requested_op") not in (None, line.get("op")):
+        log.info("order_unclear key=%s reason=no_open_order op=%s", order.key, order.op.value)
 
 
 def _publisher_reason(result: PublishFailed) -> str:

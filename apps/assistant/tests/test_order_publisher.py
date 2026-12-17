@@ -202,6 +202,15 @@ def test_given_a_note_that_opens_the_order_then_the_payload_asks_the_ledger_to_o
     assert (p["op"], p["note_opens_order"], p["customer_name"]) == ("note", True, "Mai") and "quantity" not in p
 
 
+def test_given_a_change_with_a_fallback_then_the_payload_names_it_and_otherwise_omits_it():
+    """Risk: without the field the ledger answers no_open_order, and the message is lost (order-ledger 10)."""
+    from dataclasses import replace
+
+    change = replace(ORDER, op=Op.CANCEL, qty=None)
+    assert "on_no_open_order" not in build_payload(change)
+    assert build_payload(replace(change, on_no_open_order=Op.NOTE))["on_no_open_order"] == "note"
+
+
 def problem(error: str) -> bytes:
     return json.dumps({"type": "about:blank", "title": "Conflict", "status": 409, "error": error}).encode()
 

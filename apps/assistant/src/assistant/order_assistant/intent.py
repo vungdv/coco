@@ -2,7 +2,7 @@
 (ADR-0019 "Intents"; order-intake 2.design.md "Intents").
 
 Code picks the intent from the event's `source` alone. The worker runs an intent's steps in this order, for every
-channel: open, admit, guard, ask, check, resolve, then send the line, fall back, conclude. An intent calls the model
+channel: open, admit, guard, ask, check, resolve, then send the line once, conclude. An intent calls the model
 only in `ask`, once, with no tools. It never writes to the Order API or the queue. A new channel adds an adapter and an
 intent, and changes nothing in the worker.
 """
@@ -71,10 +71,6 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         ...
 
     # --- after the write ----------------------------------------------------------------------------------------------
-    def fallback(self, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Order | None:
-        """The one other line that may be sent under the same key, or None."""
-        ...
-
     def concluded(self, case: Case, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Outcome:
         """The outcome of a `POST` that got a final answer (stored, not applied, or refused for good)."""
         ...

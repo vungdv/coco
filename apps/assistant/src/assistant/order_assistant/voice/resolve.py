@@ -1,9 +1,7 @@
-"""The `voice` intent's resolver: from a checked command to the order line to send, the one fallback line, and the
+"""The `voice` intent's resolver: from a checked command to the order line to send and the
 answer for a stored line (spec v3 V2, V7, V8, §4.4)."""
 
 from __future__ import annotations
-
-from dataclasses import replace
 
 from assistant.contracts.voice_command import Command
 from assistant.events import Op, Order
@@ -36,12 +34,9 @@ def plan(command: Command, parsed: Parsed, who: Match | NoMatch | Ambiguous) -> 
         customer_id=customer_id,
         op=op,
         source=SOURCE,
+        # V8: "<name>, N suất" with nothing open is a new order. A total of 0 is a cancel, which opens nothing.
+        on_no_open_order=Op.ADD if op is Op.SET else None,
     )
-
-
-def add_instead(order: Order) -> Order:
-    """V8: "<name>, N suất" with nothing open is a new order, under the same idempotency key."""
-    return replace(order, op=Op.ADD)
 
 
 def done_result(body: dict) -> dict:

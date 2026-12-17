@@ -54,6 +54,7 @@ ORDER_WORDS = forms(
     "để",
     # change words (spec v2 §4.1): "kia hủy nhé", "kia bớt 1 phần"
     "hủy",
+    "huỷ",
     "bớt",
     "giảm",
     "thêm",

@@ -212,6 +212,7 @@ def test_backfilled_message_keeps_its_own_day_AC15():
     "text,expected",
     [
         ("kia hủy nhé", "2026-11-25"),  # AZ-10
+        ("kia huỷ nhé", "2026-11-25"),  # the other spelling: missing it would cancel today's order
         ("kia huy nhe", "2026-11-25"),
         ("kia bớt 1 phần", "2026-11-25"),
         ("kia thêm 1 suất", "2026-11-25"),

@@ -328,6 +328,28 @@ def test_changes_carry_op_and_qty_spec_v2_section5(text, answer, op, qty, day):
     assert isinstance(e, OrderExtracted) and (e.order.op, e.order.qty, e.order.date) == (op, qty, day)
 
 
+@pytest.mark.parametrize("text", ["kia hủy nhé", "kia huỷ nhé"])
+def test_given_a_reduce_for_hủy_with_no_number_then_the_order_is_cancelled_4_4(text):
+    """Risk: the model answers "reduce 1" for a whole cancel, the invented number is refused, and the kitchen cooks an
+    order the customer cancelled (AZ-10)."""
+    e = run(Answer(True, {"op": "reduce", "qty": 1}), text=text)
+    assert isinstance(e, OrderExtracted) and (e.order.op, e.order.qty, e.order.date) == (Op.CANCEL, None, "2026-11-25")
+
+
+@pytest.mark.parametrize(
+    "text,reason",
+    [
+        ("hủy bớt nhé", "bad quantity"),  # fewer, not all
+        ("hủy, giảm đi nhé", "bad quantity"),
+        ("kia huy nhe", "bad quantity"),  # plain "huy" is also a name
+        ("Huy lấy ít thôi", "bad quantity"),
+    ],
+)
+def test_given_a_reduce_with_no_number_that_may_not_mean_all_then_it_stays_a_note(text, reason):
+    """Risk: a wish for fewer portions, or a name, cancels the whole order."""
+    assert run(Answer(True, {"op": "reduce", "qty": 1}), text=text) == Unclear("g1/1", reason)
+
+
 @pytest.mark.parametrize(
     "text,day",
     [("Nhớ để ít cơm nhé", "2026-11-23"), ("mai cho ít cay nhé", "2026-11-24")],

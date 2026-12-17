@@ -137,7 +137,7 @@ def test_given_both_channels_waiting_then_one_worker_gives_each_its_intent_and_v
     assert "Lê Hương" not in model.asked[0][1], "the model never sees the day's customers"
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("event_settled")]
     assert "intent=voice intent_version=2 op=set status=done" in lines[0]
-    assert "intent=zalo intent_version=3 op=add status=done" in lines[1]
+    assert "intent=zalo intent_version=4 op=add status=done" in lines[1]
     assert not any("Lê Hương" in line or "phần" in line for line in lines)
 
 

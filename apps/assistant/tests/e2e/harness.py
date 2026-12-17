@@ -48,12 +48,15 @@ class ReplayReader:
 
 class FakeSupabase:
     """The `orders` Edge Function contract (supabase/functions/orders/openapi.yaml): x-api-key auth, validation, and
-    an append-only ledger. Each request is one line (`op` add/reduce/set/cancel) on the customer's one open order for
-    the day; the customer is `customer_id`, else lower(trim(customer_name)). A replay of (source, external_id) with
-    the same content is 200, with other content 409 idempotency_conflict; a change with no open order is 409
-    no_open_order and stores nothing. A reduce clamps at 0. `delivered` is only set by `deliver()` (staff)."""
+    an append-only ledger. Each request is one line (`op` add/reduce/set/cancel/note) on the customer's one open order
+    for the day; the customer is `customer_id`, else lower(trim(customer_name)). A replay of (source, external_id) with
+    the same content is 200, with other content 409 idempotency_conflict; a change or note with no open order is 409
+    no_open_order and stores nothing, unless it asks for an order to be opened: a note with `note_opens_order`, or a
+    reduce, set or cancel with `on_no_open_order` (the line then keeps the op asked in `requested_op`). A reduce clamps
+    at 0 and a note changes no total. `delivered` is only set by `deliver()` (staff). `delete` and `next_open_order` are
+    left out: a Zalo message sends neither."""
 
-    OPS = ("add", "reduce", "set", "cancel")
+    OPS = ("add", "reduce", "set", "cancel", "note")
 
     def __init__(self, api_key: str) -> None:
         self.api_key = api_key
@@ -87,22 +90,33 @@ class FakeSupabase:
         if op not in FakeSupabase.OPS:
             bad["op"] = "unknown"
         name = str(b.get("customer_name") or "").strip()
-        if op == "add" and not name:
+        opens, fallback = b.get("note_opens_order") is True, b.get("on_no_open_order")
+        if (op == "add" or opens or fallback is not None) and not name:
             bad["customer_name"] = "required"
         elif not name and not b.get("customer_id"):
             bad["customer_name"] = "customer_name or customer_id is required"
         q = b.get("quantity")
-        if op == "cancel":
+        if op in ("cancel", "note"):
             if q is not None:
-                bad["quantity"] = "must be omitted for cancel"
+                bad["quantity"] = f"must be omitted for {op}"
         elif not isinstance(q, int) or isinstance(q, bool) or q < (0 if op == "set" else 1):
             bad["quantity"] = "bad quantity"
         try:
             datetime.strptime(b.get("delivery_date") or "", "%Y-%m-%d")
         except ValueError:
             bad["delivery_date"] = "YYYY-MM-DD"
-        if len(b.get("message") or "") > 2000:
+        message = b.get("message") or ""
+        if len(message) > 2000:
             bad["message"] = "too long"
+        elif (op == "note" or fallback == "note") and not message.strip():
+            bad["message"] = "required for a note"
+        if opens and op != "note":
+            bad["note_opens_order"] = "only for note"
+        if fallback is not None and not (
+            (fallback == "add" and op == "set" and isinstance(q, int) and q > 0)
+            or (fallback == "note" and op in ("reduce", "set", "cancel"))
+        ):
+            bad["on_no_open_order"] = "not allowed for this op"
         return bad
 
     def handle(self, path: str, key: str | None, b: dict) -> tuple[int, dict]:
@@ -120,12 +134,13 @@ class FakeSupabase:
             if k in self.lines:  # D4
                 line = self.lines[k]
                 order = self.orders[line["order"]]
-                same = (line["op"], line["requested_quantity"], line["message"], line["placed_at"]) == (
-                    op,
-                    q,
-                    b.get("message", ""),
-                    b.get("placed_at"),
-                ) and (order["delivery_date"], order["customer_id"]) == (day, customer)
+                # what was asked must match, and a fallback line only with the same fallback (order-ledger 10.6)
+                same = (
+                    (line["requested_op"], line["requested_quantity"], line["message"], line["placed_at"])
+                    == (op, q, b.get("message", ""), b.get("placed_at"))
+                    and (order["delivery_date"], order["customer_id"]) == (day, customer)
+                    and line["op"] in (op, b.get("on_no_open_order"))
+                )
                 if not same:
                     return 409, {"title": "Conflict", "status": 409, "error": "idempotency_conflict"}
                 return 200, {**self.view(line["order"]), "line": line}
@@ -134,8 +149,11 @@ class FakeSupabase:
                 for i, o in enumerate(self.orders)
                 if (o["customer_id"], o["delivery_date"]) == (customer, day) and not o["delivered"]
             ]
+            stored = op
             if not open_:
-                if op != "add":  # D6
+                stored = b.get("on_no_open_order") or op
+                opening_note = stored == "note" and (op != "note" or b.get("note_opens_order") is True)
+                if stored != "add" and not opening_note:  # D6
                     return 409, {"title": "Conflict", "status": 409, "error": "no_open_order"}
                 self.orders.append(
                     {"customer_id": customer, "customer_name": name, "delivery_date": day, "delivered": False}
@@ -146,10 +164,17 @@ class FakeSupabase:
                 if name:
                     self.orders[i]["customer_name"] = name  # latest name seen
             total = self.total(i)
-            delta = {"add": q, "reduce": -min(q or 0, total), "set": (q or 0) - total, "cancel": -total}[op]
+            delta = {
+                "add": q,
+                "reduce": -min(q or 0, total),
+                "set": (q or 0) - total,
+                "cancel": -total,
+                "note": 0,
+            }[stored]
             line = {
                 "order": i,
-                "op": op,
+                "op": stored,
+                "requested_op": op,
                 "requested_quantity": q,
                 "quantity": delta,
                 "message": b.get("message", ""),

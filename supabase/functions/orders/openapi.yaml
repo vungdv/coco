@@ -21,7 +21,9 @@ paths:
         that order's day, which may differ from the request's. A replay (`200`) carries the stored order's day, which
         may be later than the request's. With no open order on or after that day the answer is `409 no_open_order`.
         Without the flag, or for a delete or note, an open order on the day named is needed, except that a note with
-        `note_opens_order: true` opens an order with a total of 0 when there is none.
+        `note_opens_order: true` opens an order with a total of 0 when there is none. A reduce, set or cancel with
+        `on_no_open_order` stores that fallback instead of answering `no_open_order`, in the same write; the `201`
+        answer's `line.op` is the op stored and `line.requested_op` the op asked (order-ledger 10).
       parameters:
         - name: traceparent
           in: header
@@ -55,8 +57,9 @@ paths:
           description: >
             `error` is `idempotency_conflict` (the key was used with other content; the body carries the stored
             order and line) or `no_open_order` (no open order on the day named, or with `next_open_order` on or after
-            it; delete and note always need the day named, and a note needs an open order unless `note_opens_order`).
-            Nothing is stored.
+            it; delete and note always need the day named, and a note needs an open order unless `note_opens_order`;
+            never with `on_no_open_order`). Nothing is stored. A request sent again under the key of a stored fallback
+            line without the same `on_no_open_order` is an `idempotency_conflict`.
           content:
             application/problem+json:
               schema: { $ref: "#/components/schemas/Problem" }
@@ -105,7 +108,9 @@ components:
         customer_name:
           type: string
           minLength: 1
-          description: Required for add. For other ops it finds the customer when customer_id is absent.
+          description: >
+            Required for add, with `note_opens_order` and with `on_no_open_order`. For other ops it finds the customer
+            when customer_id is absent.
         customer_id:
           type: string
           minLength: 1
@@ -134,11 +139,25 @@ components:
             Note only. When true and the customer has no open order on `delivery_date`, the note opens one, with a total
             of 0, so the message still reaches the kitchen (order-ledger 4.4); `customer_name` is then required.
             Additive: absent keeps no_open_order.
+        on_no_open_order:
+          enum: [add, note]
+          description: >
+            Reduce, set and cancel only: what the ledger stores, in the same write, when the customer has no open order
+            on `delivery_date` (nor later, with `next_open_order`). `add`: a set of 1 or more opens an order of that
+            number (order-ledger 10.1). `note`: an order of 0 opens, whose line is `message` as a note, which then must
+            have words (10.2). `customer_name` is required with either. When an order is open the change is applied as
+            asked. Additive: absent keeps no_open_order.
     Line:
       type: object
       properties:
         id: { type: string, format: uuid }
-        op: { enum: [add, reduce, set, cancel, delete, note] }
+        op: { enum: [add, reduce, set, cancel, delete, note], description: The op stored. }
+        requested_op:
+          type: [string, "null"]
+          enum: [add, reduce, set, cancel, delete, note, null]
+          description: >
+            The op asked for. It differs from `op` only on a fallback line (order-ledger 10.5). Null on lines stored
+            before it was recorded, where it is `op`.
         requested_quantity: { type: [integer, "null"] }
         quantity: { type: integer, description: The signed change this line made to the total. }
         message: { type: string }

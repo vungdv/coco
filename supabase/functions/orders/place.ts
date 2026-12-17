@@ -16,5 +16,7 @@ export function placeArgs(body: Record<string, unknown>, restaurantId: string) {
     p_restaurant_id: restaurantId,
     p_nearest_open: body.next_open_order === true, // order-ledger 9.1: an opt-in; absent means the day named
     p_note_opens: body.note_opens_order === true, // order-ledger 4.4: an opt-in; absent means a note needs an open order
+    // order-ledger 10: what to store when nothing is open; absent means no_open_order (2.4). validate() allows only these
+    p_on_no_open: body.on_no_open_order === 'add' || body.on_no_open_order === 'note' ? body.on_no_open_order : null,
   } // `delivered` is never written here (order-ledger 7.2)
 }

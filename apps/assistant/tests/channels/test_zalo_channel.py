@@ -110,25 +110,24 @@ def test_given_a_key_without_a_conversation_then_it_is_refused():
 # --- channel --------------------------------------------------------------------------------------------------------
 
 
-def test_given_a_message_read_twice_then_it_is_stored_once_in_the_zalo_inbox():
-    """Risk: a re-read stores a message twice, and an order is applied twice (order-intake 1.2)."""
+def test_given_a_message_then_it_is_published_to_the_zalo_inbox_with_a_trace():
+    """Risk: a message is lost between the reader and the queue (order-intake 1.1)."""
     q, consumer = InMemoryEventQueue(), Rec()
     ch = ZaloChannel(q, consumer)
     ch.notify(MessageReceived(msg()))
-    ch.notify(MessageReceived(msg()))
-    assert q.depth(INBOX) == 1 and consumer.events == []  # nothing is woken: the consumer waits in `dequeue`
-    d = q.dequeue([INBOX])
+    assert q.depth(INBOX) == 1 and consumer.events == []  # nothing is woken: the consumer waits in `consume`
+    d = q.consume([INBOX])
     assert d.event.id == "g8209/1765593000000_42" and d.event.traceparent.startswith("00-")
 
 
-def test_given_a_message_handled_and_read_again_then_it_is_not_stored_again():
-    """Risk: a restart with a backfill handles every message of the last days again (order-intake 1.2)."""
+def test_given_a_message_read_twice_then_it_is_published_twice():
+    """The queue keeps no keys: a re-read after a restart is handled again, and the ledger's idempotency key makes its
+    line a replay, not a second line."""
     q = InMemoryEventQueue()
     ch = ZaloChannel(q, Rec())
     ch.notify(MessageReceived(msg()))
-    q.ack(q.dequeue([INBOX]))
     ch.notify(MessageReceived(msg()))
-    assert q.depth(INBOX) == 0
+    assert q.depth(INBOX) == 2
 
 
 def test_given_a_reader_state_then_it_is_passed_to_the_consumer():
@@ -175,27 +174,20 @@ def old_stores(tmp_path):
 
 
 def memory(tmp_path=None):
-    return InMemoryEventQueue(clock=lambda: NOW), MemoryJournalStore()
+    return None, MemoryJournalStore()
 
 
 def load(q, journal, acked, audit):
-    return import_legacy_stores(q, journal, acked, audit, clock=lambda: NOW)
+    return import_legacy_stores(journal, acked, audit, clock=lambda: NOW)
 
 
-def known(q, key) -> bool:
-    """True when the queue holds the key (done and retained)."""
-    return not q.enqueue(INBOX, to_event(msg(key=key), TP))
-
-
-def test_given_the_old_stores_when_imported_then_each_acked_key_is_a_done_event_with_its_audit_row(tmp_path):
-    """Risk: moving to the queue re-sends every message of the backfill, or loses the owner's audit log."""
+def test_given_the_old_stores_when_imported_then_each_acked_key_is_a_journal_row_with_its_audit_row(tmp_path):
+    """Risk: moving to the journal loses the owner's audit log."""
     acked, audit = old_stores(tmp_path)
     path = tmp_path / "intake.db"
-    q = open_queue(path, clock=lambda: NOW)
+    open_queue(path).shutdown()  # the file, migrated
     journal = SqliteJournalStore(path)
-    assert load(q, journal, acked, audit) == 3  # "nokey" is not a Zalo message key
-    assert all(known(q, f"g1/{k}") for k in ("1765593000000_42", "1765593060000_43", "1765593120000_h9"))
-    assert not known(q, "g1/1765599999999_77")  # never acked: read and handled again, as before
+    assert load(None, journal, acked, audit) == 3  # "nokey" is not a Zalo message key
     rows = sqlite3.connect(path).execute("SELECT key, sent_at, reason, status, recorded_at FROM audit ORDER BY key")
     assert rows.fetchall() == [
         (
@@ -209,8 +201,7 @@ def test_given_the_old_stores_when_imported_then_each_acked_key_is_a_done_event_
     ]
     done = sqlite3.connect(path).execute("SELECT status FROM journal WHERE key = 'g1/1765593000000_42'")
     assert done.fetchone() == ("done",)
-    assert load(q, journal, acked, audit) == 0  # safe at every start
-    q.shutdown()
+    assert load(None, journal, acked, audit) == 0  # safe at every start
 
 
 def test_given_no_old_stores_then_nothing_is_imported(tmp_path):
@@ -239,17 +230,6 @@ def test_given_old_stores_in_a_folder_with_a_space_hash_and_question_mark_then_t
     assert reported.outcome == Outcome(OutcomeStatus.NOT_AN_ORDER, "model: receipt")
 
 
-def test_given_a_key_older_than_the_retention_then_it_is_not_imported_and_its_row_is_kept(tmp_path):
-    """Risk: the file takes in keys it would delete at once, at every start."""
-    acked, audit = old_stores(tmp_path)
-    q = InMemoryEventQueue(clock=lambda: NOW + 30 * 86400)
-    journal = MemoryJournalStore()
-    later = lambda: NOW + 30 * 86400  # noqa: E731
-    # Only the key with no audit row is new: it has no time of its own, so it counts as done now.
-    assert import_legacy_stores(q, journal, acked, audit, clock=later) == 1
-    assert ("zalo", "g1/1765593060000_43") in journal.rows
-
-
 def test_given_an_audit_row_with_a_time_without_offset_then_that_key_is_skipped_with_a_log_line(tmp_path, caplog):
     """Risk: one malformed row of the old audit log stops the Assistant from starting (order-intake 1.2)."""
     acked, audit = old_stores(tmp_path)
@@ -264,7 +244,6 @@ def test_given_an_audit_row_with_a_time_without_offset_then_that_key_is_skipped_
     with caplog.at_level("WARNING"):
         assert load(q, journal, acked, audit) == 2
     assert ("zalo", "g1/1765593000000_42") not in journal.rows
-    assert not known(q, "g1/1765593000000_42")
     assert journal.rows[("zalo", "g1/1765593060000_43")][0].outcome == Outcome(
         OutcomeStatus.NOT_AN_ORDER, "model: receipt"
     )
@@ -288,5 +267,4 @@ def test_given_an_audit_row_with_a_status_the_queue_does_not_know_then_that_key_
     q, journal = memory()
     with caplog.at_level("WARNING"):
         assert load(q, journal, acked, audit) == 2
-    assert not known(q, "g1/1765593000000_42")  # read and handled again, as a malformed row is
     assert "legacy_row_skipped reason=malformed_audit_row" in caplog.text

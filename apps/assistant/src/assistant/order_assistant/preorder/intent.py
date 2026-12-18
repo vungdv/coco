@@ -130,9 +130,7 @@ class PreorderIntent:
         elif outcome.status == OutcomeStatus.FAILED:
             log.warning("message_failed key=%s kind=PERMANENT reason=%s trace_id=%s", key, outcome.reason, trace)
         elif outcome.status == OutcomeStatus.RETRY_CAP:
-            log.warning(
-                "message_failed key=%s kind=PER_MESSAGE attempts=%d: giving up trace_id=%s", key, d.attempts, trace
-            )
+            log.warning("message_failed key=%s kind=PER_MESSAGE: giving up trace_id=%s", key, trace)
         elif outcome.status == OutcomeStatus.NOT_APPLIED:
             log.warning(
                 "order_not_applied key=%s op=%s date=%s reason=%s trace_id=%s",

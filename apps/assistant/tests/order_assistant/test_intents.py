@@ -108,7 +108,7 @@ def order_assistant(q, intents, ledger, **kwargs) -> Runner:
 
 def put(q, event: CloudEvent) -> None:
     """The adapter's part: enqueue into the inbox of the event's channel."""
-    q.enqueue("inbox." + event.source.split("/")[2], event)
+    q.publish("inbox." + event.source.split("/")[2], event)
 
 
 def drain(runner: Runner) -> None:
@@ -160,7 +160,7 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
             pass
 
     q = InMemoryEventQueue()
-    q.enqueue(
+    q.publish(
         "inbox.phone", CloudEvent(id="p1", source="/channels/phone", type="intake.phone.call.v1", time=SENT, data={})
     )
     a = order_assistant(q, [PhoneIntent(Model(RECORD), LaneStatus("phone"))], Ledger())

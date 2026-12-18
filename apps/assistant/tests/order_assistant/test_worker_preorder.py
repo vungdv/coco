@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from dataclasses import dataclass
 from datetime import datetime
 
 import pytest
@@ -157,10 +158,23 @@ class Clock:
         return self.t
 
 
+@dataclass(frozen=True)
+class Rec:
+    """What a test may look at on one event: where it is, its tries, and the event as it was published."""
+
+    state: str  # ready | inflight | done
+    attempts: int
+    event: CloudEvent
+
+
 class Rig:
     def __init__(self, max_attempts: int = 5, *, include_own_messages: bool = False) -> None:
         self.clock = Clock()
-        self.q = InMemoryEventQueue(clock=self.clock)
+        self.q = InMemoryEventQueue()
+        self.published: dict[str, CloudEvent] = {}
+        self.waiting = False  # a retry's wait has begun: `drain` stops there, `fire` goes on
+        publish = self.q.publish
+        self.q.publish = lambda queue, event: (self.published.setdefault(event.id, event), publish(queue, event))[1]
         self.journal = MemoryJournalStore()
         self.delays: list[float] = []
         self.status: list[str] = []
@@ -181,6 +195,7 @@ class Rig:
             on_reader=self.board.reader,
             tick_seconds=0.01,
             stop_timeout_seconds=0.05,
+            sleep=self._wait,
         )
         self.channel = ZaloChannel(self.q, self.runner)
 
@@ -196,9 +211,15 @@ class Rig:
     def outcome(self, k: str) -> Outcome:
         return self.journal.rows[("zalo", key(k))][0].outcome
 
+    def _wait(self, seconds: float) -> None:
+        """The runner's wait before a retry: the fake clock goes on by it."""
+        self.delays.append(seconds)
+        self.clock.t += seconds
+        self.waiting = True
+
     @property
     def retry_waits(self) -> bool:
-        return bool(self.q.due_in("inbox.zalo"))
+        return self.waiting and self.queued > 0
 
     def receive(self, *messages: Message) -> None:
         for m in messages:
@@ -206,15 +227,14 @@ class Rig:
         self.drain()
 
     def drain(self) -> None:
+        self.waiting = False
         while self.runner.step():
-            pass
+            if self.waiting:  # a try failed and its retry was waited for: stop there, as the delay did before
+                break
 
     def fire(self) -> None:
-        """Wait out the retry delay, and try what is due."""
-        delay = self.q.due_in("inbox.zalo")
-        assert delay, "nothing waits for a retry"
-        self.delays.append(delay)
-        self.clock.t += delay
+        """Try what the retry put back."""
+        assert self.waiting, "nothing waits for a retry"
         self.drain()
 
     def run_in_thread(self) -> threading.Thread:
@@ -222,8 +242,11 @@ class Rig:
         t.start()
         return t
 
-    def rec(self, k: str):
-        return self.q.peek("inbox.zalo", key(k))
+    def rec(self, k: str) -> Rec:
+        event = self.published[key(k)]
+        held = any(e.id == key(k) for e in self.q.events("inbox.zalo"))
+        state = ("inflight" if self.q.inflight("inbox.zalo") else "ready") if held else "done"
+        return Rec(state, self.assistant.state.attempts(("inbox.zalo", event.source, event.id)), event)
 
     @property
     def audit_rows(self):
@@ -255,19 +278,24 @@ def test_given_a_voice_command_in_the_queue_then_it_is_neither_read_as_zalo_nor_
     """Risk: a voice command is read as a Zalo message, or `queued` mixes the two (order-intake 3.3). The intent comes
     from the event's source; with no `voice` intent here, the event is skipped."""
     rig = Rig()
-    rig.q.enqueue("inbox.voice", VOICE_EVENT)
+    rig.q.publish("inbox.voice", VOICE_EVENT)
     rig.receive(msg("a"))
-    assert rig.ext.calls == ["a"] and rig.queued == 0 and rig.q.peek("inbox.voice", "c1").state == "ready"
+    assert (
+        rig.ext.calls == ["a"]
+        and rig.queued == 0
+        and rig.q.depth("inbox.voice") == 1
+        and not rig.q.inflight("inbox.voice")
+    )
 
 
 def test_given_voice_off_and_a_voice_command_left_in_the_queue_then_zalo_messages_are_still_handled():
     """Risk: voice was turned off with a command still in the file, and Zalo intake stops silently behind it
     (order-intake 3.10)."""
     rig = Rig()
-    rig.q.enqueue("inbox.voice", VOICE_EVENT)
+    rig.q.publish("inbox.voice", VOICE_EVENT)
     rig.receive(msg("a"))
     assert rig.ext.calls == ["a"] and rig.closed == ["a"]
-    assert rig.q.peek("inbox.voice", "c1").state == "ready"
+    assert rig.q.depth("inbox.voice") == 1 and not rig.q.inflight("inbox.voice")
 
 
 def test_second_separate_message_makes_a_second_order_AC6(rig):
@@ -392,8 +420,7 @@ def test_newer_messages_are_held_behind_a_retry(rig):
     rig.ext.script["a"] = [FailureKind.PER_MESSAGE, "order"]
     rig.receive(msg("a"), msg("b"), msg("c"))
     assert rig.ext.calls == ["a"] and rig.closed == []
-    rig.drain()  # nothing is due yet: the queue keeps b and c behind a
-    assert rig.ext.calls == ["a"]
+    assert rig.retry_waits and rig.queued == 3  # the queue keeps b and c behind a
     rig.fire()
     assert rig.ext.calls == ["a", "a", "b", "c"] and rig.closed == ["a", "b", "c"]
 
@@ -493,18 +520,19 @@ def test_given_an_outage_that_ended_then_the_next_one_starts_its_backoff_again(r
 # --- duplicates, skips, status --------------------------------------------------------------------------------------
 
 
-def test_duplicate_key_is_queued_once_AC4(rig):
+def test_duplicate_key_is_published_and_handled_twice_AC4(rig):
+    """The queue keeps no keys (ADR-0021): a message read again is handled again, and the ledger's idempotency key makes
+    its second line a replay. Order inside the queue is kept."""
+
     def read_again_while_handling():
         for m in (msg("a"), msg("a"), msg("b"), msg("b")):
             rig.channel.notify(MessageReceived(m))
-        assert rig.queued == 2
+        assert rig.queued == 5  # the first "a" is still in flight
         return "order"
 
     rig.ext.script["a"] = [read_again_while_handling]
     rig.receive(msg("a"))
-    assert rig.pub.calls == ["a", "b"] and rig.closed == ["a", "b"]
-    rig.receive(msg("a"))  # re-read after it was closed (restart, backfill): ignored
-    assert rig.ext.calls == ["a", "b"]
+    assert rig.pub.calls == ["a", "a", "a", "b", "b"] and rig.closed == ["a", "b"]
 
 
 def test_own_message_is_skipped_recorded_and_closed_AC23(rig):
@@ -533,7 +561,7 @@ def test_given_many_skipped_messages_then_they_are_settled_without_deep_recursio
 
 def test_given_an_event_that_is_not_a_zalo_message_then_it_is_settled_failed(rig):
     """Risk: a malformed event blocks the queue for ever."""
-    rig.q.enqueue(
+    rig.q.publish(
         "inbox.zalo", CloudEvent(id=key("x"), source="/channels/zalo/g1", type="intake.zalo.message.v1", data="junk")
     )
     rig.drain()
@@ -669,8 +697,8 @@ def test_message_text_is_never_logged_or_kept_after_close(rig, caplog):
     assert rig.closed == ["a", "b", "c", "d", "e"]
     assert caplog.records and all(SECRET_TEXT not in r.getMessage() for r in caplog.records)
     for k in "abcde":
-        rec = rig.rec(k)
-        assert rec.event.data is None and rec.checkpoint is None and SECRET_TEXT not in repr(rec)
+        assert rig.assistant.state.load(("inbox.zalo", rig.published[key(k)].source, key(k))) is None
+    assert rig.q.depth("inbox.zalo") == 0  # the events, text included, are gone from the queue
 
 
 def test_given_a_sender_id_then_it_is_the_events_subject_and_the_customer_key(rig):

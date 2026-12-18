@@ -33,9 +33,9 @@ def build(
     """Create the event queue, the journal, the two channels, the intents and the Order Assistant, and wire them.
     `reader_factory` replaces the Zalo Reader (for example with a Reader that replays recorded messages); it gets the
     Zalo channel as its mediator."""
-    queue = open_queue(config.pipeline.queue_db_path, retention_days=config.pipeline.queue_retention_days)
+    queue = open_queue(config.pipeline.queue_db_path)
     store = SqliteJournalStore(config.pipeline.queue_db_path)  # the queue has migrated the file by now
-    import_legacy_stores(queue, store, config.reader.state_db_path, config.pipeline.audit_db_path)
+    import_legacy_stores(store, config.reader.state_db_path, config.pipeline.audit_db_path)
     retry = RetryPolicy(max_seconds=config.pipeline.retry_max_backoff_seconds)  # every outbound call's
     publisher = SupabaseOrderPublisher(config.publisher)
 
@@ -50,6 +50,7 @@ def build(
     voice_channel = VoiceChannel(
         queue,
         VoiceCommandClient(config.publisher.supabase_url, config.publisher.api_key, config.publisher.timeout_seconds),
+        depth=queue.depth,
     )
 
     # Voice first: a chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).

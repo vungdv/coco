@@ -129,15 +129,16 @@ def test_given_voice_on_and_an_outcome_the_board_has_not_got_then_it_is_answered
 
     c = Config.from_env(env(tmp_path))
     q = open_queue(c.pipeline.queue_db_path)
-    q.enqueue(
+    q.publish(
         "inbox.voice", to_event(Command("c1", "t", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0)
     )
-    d = q.dequeue(["inbox.voice"])
+    d = q.consume(["inbox.voice"])
     done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
-    q.ack(d, publish=[("replies.voice", outcome_event.to_event(d.event, "voice", done))])
+    q.publish("replies.voice", outcome_event.to_event(d.event, "voice", done))
+    q.ack(d)
     q.shutdown()
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert app.queue.recover() == 0 and app.queue.depth("replies.voice") == 1
+    assert app.queue.recovered == 0 and app.queue.depth("replies.voice") == 1
     assert app.voice.channel.holding()
     app.queue.shutdown()
 

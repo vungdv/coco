@@ -33,9 +33,13 @@ class Runner:
         on_reader: Callable[[ReaderState], None] = lambda _: None,
         tick_seconds: float = 1.0,
         stop_timeout_seconds: float = 5.0,
+        sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.queue, self.assistant = event_queue, assistant
         self._current: Delivery | None = None
+        self._released = False  # the current event was put back by a stop while its try still ran
+        self._stop_event = threading.Event()
+        self._sleep = sleep or (lambda seconds: self._stop_event.wait(seconds))  # a stop ends a retry wait early
         self.statuses, self._on_reader = tuple(statuses), on_reader
         self.tick_seconds, self.stop_timeout_seconds = tick_seconds, stop_timeout_seconds
         self._control: queue.SimpleQueue[None] = queue.SimpleQueue()  # reentrant: a signal handler may put
@@ -54,6 +58,7 @@ class Runner:
     def stop(self) -> None:
         """Ask `run` to return. Safe from any thread or a signal handler."""
         self._stopping = True
+        self._stop_event.set()
         self._control.put(None)
 
     def run(self) -> None:
@@ -94,16 +99,21 @@ class Runner:
         """Write the outcomes that wait, then take the event that is due, waiting up to `wait` seconds for one, and try
         it once. False when none is due."""
         self.assistant.journal.drain()
-        d = self.queue.dequeue(self.assistant.queues, wait=wait)
+        d = self.queue.consume(self.assistant.queues, wait=wait)
         if d is None:
             return False
-        self._current = d
+        self._current, self._released = d, False
         try:
             result = self.assistant.process(d)
             if isinstance(result, Retry):
-                self.queue.nack(d, delay=result.delay, count_attempt=result.count_attempt)
+                self._sleep(result.delay)  # the retry policy's backoff: the event stays in flight meanwhile
+                self._still_ours(d)
+                self.queue.nack(d, requeue=True)
             else:
-                self.queue.ack(d, publish=result.publish)
+                self._still_ours(d)
+                for queue, event in result.publish:  # before the ack: a crash between the two sends the outcome twice
+                    self.queue.publish(queue, event)
+                self.queue.ack(d)
                 self.assistant.forget(result)
         except StateError:  # no longer ours: put back by a stop while this try was still running
             log.error(
@@ -114,15 +124,20 @@ class Runner:
         self.assistant.journal.drain()
         return True
 
+    def _still_ours(self, d: Delivery) -> None:
+        if self._released:
+            raise StateError(f"event {d.queue} {d.event.id} was put back by a stop")
+
     def _release_current(self) -> None:
-        """Put the event being tried back with no try counted, when a stop cannot wait for it (order-intake 1.3). Its
-        late result is then refused by the queue."""
+        """Put the event being tried back, when a stop cannot wait for it (order-intake 1.3). Its late result is then
+        refused."""
         d = self._current
         if d is None:
             return
+        self._released = True
         self.assistant.release(d)
         try:
-            self.queue.nack(d, delay=0, count_attempt=False)
+            self.queue.nack(d, requeue=True)
             log.info("stopped_mid_event queue=%s key=%s", d.queue, d.event.id)
         except StateError:
             pass  # it was acked meanwhile

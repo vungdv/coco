@@ -1,8 +1,9 @@
 """The Zalo adapter: carries what the Zalo reader reads into `inbox.zalo`.
 
 ADR-0019 rule 1: it only carries. It wraps each message as an `intake.zalo.message.v1` CloudEvent and enqueues it, and
-passes reader states on. It never reads the text, and it enqueues every message it is given, those read again after a
-restart too: the message key is the event's `id`, and the queue stores a known key once (ADR-0021; order-intake 1.2).
+passes reader states on. It never reads the text, and it publishes every message it is given, those read again after a
+restart too: the queue does not drop a known key, so a message may be handled twice, and the ledger's idempotency key
+makes the second line a replay (ADR-0021).
 The Assistant never answers on Zalo (ADR-0011), so the event names no `replyto`: its outcome goes to the journal only.
 
 To the reader it is the `Mediator`.
@@ -35,5 +36,5 @@ class ZaloChannel:
             self._consumer.notify(event)
             return
         traceparent = new_traceparent()
-        if self._queue.enqueue(INBOX, to_event(event.message, traceparent)):
-            log.info("event_put channel=%s id=%s trace_id=%s", CHANNEL, event.message.key, trace_id(traceparent))
+        self._queue.publish(INBOX, to_event(event.message, traceparent))
+        log.info("event_put channel=%s id=%s trace_id=%s", CHANNEL, event.message.key, trace_id(traceparent))

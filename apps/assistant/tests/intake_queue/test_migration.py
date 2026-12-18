@@ -1,4 +1,5 @@
-"""The migration of a version 2 queue file to version 3 (ADR-0021 "Data migration"). The file is built from the version
+"""The migration of a version 2 queue file to the current version (ADR-0021 "Data migration"; version 4 is the standard
+queue, with no done events). The file is built from the version
 1 and 2 schema, as the Assistant before ADR-0021 left it."""
 
 from __future__ import annotations
@@ -12,11 +13,11 @@ import pytest
 from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.events import VN_TZ
-from assistant.intake_queue import CloudEvent, open_queue
+from assistant.intake_queue import open_queue
 from assistant.intake_queue._schema import _V1, _V2
-from tests.intake_queue.test_queue_contract import DAY, Clock
 
 NOW = 2_000_000.0
+DAY = 86400.0
 T = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ).isoformat()
 
 
@@ -59,48 +60,35 @@ def v2_file(path):
 def migrated(tmp_path):
     path = tmp_path / "q.db"
     v2_file(path)
-    q = open_queue(path, clock=Clock_at(NOW))
+    q = open_queue(path)
     yield q, sqlite3.connect(path)
     q.shutdown()
 
 
-def Clock_at(t):
-    c = Clock()
-    c.t = t
-    return c
-
-
-def test_given_a_version_2_file_when_opened_then_it_is_at_version_3_and_the_old_table_is_gone(migrated):
+def test_given_a_version_2_file_when_opened_then_it_is_at_the_current_version_and_the_old_table_is_gone(migrated):
     _, db = migrated
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 4
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "events" not in tables and "events_v2" not in tables and {"event", "journal"} <= tables
 
 
-def test_given_open_inputs_then_they_stay_open_in_their_inbox_with_their_data_and_line(migrated):
-    """Risk: an input waiting at the upgrade is lost, or its sent line is asked of the model again (1.1, 1.5)."""
+def test_given_open_inputs_then_they_stay_open_in_their_inbox_with_their_data(migrated):
+    """Risk: an input waiting at the upgrade is lost (1.1)."""
     q, _ = migrated
     assert q.depth("inbox.zalo") == 2 and q.depth("inbox.voice") == 1
-    assert q.recover() == 1  # the one that was being tried is back, cut off, with one more attempt
-    first = q.dequeue(["inbox.zalo"])
-    assert first.event.id == "z-queued" and first.event.data == {"text": "secret q"} and first.checkpoint is None
+    first = q.consume(["inbox.zalo"])
+    assert first.event.id == "z-queued" and first.event.data == {"text": "secret q"}
     q.ack(first)
-    d = q.dequeue(["inbox.zalo"])
-    assert d.event.id == "z-processing" and d.checkpoint == {"op": "add"} and d.attempts == 2 and d.cut_off
+    d = q.consume(["inbox.zalo"])
+    assert d.event.id == "z-processing" and d.event.data == {"text": "secret p"}
 
 
-def test_given_finished_inputs_within_the_retention_then_their_keys_are_kept_and_their_text_is_gone(migrated):
-    """Risk: after the upgrade a re-read message is handled again (1.2), or text outlives its handling."""
-    q, db = migrated
-    for id_ in ("z-settled", "z-closed", "z-closed-skipped"):
-        assert q.enqueue("inbox.zalo", CloudEvent(id=id_, source="/channels/zalo/g1", type="t")) is False
-    assert q.enqueue("inbox.voice", CloudEvent(id="v-closed", source="/channels/voice/g1", type="t")) is False
-    assert db.execute("SELECT COUNT(*) FROM event WHERE state = 'done' AND data IS NOT NULL").fetchone()[0] == 0
-
-
-def test_given_a_finished_input_older_than_the_retention_then_its_key_is_dropped_but_its_outcome_stays(migrated):
-    q, db = migrated
-    assert q.enqueue("inbox.zalo", CloudEvent(id="z-old", source="/channels/zalo/g1", type="t")) is True
+def test_given_finished_inputs_then_the_queue_keeps_nothing_of_them_but_the_journal_keeps_their_outcome(migrated):
+    """Risk: text outlives its handling, or an outcome is lost at the upgrade."""
+    _, db = migrated
+    ids = {r[0] for r in db.execute("SELECT id FROM event")}
+    owed = "/channels/voice/g1|v-settled"  # the voice answer the board has not got
+    assert ids == {"z-queued", "z-processing", "v-queued", owed}  # and the open inputs
     assert db.execute("SELECT status, reason FROM journal WHERE key = 'z-old'").fetchone() == ("not_an_order", "chat")
 
 
@@ -126,7 +114,7 @@ def test_given_a_voice_outcome_the_board_has_not_got_then_it_waits_in_the_reply_
     """Risk: a command's answer is lost at the upgrade, and the chef's board stays on "working" (3.6)."""
     q, _ = migrated
     assert q.depth("replies.voice") == 1
-    d = q.dequeue(["replies.voice"])
+    d = q.consume(["replies.voice"])
     reported = from_event(d.event)
     assert reported.key == "v-settled" and reported.channel == "voice"
     assert reported.outcome.status is OutcomeStatus.FAILED
@@ -137,8 +125,8 @@ def test_given_a_voice_outcome_the_board_has_not_got_then_it_waits_in_the_reply_
 def test_given_a_migrated_file_when_opened_again_then_nothing_changes(tmp_path):
     path = tmp_path / "q.db"
     v2_file(path)
-    open_queue(path, clock=Clock_at(NOW)).shutdown()
-    q = open_queue(path, clock=Clock_at(NOW))
+    open_queue(path).shutdown()
+    q = open_queue(path)
     assert q.depth("inbox.zalo") == 2 and q.depth("replies.voice") == 1
     q.shutdown()
 
@@ -152,7 +140,7 @@ def test_given_a_migration_that_fails_then_the_file_stays_at_version_2(tmp_path)
     db.commit()
     db.close()
     with pytest.raises(sqlite3.OperationalError):
-        open_queue(path, clock=Clock_at(NOW))
+        open_queue(path)
     db = sqlite3.connect(path)
     assert db.execute("PRAGMA user_version").fetchone()[0] == 2
     assert db.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 9

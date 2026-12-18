@@ -1,16 +1,15 @@
-"""Move the stores of the Assistant before ADR-0019 into the queue and the journal: `acked.db` and `audit.db`.
+"""Move the stores of the Assistant before ADR-0019 into the journal: `acked.db` and `audit.db`.
 
-Each acked key becomes a done `inbox.zalo` event, so a re-read message is a duplicate and writes nothing (order-intake
-1.2), and a journal row. The queue refuses a key older than its retention period: the reader never goes back further
-than that. The outcome is the key's latest audit row (status, reason, created time, recorded time) when it has one,
-and `done` when it has none: then an order was saved, and the created time is read from the key. Audit rows whose key
-was never acked are left out: that message is read and handled again, as before. So are keys that are not Zalo message
-keys and keys whose latest audit row cannot be read (a time without its offset, or a status that is not an
-`OutcomeStatus`, say): each is logged without the key. Such a message is handled again; if its line was already sent,
-the Order API's idempotency key makes the second send a replay, not a second line.
+Each acked key becomes a journal row; the queue keeps no done events, so a re-read message is handled again and the
+Order API's idempotency key makes a line already sent a replay. The outcome is the key's latest audit row (status,
+reason, created time, recorded time) when it has one, and `done` when it has none: then an order was saved, and the
+created time is read from the key. Audit rows whose key was never acked are left out: that message is read and handled
+again, as before. So are keys that are not Zalo message keys and keys whose latest audit row cannot be read (a time
+without its offset, or a status that is not an `OutcomeStatus`, say): each is logged without the key. Such a message
+is handled again; if its line was already sent, the Order API's idempotency key makes the second send a replay, not a
+second line.
 
-Read only: the old files are not changed. Safe to run at every start; keys already in the queue and rows already in the
-journal are skipped.
+Read only: the old files are not changed. Safe to run at every start; rows already in the journal are skipped.
 """
 
 from __future__ import annotations
@@ -26,10 +25,9 @@ from pathlib import Path
 
 from assistant.contracts.outcome import Outcome, Reported
 from assistant.contracts.outcome_status import OutcomeStatus
-from assistant.contracts.queues import inbox
 from assistant.contracts.zalo_message import CHANNEL, MESSAGE_V1, conversation_key, source_of
 from assistant.events import VN_TZ
-from assistant.intake_queue import CloudEvent, EventQueue
+from assistant.intake_queue import CloudEvent
 from assistant.journal import JournalStore
 
 log = logging.getLogger(__name__)
@@ -95,16 +93,13 @@ def legacy_items(acked_path: Path, audit_path: Path) -> Iterator[Closed]:
             )
 
 
-def import_legacy_stores(
-    queue: EventQueue, journal: JournalStore, acked_path: Path, audit_path: Path, *, clock=time.time
-) -> int:
-    """Returns how many keys were new to the queue."""
+def import_legacy_stores(journal: JournalStore, acked_path: Path, audit_path: Path, *, clock=time.time) -> int:
+    """Returns how many journal rows were new."""
     now = clock()
-    items = list(legacy_items(acked_path, audit_path))
-    done = [(inbox(CHANNEL), c.event, c.settled_at.timestamp() if c.settled_at else now) for c in items]
-    n = queue.import_done(done)
-    for c, (_, _, at) in zip(items, done, strict=True):
-        journal.add(Reported(CHANNEL, c.event.id, c.event.time, c.outcome), at)
+    n = 0
+    for c in legacy_items(acked_path, audit_path):
+        at = c.settled_at.timestamp() if c.settled_at else now
+        n += journal.add(Reported(CHANNEL, c.event.id, c.event.time, c.outcome), at)
     if n:
-        log.info("legacy_stores_imported events=%d", n)
+        log.info("legacy_stores_imported rows=%d", n)
     return n

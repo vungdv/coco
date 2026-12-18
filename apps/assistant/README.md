@@ -97,8 +97,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
-| `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled, the keys of those handled in the last `QUEUE_RETENTION_DAYS`, and the journal of every outcome (the audit log is a view of it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
-| `QUEUE_RETENTION_DAYS` | `7` | How long the key of a handled message is kept, so reading it again does nothing. Must not be less than `BACKFILL_DAYS`. With `BACKFILL_DAYS=0` (the whole history) a message older than this is handled again each time it is read, and the Order API's key stops a second order line; a WARNING `backfill_whole_history` says so. The audit log keeps every row. |
+| `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled (the queue keeps no keys: a message read again is handled again, and the Order API's key stops a second order line), and the journal of every outcome (the audit log is a view of it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
 Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.

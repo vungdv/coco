@@ -33,7 +33,7 @@ class Journal:
     def drain(self) -> int:
         """Write every outcome that waits. Returns how many events were handled."""
         n = 0
-        while (delivery := self._queue.dequeue([JOURNAL])) is not None:
+        while (delivery := self._queue.consume([JOURNAL])) is not None:
             try:
                 self.store.add(from_event(delivery.event), self._clock())
             except ValueError:  # not an outcome: nothing to keep, and it must not hold the queue

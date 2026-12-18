@@ -54,11 +54,11 @@ class VoiceRig:
         queue=None,
         clock=time.time,
     ) -> None:
-        self.queue = queue if queue is not None else InMemoryEventQueue(clock=clock)
+        self.queue = queue if queue is not None else InMemoryEventQueue()
         self.journal = MemoryJournalStore()
         status = LaneStatus("voice", on_status)
         intent = VoiceIntent(ScriptedModel(model), status)
-        self.channel = VoiceChannel(self.queue, source, clock=clock)
+        self.channel = VoiceChannel(self.queue, source, depth=self.queue.depth, clock=clock)
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
             [intent],
             publisher,
@@ -67,7 +67,9 @@ class VoiceRig:
             retry=RetryPolicy(),
             clock=clock,
         )
-        self.runner = Runner(self.queue, self.assistant, statuses=[status], tick_seconds=0.01)
+        self.runner = Runner(
+            self.queue, self.assistant, statuses=[status], tick_seconds=0.01, sleep=self._retry_wait if wait else None
+        )  # the retry's wait is the clock's
         self._status, self._wait = status, wait
         self.poller = self._poller(wait=self._worker_turn)
         self._main: threading.Thread | None = None
@@ -99,12 +101,16 @@ class VoiceRig:
         except Stopped:
             return did
 
+    def _retry_wait(self, seconds: float) -> None:
+        """The runner's wait before a retry: the test's wait, which may be the order to stop."""
+        if self._wait(seconds):
+            self.poller.stop()
+
     def _worker_turn(self, seconds: float) -> bool:
         """The poller's wait. While a command is open this is when the Order Assistant runs: it tries what is due, and
-        the wait is then the one until its retry. True when asked to stop."""
+        a retry's wait is the runner's. True when asked to stop."""
         if self.queue.depth("inbox.voice") and not self.poller.stopping:
-            tried = self.runner.step()
-            seconds = self.queue.due_in("inbox.voice") or (0.0 if tried else seconds)
+            seconds = 0.0 if self.runner.step() else seconds
         if not seconds:
             return self.poller.stopping
         return self._wait(seconds) if self._wait else False

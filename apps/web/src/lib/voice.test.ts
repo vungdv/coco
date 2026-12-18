@@ -5,6 +5,7 @@ import { translate } from '../i18n'
 import { resultText } from './resultText'
 import { listen, speechCtor, type Recognition } from './speech'
 import { lineLabel, normalize, showLines } from './orders'
+import { commandFromReply, type ReplyRow } from './voiceReply'
 import { releaseOutcome, slidToCancel, viewOf, type Tracked, type VoiceCommand, type VoiceRepo, swipedToName } from './voice'
 
 const row = (p: Partial<VoiceCommand> = {}): VoiceCommand =>
@@ -205,3 +206,39 @@ describe('swipe right to the walk-in form (spec v3.2 G2, G5)', () => {
   it('does not fire again while the finger stays past the line', () => expect(swipedToName(100, 190, 200)).toBe(false))
 })
 
+
+describe('the answer on the reply queue (ADR-0026)', () => {
+  const reply = (data: ReplyRow['data'], over: Partial<ReplyRow> = {}): ReplyRow =>
+    ({ queue: 'replies.voice.u1', type: 'assistant.order.outcome.v1', subject: 'c1', data, ...over })
+  const done = { op: 'add', order_id: 'o1', customer_name: 'Lê Hương', quantity: 4, delta: 2 } as const
+
+  it('Given a done outcome, Then the command is done with the Assistant\'s result', () => {
+    expect(commandFromReply(reply({ status: 'done', result: done }))).toMatchObject({ id: 'c1', status: 'done', result: done })
+  })
+  it('Given a failed outcome with a result, Then it is failed with that result', () => {
+    const result = { error: 'ambiguous', candidates: ['Lê Hương', 'Hương Giang'] }
+    expect(commandFromReply(reply({ status: 'failed', result }))).toMatchObject({ status: 'failed', result })
+  })
+  it('Given an outcome with no result that is not done, Then the board still gets a reason it can show', () => {
+    expect(commandFromReply(reply({ status: 'not_applied', reason: 'no_open_order' })))
+      .toMatchObject({ status: 'failed', result: { error: 'assistant_error', detail: 'no_open_order' } })
+    expect(commandFromReply(reply({ status: 'retry_cap' })))
+      .toMatchObject({ result: { error: 'assistant_error', detail: 'retry_cap' } })
+  })
+  it('Given a row that is not a voice answer, Then it is ignored', () => {
+    expect(commandFromReply(reply({ status: 'done' }, { queue: 'inbox.voice' }))).toBeNull()
+    expect(commandFromReply(reply({ status: 'done' }, { type: 'other' }))).toBeNull()
+    expect(commandFromReply(reply({ status: 'done' }, { subject: null }))).toBeNull()
+    expect(commandFromReply(reply(null))).toBeNull()
+  })
+  it('Given an answer after the command was sent, Then the tracker moves it to done and stops asking', async () => {
+    vi.useFakeTimers(); vi.setSystemTime(0)
+    const { repo, push } = fakeRepo()
+    let list: Tracked[] = []
+    const tracker = createCommandTracker(repo, l => { list = l })
+    await tracker.send('Lê Hương 2', '2026-11-28')
+    push(commandFromReply(reply({ status: 'done', result: done }))!)
+    expect(list[0]).toMatchObject({ status: 'done', result: done })
+    vi.useRealTimers()
+  })
+})

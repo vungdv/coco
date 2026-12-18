@@ -67,7 +67,7 @@ select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c
 select is((select array_agg(c.relname::text order by c.relname) from pg_attribute a
   join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r' and a.attname = 'restaurant_id' and a.attnotnull),
-  array['api_keys', 'order_lines', 'orders', 'restaurant_members', 'voice_commands'],
+  array['api_keys', 'event_queue', 'order_lines', 'orders', 'restaurant_members', 'voice_commands'],
   'Q-SEC-8: every table of restaurant data has a required restaurant_id');
 select is((select count(*)::int from pg_attrdef d join pg_class c on c.oid = d.adrelid
   join pg_namespace n on n.oid = c.relnamespace
@@ -79,7 +79,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
 select is((select array_agg(p.proname::text order by p.proname) from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')),
-  array['add_order', 'apply_order_command', 'my_restaurant_id', 'set_delivered'],
+  array['add_order', 'apply_order_command', 'my_restaurant_id', 'publish_voice_event', 'set_delivered'],
   'Q-SEC-8: the staff entry points that bypass RLS are exactly the reviewed ones (each tested below)');
 select is((select array_agg(p.proname::text order by p.proname) from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace

@@ -9,7 +9,8 @@ select is((select array_agg(grantee || ' ' || table_name || ' ' || privilege_typ
   from information_schema.role_table_grants
   where table_schema = 'public' and grantee in ('anon', 'authenticated')),
   array['anon order_lines SELECT', 'anon orders SELECT',
-        'authenticated order_lines SELECT', 'authenticated orders SELECT', 'authenticated voice_commands SELECT'],
+        'authenticated event_queue SELECT', 'authenticated order_lines SELECT', 'authenticated orders SELECT',
+        'authenticated voice_commands SELECT'],
   'table privileges: only reads of the read model and of one''s own commands');
 select is((select array_agg(grantee || ' ' || table_name || '.' || column_name || ' ' || privilege_type
     order by grantee, table_name, column_name, privilege_type)

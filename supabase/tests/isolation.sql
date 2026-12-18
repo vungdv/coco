@@ -79,7 +79,7 @@ select is((select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.
 select is((select array_agg(p.proname::text order by p.proname) from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prosecdef and has_function_privilege('authenticated', p.oid, 'execute')),
-  array['add_order', 'apply_order_command', 'my_restaurant_id', 'publish_voice_event', 'set_delivered'],
+  array['add_order', 'apply_order_command', 'cancel_voice_command', 'my_restaurant_id', 'send_voice_command', 'set_delivered'],
   'Q-SEC-8: the staff entry points that bypass RLS are exactly the reviewed ones (each tested below)');
 select is((select array_agg(p.proname::text order by p.proname) from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace

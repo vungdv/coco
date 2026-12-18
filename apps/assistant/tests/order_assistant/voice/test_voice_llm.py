@@ -32,7 +32,9 @@ def scripted(text: str):
 
     def read(transcript: str, timeout: float | None = None):
         case = VoiceCase(Command("c1", transcript, "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)))
-        return parse_answer(intent.ask(case, timeout).model_dump(exclude_unset=True))
+        request = intent.get_request(case)
+        answer = intent.model.ask(request.query, request.instructions, request.prompt, timeout=timeout)
+        return parse_answer(answer.model_dump(exclude_unset=True))
 
     return read, seen
 

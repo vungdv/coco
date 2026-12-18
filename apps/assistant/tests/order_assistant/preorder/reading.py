@@ -1,4 +1,4 @@
-"""One Zalo message through the `zalo` intent, as the worker does it (admit, then guard, ask, check, resolve), with
+"""One Zalo message through the `zalo` intent, as the worker does it (get_request, ask, plan), with
 the outcome named by what happened: an order, an unclear message (a note, spec preorder 2.6) and its reason, not
 an order, or a failure and its kind. Test support only."""
 
@@ -7,7 +7,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from assistant.events import FailureKind, Message, Op, Order
-from assistant.order_assistant import RetryableFailure
+from assistant.order_assistant import ModelRequest, RetryableFailure
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.prompt import PreorderAnswer
@@ -52,15 +52,20 @@ class Answer:
 
 
 class ScriptedPreorder(PreorderIntent):
-    """The `zalo` intent with the model call replaced by one scripted answer (or error). Everything before and after
-    the call is the real intent; it records what the call was asked about."""
+    """The `zalo` intent with a model that gives one scripted answer (or error). Everything before and after the call
+    is the real intent; it records what the call was asked about."""
 
     def __init__(self, out: Answer | Exception | None = None, **kwargs) -> None:
-        super().__init__(None, LaneStatus("zalo"), **kwargs)  # type: ignore[arg-type]
+        super().__init__(self, LaneStatus("zalo"), **kwargs)  # it is its own model: `ask` below
         self.out, self.created, self.day, self.calls = out, None, None, 0
 
-    def ask(self, case: PreorderCase, timeout: float | None) -> PreorderAnswer:
-        self.created, self.day = case.created, case.day
+    def get_request(self, case: PreorderCase):
+        step = super().get_request(case)
+        if isinstance(step, ModelRequest):
+            self.created, self.day = case.created, case.day
+        return step
+
+    def ask(self, query, instructions, prompt, *, timeout=None) -> PreorderAnswer:
         self.calls += 1
         if isinstance(self.out, Exception):
             raise self.out
@@ -71,14 +76,12 @@ class ScriptedPreorder(PreorderIntent):
 
 def extract_now(intent: PreorderIntent, message: Message) -> OrderExtracted | Unclear | NotAnOrder | ExtractFailed:
     case = PreorderCase.of(message)
-    result = intent.admit(case)
-    if result is None:
-        try:
-            result = read_line(intent, case)
-        except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
-            result = intent.model_failed(case, error)
-        except Exception as error:  # as the worker hands a bug to the intent
-            result = intent.crashed(case, "read", False, error)
+    try:
+        result = read_line(intent, case)
+    except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
+        result = intent.model_failed(case, error)
+    except Exception as error:  # as the worker hands a bug to the intent
+        result = intent.crashed(case, "read", False, error)
     if isinstance(result, Order) and result.unclear:
         assert result.op is Op.NOTE and result.qty is None
         return Unclear(result.key, result.unclear, result)

@@ -247,7 +247,9 @@ def read(model, transcript="x"):
     """The intent's use of the model: ask about a command and read the answer, as the worker does."""
     intent = VoiceIntent(model, LaneStatus("voice"))
     case = VoiceCase(command(transcript))
-    return intent.check(case, intent.ask(case, None))
+    request = intent.get_request(case)
+    answer = model.ask(request.query, request.instructions, request.prompt)
+    return parse_answer(answer.model_dump(exclude_unset=True))
 
 
 def test_given_a_model_when_the_voice_intent_asks_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5

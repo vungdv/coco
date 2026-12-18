@@ -35,9 +35,10 @@ from assistant.events import (
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
-from assistant.order_assistant import OrderAssistant, Runner
+from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
+from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import PipelineStatus
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 
@@ -84,18 +85,22 @@ class ScriptedIntent(PreorderIntent):
     }
 
     def __init__(self, status: PipelineStatus, **kwargs) -> None:
-        super().__init__(None, status, **kwargs)  # type: ignore[arg-type]
+        super().__init__(self, status, **kwargs)  # it is its own model: `ask` below
         self.script: dict[str, list[object]] = {}
         self.calls: list[str] = []
         self.sender_ids: list[str] = []
 
-    def guard(self, case):
-        return None
+    def get_request(self, case):
+        step = super().get_request(case)
+        if isinstance(step, Outcome) and step.status == OutcomeStatus.SKIPPED:
+            return step  # the real skips; the text checks are scripted away
+        self.case = case
+        return ModelRequest(PREORDER_QUERY, "", "")
 
-    def ask(self, case, timeout):
-        k = short(case.message.key)
+    def ask(self, query, instructions, prompt, *, timeout=None):
+        k = short(self.case.message.key)
         self.calls.append(k)
-        self.sender_ids.append(case.message.sender_id)
+        self.sender_ids.append(self.case.message.sender_id)
         outcomes = self.script.get(k)
         out = outcomes.pop(0) if outcomes else "order"
         if out == "crash":
@@ -106,11 +111,10 @@ class ScriptedIntent(PreorderIntent):
             raise self.ERRORS[out]("boom")
         return out
 
-    def check(self, case, answer):
-        return not_an_order("receipt") if answer == "none" else answer
-
-    def resolve(self, case, checked):
-        return order(case.message.key, checked if isinstance(checked, Op) else Op.ADD)
+    def plan(self, case, answer):
+        if answer == "none":
+            return not_an_order("receipt")
+        return order(case.message.key, answer if isinstance(answer, Op) else Op.ADD)
 
 
 class FakePublisher:

@@ -75,19 +75,15 @@ def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_st
     from assistant.events import MessageReceived
     from assistant.intake_queue import open_queue
 
-    class Sink:
-        def notify(self, event):
-            pass
-
     db = tmp_path / "intake.db"
     q = open_queue(db)
-    channel = ZaloChannel(q, Sink())
+    channel = ZaloChannel(q)
     a = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
     channel.notify(MessageReceived(a.poll().messages[0]))  # the first message was enqueued, handled and acked
     q.ack(q.consume(["inbox.zalo"]))
     q.shutdown()
     q2 = open_queue(db)  # new process
-    channel = ZaloChannel(q2, Sink())
+    channel = ZaloChannel(q2)
     b = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
     for m in b.poll().messages:  # both are read again; the queue keeps no keys, so both are published
         channel.notify(MessageReceived(m))

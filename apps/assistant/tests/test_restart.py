@@ -122,7 +122,7 @@ class Process:
             [ScriptedIntent(model, board)], Publisher(), Journal(self.q, self.store), max_attempts=max_attempts
         )
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
-        self.channel = ZaloChannel(self.q, self.runner)
+        self.channel = ZaloChannel(self.q)
         self.recovery = self.q.recovered
 
     def read(self, *messages: Message) -> None:

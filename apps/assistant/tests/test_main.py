@@ -20,8 +20,8 @@ from tests.config_env import CLOUDFLARE_ENV, env
 def test_wiring(tmp_path):
     app = build(Config.from_env(env(tmp_path)))
     assert isinstance(app.reader, ZaloReader)
-    # the reader reports to the Zalo channel, which puts messages in the queue the Order Assistant takes from
-    assert app.reader._mediator is app.channel and app.channel._consumer is app.runner
+    # the reader reports to the Zalo channel, which puts messages and reader states in the queue the runner takes from
+    assert app.reader._mediator is app.channel
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
     assert app.runner.queue is app.queue and app.channel._queue is app.queue
     assert list(app.assistant.intents) == ["inbox.voice", "inbox.zalo"] and app.voice.channel._queue is app.queue

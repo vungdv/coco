@@ -31,6 +31,7 @@ class App:
         try:
             if self.queue.recovered:  # the queue put them back at open: finish what an unclean exit cut off
                 log.warning("queue_recovered requeued=%d", self.queue.recovered)
+            self.runner.drop_stale_states()  # before the reader starts, so it drops none of this run's
             self.status.emit()
             try:
                 self.voice.start()

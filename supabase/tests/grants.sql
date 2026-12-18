@@ -9,16 +9,13 @@ select is((select array_agg(grantee || ' ' || table_name || ' ' || privilege_typ
   from information_schema.role_table_grants
   where table_schema = 'public' and grantee in ('anon', 'authenticated')),
   array['anon order_lines SELECT', 'anon orders SELECT',
-        'authenticated event_queue SELECT', 'authenticated order_lines SELECT', 'authenticated orders SELECT',
-        'authenticated voice_commands SELECT'],
-  'table privileges: only reads of the read model and of one''s own commands');
+        'authenticated event_queue SELECT', 'authenticated order_lines SELECT', 'authenticated orders SELECT'],
+  'table privileges: only reads of the read model and of one''s own answers');
 select is((select array_agg(grantee || ' ' || table_name || '.' || column_name || ' ' || privilege_type
     order by grantee, table_name, column_name, privilege_type)
   from information_schema.column_privileges
   where table_schema = 'public' and grantee in ('anon', 'authenticated') and privilege_type <> 'SELECT'),
-  array['authenticated voice_commands.delivery_date INSERT', 'authenticated voice_commands.status UPDATE',
-        'authenticated voice_commands.transcript INSERT'],
-  'column privileges: queue a command and dismiss it, nothing else');
+  null, 'column privileges: none; a command is sent through send_voice_command, not written to a table');
 
 -- Edge cases: TRUNCATE ignores RLS, so it must be refused outright
 set local role authenticated;

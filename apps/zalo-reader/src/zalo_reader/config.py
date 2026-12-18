@@ -29,6 +29,7 @@ class ReaderConfig:
     zalo_url: str = "https://chat.zalo.me"
     pw_session: str = "zalo"
     pw_profile_dir: Path = Path("./data/browser-profile")
+    browser_headed: bool = False  # headless by default; set BROWSER_HEADED=true to see the window (first QR login)
     browser_max_restarts: int = 3
     backfill_max_steps: int = 500
     backfill_settle_seconds: float = 0.6
@@ -51,6 +52,7 @@ class ReaderConfig:
             zalo_url=get("ZALO_URL", d.zalo_url),
             pw_session=get("PW_SESSION", d.pw_session),
             pw_profile_dir=Path(get("PW_PROFILE_DIR", d.pw_profile_dir)),
+            browser_headed=get("BROWSER_HEADED", d.browser_headed).strip().lower() in ("1", "true", "yes"),
             browser_max_restarts=int(get("BROWSER_MAX_RESTARTS", d.browser_max_restarts)),
             backfill_max_steps=int(get("BACKFILL_MAX_STEPS", d.backfill_max_steps)),
             backfill_settle_seconds=float(get("BACKFILL_SETTLE_SECONDS", d.backfill_settle_seconds)),

@@ -1,4 +1,4 @@
-"""Thin wrapper over `playwright-cli`: headed, persistent session, bounded timeouts, restart counting.
+"""Thin wrapper over `playwright-cli`: headless by default (headed on request), persistent session, bounded timeouts, restart counting.
 
 Ported from the zalo-adater spike.
 
@@ -74,8 +74,9 @@ class BrowserDriver:
         if self.is_open():
             return
         log.warning("browser_session_missing session=%s", self.s.pw_session)
+        head = ["--headed"] if self.s.browser_headed else []
         self._call(
-            self._sess("open", self.s.zalo_url, "--headed", "--persistent", f"--profile={self.s.pw_profile_dir}"),
+            self._sess("open", self.s.zalo_url, *head, "--persistent", f"--profile={self.s.pw_profile_dir}"),
             OPEN_TIMEOUT_SECONDS,
         )
 

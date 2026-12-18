@@ -47,6 +47,8 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between tries when the queue cannot be reached. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
+Chrome runs headless. To see the window (the first QR login), set `BROWSER_HEADED=true`, log in, then remove it; the login stays in the profile.
+
 Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.
 
 Message text and the API key are never written to the log.

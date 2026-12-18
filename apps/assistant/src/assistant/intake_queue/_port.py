@@ -21,6 +21,11 @@ class StateError(RuntimeError):
     """An operation was asked of an event that is not the one in flight under that object (a bug in the caller)."""
 
 
+class QueueUnavailable(RuntimeError):
+    """The queue cannot be reached, or refuses our credentials: every call would fail alike (a systemic failure).
+    Only an adapter whose store is remote raises it."""
+
+
 class EventQueue(Protocol):
     """Broker-agnostic message queue interface."""
 

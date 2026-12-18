@@ -98,6 +98,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
 | `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled (the queue keeps no keys: a message read again is handled again, and the Order API's key stops a second order line), and the journal of every outcome (the audit log is a view of it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
+| `QUEUE_BACKEND` | `sqlite` | Where the queue lives: `sqlite` (the file above) or `supabase` (the Event Queue API, for the restaurant of `SUPABASE_API_KEY`; ADR-0026). The journal stays in the SQLite file in both cases. Switch a shop only after its SQLite queue is empty: nothing is copied. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
 Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.

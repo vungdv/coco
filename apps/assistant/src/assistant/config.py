@@ -33,6 +33,7 @@ class PipelineConfig:
     include_own_messages: bool = False
     queue_db_path: Path = Path("./data/intake.db")
     audit_db_path: Path = Path("./data/audit.db")  # before ADR-0019: read once, moved into the queue
+    queue_backend: str = "sqlite"  # "sqlite": the file at queue_db_path; "supabase": the Event Queue API (ADR-0026)
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> PipelineConfig:
@@ -44,9 +45,12 @@ class PipelineConfig:
             include_own_messages=env_bool(e.get("INCLUDE_OWN_MESSAGES"), d.include_own_messages),
             queue_db_path=Path(e.get("QUEUE_DB_PATH") or d.queue_db_path),
             audit_db_path=Path(e.get("AUDIT_DB_PATH") or d.audit_db_path),
+            queue_backend=(e.get("QUEUE_BACKEND") or d.queue_backend).strip().lower(),
         )
         if cfg.max_attempts < 1:
             raise ValueError("MAX_ATTEMPTS must be at least 1")
+        if cfg.queue_backend not in ("sqlite", "supabase"):
+            raise ValueError("QUEUE_BACKEND must be sqlite or supabase")
         return cfg
 
 

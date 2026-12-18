@@ -9,8 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from assistant.intake_queue._event import CloudEvent
-from assistant.intake_queue._port import EventQueue, StateError
+from assistant.intake_queue._port import EventQueue, QueueUnavailable, StateError
 from assistant.intake_queue._sqlite import SCHEMA_VERSION, SchemaVersionError, SqliteEventQueue
+from assistant.intake_queue._supabase import SupabaseEventQueue
 
 
 def open_queue(path: str | Path) -> SqliteEventQueue:
@@ -23,7 +24,9 @@ __all__ = [
     "CloudEvent",
     "EventQueue",
     "SchemaVersionError",
+    "QueueUnavailable",
     "SqliteEventQueue",
     "StateError",
+    "SupabaseEventQueue",
     "open_queue",
 ]

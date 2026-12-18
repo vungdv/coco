@@ -109,3 +109,14 @@ def test_given_an_unknown_voice_provider_then_start_fails_naming_the_setting(tmp
 def test_given_voice_hosted_without_credentials_then_start_fails_naming_it(tmp_path, missing):  # voice 9.3
     with pytest.raises(ValueError, match=missing):
         Config.from_env(env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **(CLOUDFLARE_ENV | {missing: ""})))
+
+
+def test_given_no_queue_backend_then_the_queue_is_the_sqlite_file(tmp_path):
+    """Risk: a shop that did not ask for Supabase starts using it, and its waiting messages are left behind."""
+    assert Config.from_env(env(tmp_path)).pipeline.queue_backend == "sqlite"
+
+
+def test_given_queue_backend_supabase_then_it_is_chosen_and_an_unknown_one_is_refused(tmp_path):
+    assert Config.from_env(env(tmp_path, QUEUE_BACKEND="Supabase")).pipeline.queue_backend == "supabase"
+    with pytest.raises(ValueError, match="QUEUE_BACKEND"):
+        Config.from_env(env(tmp_path, QUEUE_BACKEND="kafka"))

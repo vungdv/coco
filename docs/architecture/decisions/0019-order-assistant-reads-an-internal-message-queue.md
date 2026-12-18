@@ -1,6 +1,6 @@
 # ADR-0019: One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it
 
-- Status: Accepted; its queue is amended by [ADR-0021](0021-intake-queue-is-a-generic-event-queue.md) (rule 4, outcome routing, dead letters and retention)
+- Status: Accepted; its queue is amended by [ADR-0021](0021-intake-queue-is-a-generic-event-queue.md) (rule 4, outcome routing, dead letters and retention) and by [ADR-0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) (no retention at all)
 - Date: 2026-12-12, revised 2026-12-13 (the model gets no tools; Pydantic AI runs the model call; trimmed to the decision and the migration plan, with the detail listed per slice); accepted 2026-12-13
 
 ## Context and problem statement

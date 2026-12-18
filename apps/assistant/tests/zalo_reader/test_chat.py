@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 from assistant.events import ReaderStatus
@@ -172,7 +174,7 @@ class Clock:
 
 
 def poller(page, target=TARGET, **kw):
-    adapter = ZaloWebAdapter(page, "js")
+    adapter = ZaloWebAdapter(page, "js", backfill_time=timedelta(0))
     op = FakeOpener(page, **kw)
     clock = Clock()
     return TargetedPoller(adapter, op, target, clock=clock), op, clock  # type: ignore[arg-type]
@@ -252,7 +254,7 @@ def test_a_click_that_does_not_open_the_chat_backs_off():
             self.calls += 1
             return True  # clicked, but the page does not change
 
-    adapter = ZaloWebAdapter(page, "js")
+    adapter = ZaloWebAdapter(page, "js", backfill_time=timedelta(0))
     op, clock = ClickNoEffect(page), Clock()
     p = TargetedPoller(adapter, op, TARGET, clock=clock)  # type: ignore[arg-type]
     p.poll()

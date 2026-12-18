@@ -3,3 +3,5 @@ project_id = "bep-phuong-bac"
 verify_jwt = false # authenticated by x-api-key instead
 [functions.voice-commands]
 verify_jwt = false # authenticated by x-api-key instead
+[functions.event-queue]
+verify_jwt = false # authenticated by x-api-key instead

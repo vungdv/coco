@@ -48,7 +48,7 @@ class PipelineState(StrEnum):
 
     @classmethod
     def for_publisher(cls, status: int | None) -> PipelineState:
-        """The state for a send the Order API or the Voice Command API refused, from its HTTP status (None: no
+        """The state for a send the Order API or the queue refused, from its HTTP status (None: no
         answer): 401 or 403 is a key that is wrong or revoked, anything else an API that is down or overloaded."""
         return cls.PUBLISHER_UNAUTHORIZED if status in (401, 403) else cls.PUBLISHER_UNAVAILABLE
 

@@ -1,22 +1,21 @@
-"""Crash and restart of the voice lane on a real SQLite queue file (order-intake slice 2 exit criteria).
+"""Crash and restart of the voice lane on the in-memory event queue (order-intake slice 2 exit criteria).
 
-A `Board` plays `voice_commands` and the Voice Command API: claim with the 2-minute lease, and a report only while a
-command is `processing`. A `Ledger` plays the Order API: one line per `(source, external_id)`, a replay answers the
-stored line. An unclean exit is a `Crash` (a BaseException, which the handler does not catch) followed by a new
-process on the same file: a new queue, a new channel and Order Assistant, `recover()`. Every test
-ends with no command left on "working" and at most one line per command.
+A `Board` plays the chef and the browser: it offers each command, takes its answer, and keeps a command "working"
+until it is answered. A `Ledger` plays the Order API: one line per `(source, external_id)`, a replay answers the stored
+line. An unclean exit is a `Crash` (a BaseException, which the handler does not catch) followed by a new process on the
+same queue, where what was in flight is ready again. Every test ends with no command left on "working" and at most one
+line per command.
 """
 
 from __future__ import annotations
 
-import sqlite3
 from datetime import datetime
 
 import pytest
 
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, OrderPublished
-from assistant.intake_queue import open_queue
+from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.model_adapter import ModelUnavailable
 from tests.order_assistant.voice_rig import VoiceRig
@@ -105,23 +104,16 @@ class Model:
 
 
 class Shop:
-    """One Assistant process after another on the same queue file."""
+    """One Assistant process after another on the same queue."""
 
-    def __init__(self, tmp_path, board, ledger, max_attempts=5):
-        self.path, self.board, self.ledger, self.max_attempts = (
-            tmp_path / "data" / "intake.db",
-            board,
-            ledger,
-            max_attempts,
-        )
+    def __init__(self, board, ledger, max_attempts=5):
+        self.board, self.ledger, self.max_attempts = board, ledger, max_attempts
         self.clock = board.clock
-        self.queue = None
+        self.queue = InMemoryEventQueue()
 
     def start(self, model, wait=None):
-        if self.queue is not None:
-            self.queue.shutdown()
-        self.queue = open_queue(self.path)
-        worker = VoiceRig(
+        self.queue.restart()  # a new process: what the dead one had in flight is ready again
+        return VoiceRig(
             self.board,
             model,
             self.ledger,
@@ -130,7 +122,6 @@ class Shop:
             queue=self.queue,
             clock=self.clock,
         )
-        return worker
 
     def run_until_crash(self, model):
         with pytest.raises(Crash):
@@ -140,13 +131,11 @@ class Shop:
         self.queue.shutdown()
 
     def row(self, id_: str, queue: str = "inbox.voice") -> str | None:
-        """The stored event's state, "ready" or "inflight", read from the file; None when it was acked."""
-        db = sqlite3.connect(self.path)
-        try:
-            row = db.execute("SELECT inflight FROM event WHERE queue = ? AND id = ?", (queue, id_)).fetchone()
-        finally:
-            db.close()
-        return None if row is None else ("inflight" if row[0] else "ready")
+        """The stored event's state, "ready" or "inflight"; None when it was acked."""
+        ids = [e.id for e in self.queue.events(queue)]
+        if id_ not in ids:
+            return None
+        return "inflight" if ids[0] == id_ and self.queue.inflight(queue) else "ready"
 
 
 @pytest.fixture
@@ -154,13 +143,11 @@ def clock():
     return Clock()
 
 
-def test_given_a_crash_after_the_post_when_restarted_in_time_then_the_model_is_asked_again_and_it_is_acked_done(
-    tmp_path, clock
-):
+def test_given_a_crash_after_the_post_when_restarted_in_time_then_the_model_is_asked_again_and_it_is_acked_done(clock):
     """Risk: the restart writes a second line, or leaves the chef on "working" (7.1, 7.2). The worker's state is in
     memory, so the model is asked again; the line keeps its key, so the ledger replays it."""
     board, ledger = Board(clock, "c1"), Ledger(clock, crash_after_store=1)
-    shop = Shop(tmp_path, board, ledger)
+    shop = Shop(board, ledger)
     shop.run_until_crash(Model(TOTAL))
     clock.t += 30
     model = Model(TOTAL)
@@ -175,12 +162,10 @@ def test_given_a_crash_after_the_post_when_restarted_in_time_then_the_model_is_a
     reason="the worker's state is in memory (3.task-worker-refactor): after a restart it no longer knows a line was "
     "sent, so the chef reads assistant_error, not result_unknown. Needs a durable worker state.",
 )
-def test_given_a_crash_after_the_post_when_restarted_after_the_deadline_then_the_board_shows_result_unknown(
-    tmp_path, clock
-):
+def test_given_a_crash_after_the_post_when_restarted_after_the_deadline_then_the_board_shows_result_unknown(clock):
     """Risk: the chef is told "failed" for a change that is stored, or a stale command is sent again (3.8)."""
     board, ledger = Board(clock, "c1"), Ledger(clock, crash_after_store=1)
-    shop = Shop(tmp_path, board, ledger)
+    shop = Shop(board, ledger)
     shop.run_until_crash(Model(TOTAL))
     clock.t += 600
     shop.start(Model(TOTAL)).run_once()
@@ -194,12 +179,10 @@ def test_given_a_crash_after_the_post_when_restarted_after_the_deadline_then_the
     shop.finish()
 
 
-def test_given_a_crash_before_anything_was_sent_when_restarted_after_the_deadline_then_it_fails_with_no_line(
-    tmp_path, clock
-):
+def test_given_a_crash_before_anything_was_sent_when_restarted_after_the_deadline_then_it_fails_with_no_line(clock):
     """Risk: a command from long ago is carried out on a day the chef no longer looks at (3.2, 7.5)."""
     board, ledger = Board(clock, "c1"), Ledger(clock)
-    shop = Shop(tmp_path, board, ledger)
+    shop = Shop(board, ledger)
     shop.run_until_crash(Model(Crash()))
     clock.t += 600
     shop.start(Model(TOTAL)).run_once()
@@ -209,12 +192,10 @@ def test_given_a_crash_before_anything_was_sent_when_restarted_after_the_deadlin
     shop.finish()
 
 
-def test_given_a_crash_between_the_outcome_and_the_answer_when_restarted_then_the_stored_result_is_sent_once(
-    tmp_path, clock
-):
+def test_given_a_crash_between_the_outcome_and_the_answer_when_restarted_then_the_stored_result_is_sent_once(clock):
     """Risk: the chef stays on "working" although the line is stored, or the restart writes it again (3.6)."""
     board, ledger = Board(clock, "c1", crash_on_finish=1), Ledger(clock)
-    shop = Shop(tmp_path, board, ledger)
+    shop = Shop(board, ledger)
     shop.run_until_crash(Model(TOTAL))
     assert shop.row("c1") is None and shop.queue.depth("replies.voice") == 1
     clock.t += 600  # the deadline is for the work; a stored result is acked whenever the Assistant is back
@@ -225,12 +206,10 @@ def test_given_a_crash_between_the_outcome_and_the_answer_when_restarted_then_th
     shop.finish()
 
 
-def test_given_a_clean_stop_while_waiting_for_a_retry_when_restarted_then_no_try_is_counted_and_it_is_done(
-    tmp_path, clock
-):
+def test_given_a_clean_stop_while_waiting_for_a_retry_when_restarted_then_no_try_is_counted_and_it_is_done(clock):
     """Risk: a stop loses the command or spends one of its tries (1.3, 6.5)."""
     board, ledger = Board(clock, "c1"), Ledger(clock)
-    shop = Shop(tmp_path, board, ledger)
+    shop = Shop(board, ledger)
     shop.start(Model(ModelUnavailable("down")), wait=lambda _: True).run()
     assert shop.row("c1") == "ready"
     clock.t += 10
@@ -244,10 +223,10 @@ def test_given_a_clean_stop_while_waiting_for_a_retry_when_restarted_then_no_try
     reason="the tries are counted in the worker's memory (3.task-worker-refactor): a command that crashes every start "
     "is never given up. Needs a durable worker state.",
 )
-def test_given_a_command_that_crashes_every_start_then_it_is_given_up_after_the_last_try_and_reported(tmp_path, clock):
+def test_given_a_command_that_crashes_every_start_then_it_is_given_up_after_the_last_try_and_reported(clock):
     """Risk: one command crashes the Assistant at every start and blocks every later one (1.4)."""
     board, ledger = Board(clock, "c1", "c2"), Ledger(clock)
-    shop = Shop(tmp_path, board, ledger, max_attempts=3)
+    shop = Shop(board, ledger, max_attempts=3)
     for _ in range(3):
         shop.run_until_crash(Model(Crash()))
     shop.start(Model(TOTAL)).run_once()  # recover() gave c1 up: its ack goes first
@@ -258,13 +237,11 @@ def test_given_a_command_that_crashes_every_start_then_it_is_given_up_after_the_
     shop.finish()
 
 
-def test_given_a_restart_then_a_command_the_lease_gives_out_again_is_handled_again_and_makes_no_second_line(
-    tmp_path, clock
-):
-    """Risk: the board's re-offer of a command after the lease writes a second line (3.9, 7.2). The queue keeps no
-    keys: the command is handled again, and the ledger's idempotency key makes its line a replay."""
+def test_given_a_restart_then_a_command_the_lease_gives_out_again_is_handled_again_and_makes_no_second_line(clock):
+    """Risk: a command offered again writes a second line (3.9, 7.2). The queue keeps no keys: the command is handled
+    again, and the ledger's idempotency key makes its line a replay."""
     board, ledger = Board(clock, "c1"), Ledger(clock)
-    shop = Shop(tmp_path, board, ledger)
+    shop = Shop(board, ledger)
     shop.start(Model(TOTAL)).run_once()
     board.rows["c1"]["status"] = "processing"  # the board lost the result and gives the command out again
     clock.t += LEASE + 1

@@ -1,4 +1,4 @@
-"""The `voice` intent's settings, and the voice channel's claim interval (spec v3 §5.3)."""
+"""The `voice` intent's settings (spec v3 §5.3)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ class VoiceConfig:
     cloudflare_account_id: str = ""
     cloudflare_api_token: str = field(default="", repr=False)
     llm_timeout_seconds: float = 15.0
-    poll_seconds: float = 2.0
 
     def __post_init__(self) -> None:
         # 9.3: the provider and its credentials are checked at start, voice being always on
@@ -57,5 +56,4 @@ class VoiceConfig:
             cloudflare_account_id=(e.get("CLOUDFLARE_ACCOUNT_ID") or "").strip(),
             cloudflare_api_token=(e.get("CLOUDFLARE_API_TOKEN") or "").strip(),
             llm_timeout_seconds=float(e.get("VOICE_LLM_TIMEOUT_SECONDS") or d.llm_timeout_seconds),
-            poll_seconds=float(e.get("VOICE_POLL_SECONDS") or d.poll_seconds),
         )

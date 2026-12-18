@@ -1,14 +1,12 @@
 """The event queue port's contract (ADR-0021): what any standard queue offers (publish, consume, ack, nack, shutdown),
-run on the SQLite queue and the in-memory fake alike. A "restart" reopens the SQLite file in a new instance; the fake
-keeps its memory, which plays the file.
+run on the in-memory fake and, with `-m supabase`, on the Supabase queue. A "restart" is a new adapter on the same store
+after the dead one's leases ran out; the fake keeps its memory, which plays the store.
 
 Each test names the situation, the risk it protects against, and the order-intake criterion it verifies.
 """
 
 from __future__ import annotations
 
-import os
-import stat
 import threading
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,12 +15,9 @@ import pytest
 
 from assistant.events import VN_TZ
 from assistant.intake_queue import (
-    SCHEMA_VERSION,
     CloudEvent,
-    SchemaVersionError,
     StateError,
     SupabaseEventQueue,
-    open_queue,
 )
 from assistant.intake_queue.testing import InMemoryEventQueue
 from tests.intake_queue.local_supabase import LocalSupabase
@@ -49,21 +44,15 @@ class Rig:
     supabase: LocalSupabase | None = None
 
     def open(self):
-        if self.kind == "sqlite":
-            self.q = open_queue(self.path)
-        elif self.kind == "supabase":
+        if self.kind == "supabase":
             self.q = SupabaseEventQueue(self.supabase.url, self.supabase.api_key, poll_interval=0.05)
         elif self.q is None:
             self.q = InMemoryEventQueue()
         return self.q
 
     def restart(self):
-        """A new process on the same store. The SQLite queue reopens its file; the Supabase queue is a new adapter
-        after its leases ran out; the fake keeps its memory."""
-        if self.kind == "sqlite":
-            self.q.shutdown()
-            self.q = None
-            return self.open()
+        """A new process on the same store. The Supabase queue is a new adapter after its leases ran out; the fake keeps
+        its memory."""
         if self.kind == "supabase":
             self.q.shutdown()
             self.supabase.let_leases_run_out()
@@ -72,7 +61,7 @@ class Rig:
         return self.q
 
 
-@pytest.fixture(params=["sqlite", "memory", pytest.param("supabase", marks=pytest.mark.supabase)])
+@pytest.fixture(params=["memory", pytest.param("supabase", marks=pytest.mark.supabase)])
 def rig(request, tmp_path):
     supabase = None
     if request.param == "supabase":
@@ -81,7 +70,7 @@ def rig(request, tmp_path):
     r = Rig(request.param, tmp_path / "queue.db", supabase=supabase)
     r.open()
     yield r
-    if r.kind in ("sqlite", "supabase"):
+    if r.kind == "supabase":
         r.q.shutdown()
 
 
@@ -289,46 +278,3 @@ def test_given_any_json_data_then_the_queue_stores_it_without_reading_it(q):
         d = q.consume(["a"])
         assert d.data == data
         q.ack(d)
-
-
-# --- SQLite only --------------------------------------------------------------------------------------------------
-
-
-def test_given_a_new_file_then_only_its_owner_can_read_it(tmp_path):
-    """Risk: message text is readable by other users of the machine (Q-SEC)."""
-    q = open_queue(tmp_path / "data" / "q.db")
-    assert stat.S_IMODE(os.stat(tmp_path / "data" / "q.db").st_mode) == 0o600
-    q.shutdown()
-
-
-def test_given_an_existing_loose_file_then_it_is_tightened(tmp_path):
-    path = tmp_path / "q.db"
-    path.touch()
-    path.chmod(0o644)
-    open_queue(path).shutdown()
-    assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
-
-
-def test_given_a_new_file_then_it_is_stamped_with_the_schema_version_once(tmp_path):
-    import sqlite3
-
-    open_queue(tmp_path / "q.db").shutdown()
-    open_queue(tmp_path / "q.db").shutdown()
-    db = sqlite3.connect(tmp_path / "q.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 6
-
-
-def test_given_a_file_from_a_newer_version_then_it_is_refused_untouched(tmp_path):
-    """Risk: an older Assistant opens a newer file and corrupts it."""
-    import sqlite3
-
-    path = tmp_path / "q.db"
-    open_queue(path).shutdown()
-    db = sqlite3.connect(path)
-    db.execute("PRAGMA user_version = 99")
-    db.commit()
-    db.close()
-    with pytest.raises(SchemaVersionError):
-        open_queue(path)
-    db = sqlite3.connect(path)
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 99

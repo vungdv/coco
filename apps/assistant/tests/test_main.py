@@ -13,6 +13,7 @@ import pytest
 from assistant.config import Config
 from assistant.contracts.voice_command import COMMAND_V1
 from assistant.contracts.zalo_message import MESSAGE_V1
+from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build, log_startup
 from assistant.shared.model_adapter import ModelRuntime
 from assistant.zalo_reader import ZaloReader
@@ -26,7 +27,7 @@ def test_wiring(tmp_path):
     assert app.reader._mediator is app.channel
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
     assert app.runner.queue is app.queue and app.channel._queue is app.queue
-    assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1] and app.voice.channel._queue is app.queue
+    assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]
     assert app.assistant.intents[MESSAGE_V1].status is app.status
     assert (tmp_path / "intake.db").exists()
     app.queue.shutdown()
@@ -39,8 +40,6 @@ def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_s
     voice = app.assistant.intents[COMMAND_V1]
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]  # voice first (ADR-0019 rule 4)
     assert app.runner.statuses == (app.status, voice.status)
-    assert app.voice.channel._queue is app.queue
-    assert app.voice._set_state == voice.status.set
     app.queue.shutdown()
 
 
@@ -59,7 +58,12 @@ class ReplaySource:
 def test_starts_and_stops_cleanly(tmp_path):
     source = ReplaySource()
     lines: list[str] = []
-    app = build(Config.from_env(env(tmp_path)), on_status=lines.append, reader_factory=lambda _m: source)
+    app = build(
+        Config.from_env(env(tmp_path)),
+        on_status=lines.append,
+        queue=InMemoryEventQueue(),
+        reader_factory=lambda _m: source,
+    )
     t = threading.Thread(target=app.run)
     t.start()
     assert source.started.wait(2)
@@ -113,35 +117,6 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     app = build(c, reader_factory=lambda _m: ReplaySource())
     assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
     assert route(app.assistant.intents[COMMAND_V1].model) == "ollama"
-    assert app.voice.channel._queue is app.queue  # order-intake slice 2: one intake queue
-    app.queue.shutdown()
-
-
-def test_given_voice_on_and_an_outcome_the_board_has_not_got_then_it_is_answered_after_a_restart(tmp_path):
-    """Risk: a voice command handled before a crash is never answered, because nobody listens at recover()
-    (order-intake 3.6)."""
-    from datetime import datetime
-
-    from assistant.contracts import outcome as outcome_event
-    from assistant.contracts.outcome import Outcome
-    from assistant.contracts.outcome_status import OutcomeStatus
-    from assistant.contracts.voice_command import Command, to_event
-    from assistant.events import VN_TZ
-    from assistant.intake_queue import open_queue
-
-    c = Config.from_env(env(tmp_path))
-    q = open_queue(c.pipeline.queue_db_path)
-    q.publish(
-        "inbox.voice", to_event(Command("c1", "t", "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)), "tp", 0.0)
-    )
-    d = q.consume(["inbox.voice"])
-    done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
-    q.publish("replies.voice", outcome_event.to_event(d, "voice", done))
-    q.ack(d)
-    q.shutdown()
-    app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert app.queue.recovered == 0 and app.queue.depth("replies.voice") == 1
-    assert app.voice.channel.holding()
     app.queue.shutdown()
 
 
@@ -188,7 +163,6 @@ def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tm
         "INCLUDE_OWN_MESSAGES": "true",
         "MAX_DAYS_AHEAD": "14",
         "RETRY_MAX_BACKOFF_SECONDS": "7",
-        "VOICE_POLL_SECONDS": "9",
     }
     lines: list[str] = []
     app = build(
@@ -198,20 +172,7 @@ def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tm
     )
     zalo, voice = app.assistant.intents[MESSAGE_V1], app.assistant.intents[COMMAND_V1]
     assert zalo.include_own_messages and zalo.max_days_ahead == 14
-    assert app.assistant.retry.max_seconds == 7 and app.voice._retry is app.assistant.retry  # one retry policy
-    assert app.voice._poll_seconds == 9
-    app.voice._set_state("PUBLISHER_UNAVAILABLE")  # what the channel does when a claim or an ack fails
+    assert app.assistant.retry.max_seconds == 7
+    voice.status.set("PUBLISHER_UNAVAILABLE")  # what the Order Assistant does when the Order API refuses a line
     assert lines == ["voice=PUBLISHER_UNAVAILABLE"] and voice.status.state == "PUBLISHER_UNAVAILABLE"
     app.queue.shutdown()
-
-
-def test_given_voice_on_when_the_assistant_stops_then_the_voice_channel_has_stopped_too(tmp_path):
-    """Risk: the voice thread goes on claiming and acking against a queue that is already closed."""
-    source = ReplaySource()
-    app = build(Config.from_env(env(tmp_path)), reader_factory=lambda _m: source)
-    t = threading.Thread(target=app.run)
-    t.start()
-    assert source.started.wait(2)
-    app.runner.stop()
-    t.join(10)
-    assert not t.is_alive() and source.stopped and not app.voice._thread.is_alive()

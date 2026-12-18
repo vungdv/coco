@@ -70,21 +70,20 @@ def test_poll_returns_text_oldest_first_and_leaves_out_images_and_empty_bubbles(
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]  # a re-read emits them again (order-intake 1.2)
 
 
-def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_stores_it_again(tmp_path):
+def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_stores_it_again():
     """Risk: a restart loses what the reader read; the queue keeps no keys, so the backfill is published again. Uses the
-    real seam: the adapter emits every message it reads, and the Zalo adapter publishes them to the SQLite queue."""
+    real seam: the adapter emits every message it reads, and the Zalo adapter publishes them to the queue."""
     from assistant.channels.zalo import ZaloChannel
     from assistant.events import MessageReceived
-    from assistant.intake_queue import open_queue
+    from assistant.intake_queue.testing import InMemoryEventQueue
 
-    db = tmp_path / "intake.db"
-    q = open_queue(db)
+    q = InMemoryEventQueue()
     channel = ZaloChannel(q)
     a = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
     channel.notify(MessageReceived(a.poll().messages[0]))  # the first message was enqueued, handled and acked
     q.ack(q.consume(["inbox.zalo"]))
-    q.shutdown()
-    q2 = open_queue(db)  # new process
+    q2 = q  # a new process on the same queue
+    q2.restart()
     channel = ZaloChannel(q2)
     b = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
     for m in b.poll().messages:  # both are read again; the queue keeps no keys, so both are published

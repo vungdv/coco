@@ -1,21 +1,18 @@
-"""The voice command: one claimed `Command`, and its event shape, `intake.voice.command.v1`, as a CloudEvent and back.
+"""The voice command: the `Command` the chef spoke, and its event shape, `intake.voice.command.v1`.
 
-The contract between the voice channel and the `voice` intent: both import this module, and neither imports the other.
-Data only, no I/O. The voice channel wraps with `to_event`; the consumer (the Order Assistant's
-voice intent) unwraps with `to_command`. Attributes (order-intake 2.design.md "Envelope"):
+The contract between the board's `send_voice_command` (supabase/migrations/20261218010000_voice_command_queue.sql)
+and the `voice` intent. Data only, no I/O. The database makes the event; the consumer (the Order Assistant's voice
+intent) unwraps it with `to_command`. Attributes (order-intake 2.design.md "Envelope"):
 
-- `id`: the command's id; with the channel, the duplicate key, and the Order API's `external_id`. Made by the
-  database for a command sent from the board (`send_voice_command`), or the `voice_commands` row id for one the voice
-  channel claimed
-- `source`: `/channels/voice`. The Voice Command API key acts for one restaurant and the claim does not name it, so
-  the channel adds no segment
-- `time`: when the chef spoke the command (`created_at`)
-- `subject`: none; the customer is the spoken name, matched by code against the claim's orders
-- `traceparent`: the trace of the claim; the Order API call and the ack carry it
-- `replyto`: where the Order Assistant publishes the outcome for the board: `replies.voice.<user id>`, the chef's
-  own reply queue, for a command sent from the board; `replies.voice` for one the voice channel claimed
-- `data`: `{"transcript", "delivery_date", "orders", "deadline"}`; `deadline` is the Unix time by which the command
-  must be settled, set by the channel from the claim's lease (order-intake 3.2)
+- `id`: the command's id; with the channel, the duplicate key, and the Order API's `external_id`
+- `source`: `/channels/voice`
+- `time`: when the chef spoke the command
+- `subject`: none; the customer is the spoken name, matched by code against the day's orders
+- `traceparent`: the trace of the command; the Order API call carries it
+- `replyto`: where the Order Assistant publishes the outcome for the board: `replies.voice.<user id>`, the chef's own
+  reply queue
+- `data`: `{"transcript", "delivery_date", "orders", "deadline"}`; `orders` are the day's orders at the time of
+  sending; `deadline` is the Unix time by which the command must be settled (order-intake 3.2)
 """
 
 from __future__ import annotations
@@ -25,7 +22,6 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from assistant.contracts.queues import REPLIES_VOICE
 from assistant.intake_queue import CloudEvent
 
 CHANNEL = "voice"
@@ -56,27 +52,6 @@ class Command:
     delivery_date: str  # YYYY-MM-DD, the date on the chef's screen
     created_at: datetime
     orders: tuple[DayOrder, ...] = ()
-
-
-def to_event(c: Command, traceparent: str, deadline: float) -> CloudEvent:
-    orders: list[dict[str, Any]] = [
-        {
-            "customer_id": o.customer_id,
-            "customer_name": o.customer_name,
-            "quantity": o.quantity,
-            "delivered": o.delivered,
-        }
-        for o in c.orders
-    ]
-    return CloudEvent(
-        id=c.id,
-        source=SOURCE,
-        type=COMMAND_V1,
-        time=c.created_at,
-        traceparent=traceparent,
-        replyto=REPLIES_VOICE,
-        data={"transcript": c.transcript, "delivery_date": c.delivery_date, "orders": orders, "deadline": deadline},
-    )
 
 
 def to_command(e: CloudEvent) -> tuple[Command, float]:

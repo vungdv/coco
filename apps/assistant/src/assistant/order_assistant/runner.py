@@ -1,20 +1,22 @@
-"""Runs the Order Assistant: one thread tries events, the calling thread watches for a stop and keeps the status
-repeated (order-intake 2.design.md "Threads and stop").
+"""Runs the Order Assistant: one thread tries events, the calling thread watches the reader's states and keeps the
+status repeated (order-intake 2.design.md "Threads and stop").
 
-It is the inboxes' consumer and the only caller of the queue: its thread waits in `dequeue` until an event is due, so no
-channel wakes it, hands the event to the worker, and ends it with an `ack` or a `nack` as the worker says. The Zalo
-channel passes the reader's states on (`notify`). A stop lets the try in progress finish for `stop_timeout_seconds`,
-then puts its event back with no try counted.
+It is the only consumer of the queue. Its worker thread waits in `consume` until an inbox event is due, so no channel
+wakes it, hands the event to the worker, and ends it with an `ack` or a `nack` as the worker says. Its calling thread
+consumes `reader.state`, the Zalo reader's states: it shows each and, when the reader gave up, stops. That queue is
+read on this thread so that a long try does not delay the stop. A stop lets the try in progress finish for
+`stop_timeout_seconds`, then puts its event back with no try counted.
 """
 
 from __future__ import annotations
 
 import logging
-import queue
 import threading
 from collections.abc import Callable, Iterable
 
-from assistant.events import Event, ReaderState
+from assistant.contracts.queues import READER_STATE
+from assistant.contracts.reader_state import to_state
+from assistant.events import ReaderState
 from assistant.intake_queue import Delivery, EventQueue, StateError
 from assistant.order_assistant.intent import Status
 from assistant.order_assistant.worker import OrderAssistant, Retry
@@ -42,24 +44,14 @@ class Runner:
         self._sleep = sleep or (lambda seconds: self._stop_event.wait(seconds))  # a stop ends a retry wait early
         self.statuses, self._on_reader = tuple(statuses), on_reader
         self.tick_seconds, self.stop_timeout_seconds = tick_seconds, stop_timeout_seconds
-        self._control: queue.SimpleQueue[None] = queue.SimpleQueue()  # reentrant: a signal handler may put
         self._stopping = False
         self._error: BaseException | None = None
         self.worker_thread: threading.Thread | None = None
 
-    def notify(self, event: Event) -> None:
-        """Safe from any thread; never handles an event inline."""
-        if isinstance(event, ReaderState):
-            self._on_reader(event)
-            if event.fatal:
-                log.error("reader_gave_up state=%s: stopping", event.state.value)
-                self.stop()
-
     def stop(self) -> None:
-        """Ask `run` to return. Safe from any thread or a signal handler."""
+        """Ask `run` to return, within a tick. Safe from any thread or a signal handler."""
         self._stopping = True
         self._stop_event.set()
-        self._control.put(None)
 
     def run(self) -> None:
         """Try events until `stop()`. An error that escapes a try is raised here: an unclean exit, so its event stays
@@ -67,11 +59,8 @@ class Runner:
         thread = self.worker_thread = threading.Thread(target=self._work, name="order-assistant", daemon=True)
         thread.start()
         try:
-            while True:
-                try:
-                    self._control.get(timeout=self.tick_seconds)
-                    break
-                except queue.Empty:
+            while not self._stopping:
+                if not self.watch(wait=self.tick_seconds):
                     for status in self.statuses:
                         status.tick()
         finally:
@@ -83,6 +72,35 @@ class Runner:
             log.info("order_assistant_stopped in_flight=%s clean=%s", in_flight, self._error is None)
             if self._error is not None:
                 raise self._error
+
+    def watch(self, wait: float = 0) -> bool:
+        """Take the reader state that waits, waiting up to `wait` seconds for one, show it and ack it; a fatal one
+        stops the run. False when none waits. A state that is not one is logged and acked."""
+        d = self.queue.consume([READER_STATE], wait=wait)
+        if d is None:
+            return False
+        try:
+            state = to_state(d.event)
+        except ValueError:
+            log.error("reader_state_refused id=%s trace_id=%s", d.event.id, trace_id(d.event.traceparent))
+            self.queue.ack(d)
+            return True
+        self._on_reader(state)
+        self.queue.ack(d)
+        if state.fatal:
+            log.error("reader_gave_up state=%s: stopping", state.state.value)
+            self.stop()
+        return True
+
+    def drop_stale_states(self) -> None:
+        """Ack the reader states an earlier run left: they say nothing about this one, and a fatal one would stop it at
+        once. Call it before the reader starts."""
+        dropped = 0
+        while (d := self.queue.consume([READER_STATE])) is not None:
+            self.queue.ack(d)
+            dropped += 1
+        if dropped:
+            log.info("reader_states_dropped count=%d", dropped)
 
     def _work(self) -> None:
         try:

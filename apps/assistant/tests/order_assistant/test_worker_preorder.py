@@ -197,7 +197,7 @@ class Rig:
             stop_timeout_seconds=0.05,
             sleep=self._wait,
         )
-        self.channel = ZaloChannel(self.q, self.runner)
+        self.channel = ZaloChannel(self.q)
 
     @property
     def queued(self) -> int:
@@ -612,13 +612,52 @@ def blocked_call(rig):
     return entered, release
 
 
-def test_reader_state_is_logged_and_fatal_state_stops(rig):
+def test_given_a_reader_state_then_the_status_shows_it_and_the_event_is_acked(rig):
+    """Risk: a reader that cannot read (login, chat) goes unseen at the console."""
     rig.channel.notify(ReaderState(ReaderStatus.CHAT_NOT_FOUND))
+    assert rig.runner.watch()
     assert rig.board.reader_state is ReaderStatus.CHAT_NOT_FOUND and "reader=CHAT_NOT_FOUND" in rig.status[-1]
+    assert rig.q.depth("reader.state") == 0
+
+
+def test_given_a_running_assistant_then_a_fatal_reader_state_stops_it(rig):
+    """Risk: a dead reader leaves the process idle, reading nothing."""
     t = rig.run_in_thread()
     rig.channel.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
     t.join(2)
     assert not t.is_alive()
+
+
+def test_given_a_try_in_progress_then_a_fatal_reader_state_still_stops_at_once(rig):
+    """Risk: the stop waits behind a long model call, because the state is read on the worker's thread."""
+    entered, release = blocked_call(rig)
+    t = rig.run_in_thread()
+    rig.channel.notify(MessageReceived(msg("a")))
+    assert entered.wait(2)
+    rig.channel.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+    t.join(2)
+    assert not t.is_alive()  # the try is still blocked: its event was put back
+    release.set()
+    assert rig.queued == 1
+
+
+def test_given_a_fatal_state_left_by_an_earlier_run_then_dropping_it_lets_this_run_start(rig):
+    """Risk: the queue is durable, so a fatal state from a crashed run stops every restart."""
+    rig.channel.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+    rig.runner.drop_stale_states()
+    assert rig.q.depth("reader.state") == 0
+    t = rig.run_in_thread()
+    time.sleep(0.1)
+    assert t.is_alive()
+    rig.runner.stop()
+    t.join(2)
+
+
+def test_given_a_reader_state_event_that_is_malformed_then_it_is_acked_and_the_run_goes_on(rig):
+    """Risk: one bad event in `reader.state` stops the status line for good."""
+    rig.q.publish("reader.state", CloudEvent(id="x", source="/channels/zalo/reader", type="other"))
+    assert rig.runner.watch()
+    assert rig.q.depth("reader.state") == 0 and rig.board.reader_state is None
 
 
 def test_given_a_running_assistant_then_a_new_message_is_handled_at_once(rig):

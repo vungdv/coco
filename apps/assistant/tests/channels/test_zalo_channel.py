@@ -9,8 +9,11 @@ from datetime import datetime
 import pytest
 
 from assistant.channels.zalo import ZaloChannel, import_legacy_stores
+from assistant.contracts import reader_state
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
+from assistant.contracts.queues import READER_STATE
+from assistant.contracts.reader_state import READER_STATE_V1, to_state
 from assistant.contracts.zalo_message import MESSAGE_V1, conversation_key, to_event, to_message
 from assistant.events import VN_TZ, Message, MessageReceived, ReaderState, ReaderStatus
 from assistant.intake_queue import CloudEvent, open_queue
@@ -112,10 +115,10 @@ def test_given_a_key_without_a_conversation_then_it_is_refused():
 
 def test_given_a_message_then_it_is_published_to_the_zalo_inbox_with_a_trace():
     """Risk: a message is lost between the reader and the queue (order-intake 1.1)."""
-    q, consumer = InMemoryEventQueue(), Rec()
-    ch = ZaloChannel(q, consumer)
+    q = InMemoryEventQueue()
+    ch = ZaloChannel(q)
     ch.notify(MessageReceived(msg()))
-    assert q.depth(INBOX) == 1 and consumer.events == []  # nothing is woken: the consumer waits in `consume`
+    assert q.depth(INBOX) == 1 and q.depth(READER_STATE) == 0  # nothing is woken: the consumer waits in `consume`
     d = q.consume([INBOX])
     assert d.event.id == "g8209/1765593000000_42" and d.event.traceparent.startswith("00-")
 
@@ -124,17 +127,49 @@ def test_given_a_message_read_twice_then_it_is_published_twice():
     """The queue keeps no keys: a re-read after a restart is handled again, and the ledger's idempotency key makes its
     line a replay, not a second line."""
     q = InMemoryEventQueue()
-    ch = ZaloChannel(q, Rec())
+    ch = ZaloChannel(q)
     ch.notify(MessageReceived(msg()))
     ch.notify(MessageReceived(msg()))
     assert q.depth(INBOX) == 2
 
 
-def test_given_a_reader_state_then_it_is_passed_to_the_consumer():
-    q, consumer = InMemoryEventQueue(), Rec()
-    ZaloChannel(q, consumer).notify(ReaderState(ReaderStatus.LOGIN_REQUIRED))
-    assert consumer.events == [ReaderState(ReaderStatus.LOGIN_REQUIRED)]
-    assert q.depth(INBOX) == 0
+def test_given_a_reader_state_then_it_is_published_to_the_reader_state_queue_with_a_trace():
+    """Risk: a state reaches the runner by a side path, or lands among the messages."""
+    q = InMemoryEventQueue()
+    ZaloChannel(q).notify(ReaderState(ReaderStatus.LOGIN_REQUIRED))
+    assert q.depth(INBOX) == 0 and q.depth(READER_STATE) == 1
+    d = q.consume([READER_STATE])
+    assert to_state(d.event) == ReaderState(ReaderStatus.LOGIN_REQUIRED) and d.event.traceparent.startswith("00-")
+
+
+def test_given_the_same_state_twice_then_both_are_published():
+    """Risk: READY, LOGIN_REQUIRED, READY shares a key, and a later state is taken for a repeat."""
+    q = InMemoryEventQueue()
+    ch = ZaloChannel(q)
+    ch.notify(ReaderState(ReaderStatus.READY))
+    ch.notify(ReaderState(ReaderStatus.READY))
+    assert q.depth(READER_STATE) == 2
+    first, second = q.events(READER_STATE)
+    assert first.id != second.id
+
+
+def test_given_a_fatal_state_then_the_event_says_so():
+    state = ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True)
+    assert to_state(reader_state.to_event(state, TP)) == state
+
+
+@pytest.mark.parametrize(
+    "event",
+    [
+        CloudEvent(id="1", source="/s", type="other", data={"state": "READY", "fatal": False}),
+        CloudEvent(id="1", source="/s", type=READER_STATE_V1, data=None),
+        CloudEvent(id="1", source="/s", type=READER_STATE_V1, data={"state": "NOPE", "fatal": False}),
+        CloudEvent(id="1", source="/s", type=READER_STATE_V1, data={"state": "READY"}),
+    ],
+)
+def test_given_an_event_that_is_not_a_reader_state_then_unwrapping_refuses_it(event):
+    with pytest.raises(ValueError):
+        to_state(event)
 
 
 # --- the old stores -------------------------------------------------------------------------------------------------

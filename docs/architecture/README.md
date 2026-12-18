@@ -92,8 +92,8 @@ end
 systemBoundary supaBox["supabase/"]:::hereGroup
   orderapi["`Order API
 *functions/orders*`"]:::here
-  voiceapi["`Voice Command API
-*functions/voice-commands*`"]:::here
+  queueapi["`Event Queue API
+*functions/event-queue*`"]:::here
   db["`Postgres: ledger, queue, staff RPCs, RLS
 *migrations/*`"]:::key
 end
@@ -117,9 +117,9 @@ db live@-- "Realtime" --> web
 asst --> zaloweb
 asst -- "via the model adapter" --> llm
 asst -- "POST /orders, x-api-key" --> orderapi
-asst -- "claim, PATCH, x-api-key" --> voiceapi
+asst -- "publish, consume, ack, x-api-key" --> queueapi
 orderapi --> db
-voiceapi --> db
+queueapi --> db
 
 classDef human fill:#fff4d6,stroke:#c98a00
 classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
@@ -136,7 +136,7 @@ class live dotted
 | Staff web app | [`apps/web`](../../apps/web) | [order-board](../specs/order-board/2.design.md), [row-commands](../specs/row-commands/2.design.md), [walk-in](../specs/walk-in/2.design.md), [voice-commands](../specs/voice-commands/2.design.md) (talk bar) | none |
 | Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md), [restaurants](../specs/restaurants/2.design.md), and the staff RPCs and queue of the capabilities above | `place_order_line()`; `my_restaurant_id()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
 | Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger; the key check of restaurants | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
-| Voice Command API | [`supabase/functions/voice-commands`](../../supabase/functions/voice-commands) | voice-commands; the key check of restaurants | [openapi.yaml](../../supabase/functions/voice-commands/openapi.yaml) |
+| Event Queue API | [`supabase/functions/event-queue`](../../supabase/functions/event-queue) | order-assistant (the queue); the key check of restaurants | [openapi.yaml](../../supabase/functions/event-queue/openapi.yaml) |
 | Zalo Order Assistant | [`apps/assistant`](../../apps/assistant) | [order-intake](../specs/order-intake/2.design.md) (the intake queue and the Order Assistant), [preorder](../specs/preorder/2.design.md) (the Zalo reader and intent), voice-commands (the voice intent) | none; a client of both APIs |
 
 Inside each container, modules follow the capability boundaries; each capability's `2.design.md` has its component view.

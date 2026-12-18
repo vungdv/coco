@@ -9,7 +9,7 @@ Baseline: service level indicators (SLIs) and objectives (SLOs) with an error bu
 | SLI | SLO (rolling 30 days) | Error budget | Measured from |
 |---|---|---|---|
 | Order API: share of requests answered without a 5xx | 99 % | 1 % | `order_api` log lines (Supabase function logs) |
-| Voice Command API: share of requests answered without a 5xx | 99 % | 1 % | `voice_command_api` log lines |
+| Event Queue API: share of requests answered without a 5xx | 99 % | 1 % | `event_queue_api` log lines |
 | Zalo intake: share of order messages saved, or recorded in the audit log, within 10 minutes of being written, while the Assistant runs | 99 % | 1 % | audit log and Order API logs |
 
 No alert is wired to these yet (risks TD-5): the owner checks the Assistant's status line, and Supabase's logs on demand.

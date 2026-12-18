@@ -1,8 +1,8 @@
 # Zalo Order Assistant
 
-Reads the shop's Zalo group chat, picks out the pre-order messages ("mai cho chị 2 phần"), and saves each one as an order in the Bếp Phương Bắc Supabase app: customer name, number of portions, delivery date and the original message. Staff then see the orders per day in the app, as they do today.
+Takes the pre-order messages ("mai cho chị 2 phần") that the Zalo reader put in the queue, and saves each one as an order in the Bếp Phương Bắc Supabase app: customer name, number of portions, delivery date and the original message. Staff then see the orders per day in the app, as they do today.
 
-- The chat is read through Zalo Web in a Chrome window, read-only. It never sends anything to Zalo.
+- The Zalo group is read by a separate app, the [Zalo reader](../zalo-reader/README.md), which runs on the same computer. This app and the reader talk only through the queue in Supabase, so either can be stopped and started without the other. Start this app first or second; the order does not matter.
 - Messages are understood by a Qwen model that runs **on this computer** (Ollama) unless you choose a hosted model (`LLM_PROVIDER=cloudflare`, section 4). With the default, chat content only goes to your own Supabase project; with a hosted model, message text also goes to Cloudflare, and you tell your customers first.
 - The delivery date is worked out in code from day words ("mai", "thứ sáu", "28/11", ...) relative to the day the message was written, not from the model.
 
@@ -13,7 +13,7 @@ Requirements and design: [Zalo intake](../../docs/specs/preorder/1.requirements.
 You need a Mac or Linux machine that stays on while the shop takes orders.
 
 1. **Python tools**: install [uv](https://docs.astral.sh/uv/) (`brew install uv`).
-2. **Browser automation**: install [`playwright-cli`](https://github.com/microsoft/playwright-cli) and check that `playwright-cli --help` works.
+2. **The Zalo reader**: set it up from [its manual](../zalo-reader/README.md). It has its own `.env`, its own API key and its own `data/`.
 3. **Local model** (skip if you will use the hosted model, `LLM_PROVIDER=cloudflare`): install [Ollama](https://ollama.com), then:
    ```bash
    ollama pull qwen2.5:7b-instruct
@@ -27,7 +27,6 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 5. **Edit `.env`** and set at least:
    - `SUPABASE_URL`: the Supabase project URL of the Bếp Phương Bắc app.
    - `SUPABASE_API_KEY`: an API key for its `orders` function (see the [root README](../../README.md#go-live-with-supabase)). Never commit `.env` or share this key.
-   - `ZALO_CHAT`: the exact title of the shop's **group** chat, for example `Bếp Phương Bắc - Đặt cơm`. Case and accents do not matter, but every word must be there.
 
 ## 2. Start and stop
 
@@ -35,11 +34,9 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 ./start.sh
 ```
 
-`start.sh` checks that `.env` and `playwright-cli` are ready, and that Ollama answers if any use of the model (Zalo messages, or voice when on) is routed to it, then runs `uv run assistant`.
+`start.sh` checks that `.env` is ready, and that Ollama answers if any use of the model (Zalo messages, or voice when on) is routed to it, then runs `uv run assistant`.
 
-The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the shop's phone.** The login is kept in `data/browser-profile`, so you only do this once. The assistant then opens the group chat itself and reads the last `BACKFILL_TIME` (default `01:00`, one hour). Leave the window open; you can minimise it.
-
-Stop with **Ctrl+C**. Nothing is lost: every message read waits in the queue in Supabase until it is handled, and a message that was being processed is picked up again as soon as its lease ends (two minutes) at the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others. If the network is down, the tool waits and tries again; a message it could not publish before you stop it is read again at the next start (within `BACKFILL_TIME`).
+Stop with **Ctrl+C**. Nothing is lost: every message read waits in the queue in Supabase until it is handled, and a message that was being processed is picked up again as soon as its lease ends (two minutes) at the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others. If the network is down, the tool waits and tries again; a message the reader could not publish is read again when the reader starts again (see its manual).
 
 ### The status line
 
@@ -84,9 +81,6 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | Variable | Default | Meaning |
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_API_KEY` | required | Orders API. The key is never logged. |
-| `ZALO_CHAT` | empty | Title of the group chat to open. Empty = read the chat already open, which must be a group. |
-| `BACKFILL_TIME` | `01:00` | How far back to read when the chat is opened, as a time span `HH:MM` (`01:00` = 1 hour, `36:00` = a day and a half), counted back from now by each message's time. `00:00` = all of it. A value that is not `HH:MM` stops the start. |
-| `POLL_INTERVAL_SECONDS` | `2` | How often the chat is read. |
 | `LLM_PROVIDER` | `ollama` | Where Zalo messages are understood: `ollama` (this computer) or `cloudflare` (hosted). Anything else, or a hosted choice without its account or token, stops the start and names the setting. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_MODEL` | empty, empty, see [LLM routing](../../docs/architecture/llm-routing.md#2-providers) | Hosted model, read only when `LLM_PROVIDER=cloudflare` or `VOICE_LLM_PROVIDER=cloudflare` (shared by both uses). The token is secret and never logged. |
@@ -100,7 +94,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `JOURNAL_DB_PATH` | `./data/intake.db` | The journal of every outcome (the audit log is a view of it, section 6). It keeps no message text. Its older name, `QUEUE_DB_PATH`, still works. The queue itself is in Supabase, for the restaurant of `SUPABASE_API_KEY` (ADR-0026). |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
-Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.
+Rarely changed: `PUBLISH_TIMEOUT_SECONDS`. The reader's settings (`ZALO_CHAT`, `BACKFILL_TIME`, the browser) are in [its manual](../zalo-reader/README.md).
 
 Older versions kept two other files, named by `STATE_DB_PATH` (default `./data/acked.db`) and `AUDIT_DB_PATH` (default `./data/audit.db`). At each start the assistant copies them into the journal file (`JOURNAL_DB_PATH`) if they exist, and only reads them (section 7).
 
@@ -108,16 +102,13 @@ Older versions kept two other files, named by `STATE_DB_PATH` (default `./data/a
 
 Problems show in the status line and the log. **Nothing is lost while a problem lasts**: messages wait and are processed when it is fixed. Message text and the API key are never written to the log.
 
-### Reader states
+### Reader state
+
+The Zalo reader is another app ([apps/zalo-reader](../zalo-reader/README.md)). It publishes its state every minute, and `reader=` shows the newest one at most 3 minutes old. Its states, and what to do about each, are in its manual. This app adds one:
 
 | State | Meaning | What to do |
 |---|---|---|
-| `READY` | Reading the group chat. | Nothing. |
-| `LOGIN_REQUIRED` | Zalo Web is logged out. | Scan the QR code in the Chrome window with the shop's phone. |
-| `CHAT_NOT_FOUND` | No group with exactly the `ZALO_CHAT` title was found, or two groups share that title. It keeps retrying every 30 s and never opens a different chat. | Check the title in Zalo (copy it exactly into `ZALO_CHAT`) and restart. If two groups have the same title, rename one in Zalo. |
-| `NO_CHAT_OPEN` | No chat is open yet (it is opening the group), or `ZALO_CHAT` is empty and the open chat is not a group. | Wait a few seconds. With `ZALO_CHAT` empty, open the group chat in the window. |
-| `SELECTOR_DRIFT` | Zalo changed its web page and messages can no longer be read. | Developer task: update `src/assistant/zalo_reader/selectors.json` (see section 7). |
-| `BROWSER_FAILED` | The Chrome window could not be reached. It is relaunched up to `BROWSER_MAX_RESTARTS` times, then the assistant stops. | Close any stuck Chrome window of the assistant and run `./start.sh` again. |
+| `NOT_RUNNING` | No state for 3 minutes, or since this app started: the reader is stopped, or cannot reach Supabase. A stopped reader does **not** stop this app: messages already waiting are still handled. | Start the reader: `apps/zalo-reader/start.sh`. Look at this line often: it is the only sign. |
 
 ### Pipeline states
 
@@ -152,9 +143,9 @@ To add a missed order, create it in the Supabase app by hand.
 
 ## 7. Do not wipe `data/`
 
-`data/` holds the Zalo login (`browser-profile`) and `intake.db`: the audit log, one row for each message already handled. The messages waiting to be handled are in Supabase, not here. Older versions also left `acked.db` and `audit.db`; they are copied into `intake.db` at each start and are no longer written. Keep them as a backup, or delete them once `intake.db` exists.
+`data/` holds `intake.db`: the audit log, one row for each message already handled. The messages waiting to be handled are in Supabase, not here. Older versions also left `acked.db` and `audit.db`; they are copied into `intake.db` at each start and are no longer written. Keep them as a backup, or delete them once `intake.db` exists.
 
-**Do not delete `data/` or `intake.db`.** If you do, every message of the last `BACKFILL_TIME` is read and sent again. Orders that staff **deleted** in the app would come back, and you would have to scan the QR code again. Back the folder up instead, if needed.
+**Do not delete `data/` or `intake.db`.** If you do, every message of the last `BACKFILL_TIME` is read and sent again. Orders that staff **deleted** in the app would come back, Back the folder up instead, if needed.
 
 `intake.db` keeps no message text, but it names every outcome. The assistant creates it readable by your user account only. Do not copy it to a shared folder. A file made by an older version also holds the queue's old tables; they are no longer used.
 
@@ -164,7 +155,6 @@ To add a missed order, create it in the Supabase app by hand.
 uv run pytest                 # unit tests (no network, no model)
 uv run pytest -m llm          # fixture set against the local model
 uv run pytest -m e2e          # end to end: replayed chat, real Qwen, a local Supabase stand-in
-uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
 uv run python scripts/extractor_accuracy.py --label "my change"   # rewrite reports/extractor-accuracy.md (local model)
 #   --provider cloudflare   measure the hosted model (needs the CLOUDFLARE_* settings; sends the fixtures to Cloudflare; writes reports/extractor-accuracy-cloudflare.md)
@@ -181,8 +171,8 @@ Every model call runs through Pydantic AI, pinned to one version in `pyproject.t
 
 One input's path through `src/assistant/`, in run order. The [Components](../../docs/specs/order-intake/2.design.md#components) diagram shows the same path.
 
-1. `zalo_reader/` reads the group chat in Zalo Web. Spoken commands do not come through the tool's own adapters: the app puts each in the queue (section 9).
-2. `channels/zalo/` enqueues each message in `intake_queue/` (the queue in Supabase) as a CloudEvent in `inbox.zalo`; the app enqueues each spoken command in `inbox.voice`. `contracts/` holds the shape of each event, which the adapter writes and the intent reads.
+1. The Zalo reader app (`apps/zalo-reader`) reads the group chat in Zalo Web and publishes each message to `inbox.zalo` in the queue in Supabase as a CloudEvent. The app enqueues each spoken command in `inbox.voice` (section 9). `contracts/` holds the shape of each event the intent reads; the Zalo events are defined by the JSON Schemas in `apps/zalo-reader/contracts/`.
+2. `intake_queue/` is the client of that queue.
 3. `order_assistant/worker.py` dequeues one event at a time and picks its intent from the inbox it came from.
 4. The intent, `order_assistant/preorder/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
 5. `order_publisher/` sends that line to the Order API.
@@ -191,16 +181,6 @@ One input's path through `src/assistant/`, in run order. The [Components](../../
 `main.py` builds all of these, and `app.py` starts and stops them. `config.py` holds the settings and `logs.py` the log setup. Each input ends with one `event_settled` log line naming its channel, intent, status and `trace_id` (spoken commands used to log `voice_command`).
 
 Tests mirror this layout: the tests of a package are under the same path in `tests/` (`tests/order_assistant/preorder/` tests `order_assistant/preorder/`). Tests that run several packages together stay at the top of `tests/`: restart (`test_restart.py`, `test_voice_restart.py`), wiring (`test_main.py`) and `e2e/`. So do the tests of the modules at the top of the package: `test_config.py` and `test_logs.py`.
-
-### Verifying the chat search (open check of T5b)
-
-The search-box selectors were checked on live Zalo Web, read-only. The search-result list was not, so `search_result_item` in `selectors.json` is still a guess. To check it, with the shop account logged in:
-
-1. Set `ZALO_CHAT` to the group title. Open a **different** chat in the window, and make sure the group is not in the visible conversation list (scroll the list, or use an old group). Start the assistant. The log should show `chat_search scope=search ... result=match`, then `reader_state state=READY`.
-2. Put the title of a private chat in `ZALO_CHAT`. Expect `CHAT_NOT_FOUND`, and no chat is opened.
-3. Put a title that does not exist. Expect `CHAT_NOT_FOUND`.
-
-If step 1 shows `scope=search candidates=0`, open the search results in Chrome DevTools, find the element of one result, and set `search_result_item` to a selector matching each result (the result must contain the `.conv-item-title__name .truncate` title and, for groups, an `anim-data-id` starting with `g`).
 
 ### Checking the publisher against the real app (open check of T3)
 

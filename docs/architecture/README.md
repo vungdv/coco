@@ -201,5 +201,5 @@ Each capability's `1.requirements.md` holds its own glossary (one ubiquitous lan
 | Board, row, live update | The staff app's main screen | [order-board](../specs/order-board/1.requirements.md#glossary) |
 | Result bar | Where command outcomes show | [row-commands](../specs/row-commands/1.requirements.md#glossary), [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
 | Talk bar | The hold-to-talk button | [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
-| The Assistant | The Zalo Order Assistant, on the shop's computer | [big picture](../specs/README.md#3-product-flow) |
+| The Assistant | The Zalo Order Assistant, on the shop's computer: turns the queued Zalo messages and spoken commands into orders. The Zalo reader is a second program next to it ([ADR-0027](decisions/0027-the-zalo-reader-runs-as-its-own-app.md)) | [big picture](../specs/README.md#3-product-flow) |
 | Restaurant, member, operator, key | Who owns which data, and who may act for it | [restaurants](../specs/restaurants/1.requirements.md#glossary) |

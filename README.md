@@ -13,7 +13,8 @@ This page is for whoever develops the product or sets it up.
 | Folder | What | Runs on |
 |---|---|---|
 | [`apps/web`](apps/web) | Staff web app: Vue 3, Vite, TypeScript | GitHub Pages |
-| [`apps/assistant`](apps/assistant) | The Assistant: reads the Zalo group and carries out spoken commands. Python 3.12, uv, local Ollama model. [Operator manual](apps/assistant/README.md). | The shop's computer |
+| [`apps/zalo-reader`](apps/zalo-reader) | The Zalo reader: reads the Zalo group in Zalo Web and puts each message in the queue. Python 3.12, uv, playwright-cli. [Operator manual](apps/zalo-reader/README.md). | The shop's computer |
+| [`apps/assistant`](apps/assistant) | The Assistant: turns the queued messages into orders and carries out spoken commands. Python 3.12, uv, local Ollama model. [Operator manual](apps/assistant/README.md). | The shop's computer |
 | [`supabase`](supabase) | Database migrations, seed, pgTAP tests; Edge Functions `orders` ([Order API](supabase/functions/orders/openapi.yaml)) and `voice-commands` ([Voice Command API](supabase/functions/voice-commands/openapi.yaml)) | Hosted Supabase |
 | [`docs`](docs) | Specs and architecture | |
 
@@ -28,8 +29,8 @@ npm run lint && npm test && npm run build && npm run size
 supabase db start && supabase test db
 deno test supabase/functions          # or: npx deno test supabase/functions
 
-# Assistant
-cd apps/assistant && uv sync
+# Assistant and Zalo reader
+cd apps/assistant && uv sync   # likewise apps/zalo-reader
 uv run ruff check . && uv run mypy && uv run pytest
 ```
 
@@ -45,11 +46,11 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
 3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#rollout)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. A new restaurant is one row in `restaurants`; then add its people and its key as below.
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
    - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders. Delete the row to take their access away; it ends on their next request.
-4. Create an API key for the Assistant.
+4. Create an API key for the Assistant, and a second one for the Zalo reader, named for it.
    - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for (required).
    - Check the key: `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
    - The [Order API contract](supabase/functions/orders/openapi.yaml) lists every op and response.
-5. Run the Assistant on the shop's computer: [apps/assistant/README.md](apps/assistant/README.md).
+5. Run the Assistant and the Zalo reader on the shop's computer, each from its own manual: [apps/assistant/README.md](apps/assistant/README.md), [apps/zalo-reader/README.md](apps/zalo-reader/README.md).
 
 ## Moving a running Assistant into this repo (once)
 

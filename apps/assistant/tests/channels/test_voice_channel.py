@@ -60,19 +60,20 @@ class Api:
 @pytest.fixture
 def rig():
     clock = Clock()
-    return clock, InMemoryEventQueue(clock=clock)
+    return clock, InMemoryEventQueue()
 
 
 def channel(q, api, clock) -> VoiceChannel:
-    return VoiceChannel(q, api, clock=clock, lease_seconds=120, ack_reserve_seconds=15)
+    return VoiceChannel(q, api, depth=q.depth, clock=clock, lease_seconds=120, ack_reserve_seconds=15)
 
 
 def settle(q, cid="c1", outcome=None):
     """The Order Assistant: take the command, and ack it with its outcome published for the board."""
-    d = q.dequeue([INBOX])
+    d = q.consume([INBOX])
     assert d is not None and d.event.id == cid
     out = outcome or Outcome(OutcomeStatus.DONE, "", "o1", DONE)
-    q.ack(d, publish=[(REPLIES, outcome_event.to_event(d.event, "voice", out))])
+    q.publish(REPLIES, outcome_event.to_event(d.event, "voice", out))
+    q.ack(d)
 
 
 # --- claim ----------------------------------------------------------------------------------------------------------
@@ -83,7 +84,7 @@ def test_given_a_claimed_command_then_it_is_enqueued_once_with_the_claims_trace_
     clock, q = rig
     api = Api(command())
     assert channel(q, api, clock).claim() is True
-    d = q.dequeue([INBOX])
+    d = q.consume([INBOX])
     assert d.event.traceparent == api.claims[0] and d.event.replyto == REPLIES
     assert d.event.data["deadline"] == clock.t + 120 - 15
 
@@ -102,7 +103,7 @@ def test_given_a_voice_event_not_answered_then_the_channel_claims_nothing_new(ri
     ch = channel(q, api, clock)
     ch.claim()
     if stage == "inflight":
-        q.dequeue([INBOX])
+        q.consume([INBOX])
     if stage == "reply":
         settle(q)
     assert ch.holding() and ch.claim() is False
@@ -117,7 +118,7 @@ def test_given_the_held_command_is_answered_then_the_next_command_is_claimed(rig
     ch.claim()
     settle(q)
     assert ch.answer_next() is True
-    assert not ch.holding() and ch.claim() is True and q.dequeue([INBOX]).event.id == "c2"
+    assert not ch.holding() and ch.claim() is True and q.consume([INBOX]).event.id == "c2"
 
 
 # --- answer ---------------------------------------------------------------------------------------------------------
@@ -158,13 +159,13 @@ def test_given_an_answer_that_keeps_failing_then_only_the_voice_channel_is_held_
     api = Api(command(), command("c2"), finish=[down, down, True])
     ch = channel(q, api, clock)
     ch.claim()
-    q.enqueue(ZALO, CloudEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED))
+    q.publish(ZALO, CloudEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED))
     settle(q)
     for _ in range(2):
         with pytest.raises(ApiError):
             ch.answer_next()
         assert q.depth(REPLIES) == 1 and ch.holding() and ch.claim() is False
-    assert q.dequeue([ZALO]).event.id == "g1/1"  # a waiting answer does not hold the Zalo message
+    assert q.consume([ZALO]).event.id == "g1/1"  # a waiting answer does not hold the Zalo message
     assert ch.answer_next() is True
     assert q.depth(REPLIES) == 0 and ch.claim() is True
 
@@ -178,7 +179,8 @@ def test_given_a_failed_answer_then_no_attempt_is_counted_against_it(rig):
     for _ in range(9):
         with pytest.raises(ApiError):
             ch.answer_next()
-    assert q.dequeue([REPLIES]).attempts == 0
+    assert q.depth(REPLIES) == 1  # still queued, and answered once the board is back
+    assert ch.answer_next() is True and q.depth(REPLIES) == 0
 
 
 def test_given_the_board_rejects_the_answer_as_invalid_then_it_is_logged_and_the_reply_is_done(rig, caplog):
@@ -206,18 +208,6 @@ def test_given_an_api_before_1_1_then_result_unknown_falls_back_to_a_plain_failu
     ch.answer_next()
     assert [f[2] for f in api.finished] == [{"error": "result_unknown", "detail": "x"}, FALLBACK]
     assert not ch.holding() and "voice_result_unknown_refused" in caplog.text
-
-
-def test_given_an_api_before_1_1_then_a_duplicate_also_falls_back_to_a_plain_failure(rig):
-    """Risk: a duplicate is refused 422 at every lease, and the board never hears (3.9)."""
-    clock, q = rig
-    api = Api(finish=[True, OLD_API, True])
-    ch = channel(q, api, clock)
-    ch.receive(command(), TP)
-    settle(q)
-    ch.answer_next()
-    ch.receive(command(), TP)
-    assert [f[2] for f in api.finished[1:]] == [{"error": "result_unknown", "detail": "answered before"}, FALLBACK]
 
 
 def test_given_a_422_for_another_answer_then_there_is_no_fallback(rig):
@@ -251,9 +241,9 @@ def test_given_a_reply_in_flight_at_a_crash_then_the_next_start_answers_it(rig):
     api = Api(command())
     channel(q, api, clock).claim()
     settle(q)
-    assert q.dequeue([REPLIES]) is not None  # the first process took it, then died before its answer
+    assert q.consume([REPLIES]) is not None  # the first process took it, then died before its answer
     ch = channel(q, api, clock)
-    assert q.recover() == 1
+    assert q.restart() == 1
     assert ch.answer_next() is True
     assert [f[:2] for f in api.finished] == [("c1", "done")] and not ch.holding()
 
@@ -261,7 +251,7 @@ def test_given_a_reply_in_flight_at_a_crash_then_the_next_start_answers_it(rig):
 def test_given_a_reply_that_is_not_an_outcome_then_it_is_dropped_and_does_not_hold_the_channel(rig, caplog):
     """Risk: one malformed event holds the voice channel for ever."""
     clock, q = rig
-    q.enqueue(REPLIES, CloudEvent(id="x", source="/assistant", type="other.v1"))
+    q.publish(REPLIES, CloudEvent(id="x", source="/assistant", type="other.v1"))
     ch = channel(q, Api(), clock)
     assert ch.answer_next() is True
     assert not ch.holding() and "voice_reply_invalid" in caplog.text
@@ -270,17 +260,14 @@ def test_given_a_reply_that_is_not_an_outcome_then_it_is_dropped_and_does_not_ho
 # --- duplicates -----------------------------------------------------------------------------------------------------
 
 
-def test_given_a_command_the_board_gives_out_again_after_its_answer_then_it_is_answered_result_unknown_once(rig):
-    """Risk: a command the board gives out again after its answer is handled twice, or stays on "working" (3.9)."""
+def test_given_a_command_the_board_gives_out_again_then_it_is_published_again(rig):
+    """Risk: the queue silently drops a command, so the chef's board stays on "working". The queue keeps no keys:
+    handling the command twice is safe because the ledger's idempotency key makes the second line a replay (3.9)."""
     clock, q = rig
-    api = Api()
-    ch = channel(q, api, clock)
+    ch = channel(q, Api(), clock)
     ch.receive(command(), TP)
-    settle(q)
-    ch.answer_next()
     ch.receive(command(), TP)
-    assert q.dequeue([INBOX]) is None and q.depth(INBOX) == 0 and not ch.holding()
-    assert api.finished[-1][:3] == ("c1", "failed", {"error": "result_unknown", "detail": "answered before"})
+    assert q.depth(INBOX) == 2
 
 
 # --- logs -----------------------------------------------------------------------------------------------------------

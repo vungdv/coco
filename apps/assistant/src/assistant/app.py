@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from assistant.channels.voice import VoicePoller
 from assistant.channels.zalo import ZaloChannel
-from assistant.intake_queue import EventQueue
+from assistant.intake_queue import SqliteEventQueue
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.status import PipelineStatus
 from assistant.ports import LinePublisher, MessageSource
@@ -23,14 +23,14 @@ class App:
     status: PipelineStatus
     reader: MessageSource
     publisher: LinePublisher
-    queue: EventQueue
+    queue: SqliteEventQueue
     channel: ZaloChannel
     voice: VoicePoller
 
     def run(self) -> None:
         try:
-            if requeued := self.queue.recover():  # before anything is taken: finish what an unclean exit cut off
-                log.warning("queue_recovered requeued=%d", requeued)
+            if self.queue.recovered:  # the queue put them back at open: finish what an unclean exit cut off
+                log.warning("queue_recovered requeued=%d", self.queue.recovered)
             self.status.emit()
             try:
                 self.voice.start()

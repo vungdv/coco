@@ -541,7 +541,7 @@ def test_given_an_own_message_whose_sent_at_is_naive_when_it_is_handled_then_it_
     event = zalo_event(own, "00-" + "1" * 32 + "-" + "2" * 16 + "-01")
     object.__setattr__(event, "time", datetime(2026, 11, 23, 9, 30))  # naive: the envelope refuses it, a bug may not
     intent = ScriptedPreorder(Answer(True, {"qty": 2}))
-    case = intent.open(Delivery("inbox.zalo", event))  # what the worker does first, then get_request()
+    case = intent.open(Delivery("inbox.zalo", event, "1.1"))  # what the worker does first, then get_request()
     assert intent.get_request(case) == skipped("own message") and intent.calls == 0
 
 

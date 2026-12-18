@@ -2,8 +2,10 @@
 
 Durable: autocommit with `synchronous=FULL`, and each state change is one transaction. The file holds message text
 until its event is acked, so it is created readable by its owner only (like the Chrome profile), and `secure_delete`
-overwrites erased text. One connection, guarded by a lock: a producer thread enqueues, the consumers' threads do the
-rest. A condition on the same lock wakes a blocked `dequeue` when anything changes, so no part wakes another.
+overwrites erased text. One connection, guarded by a lock: producer threads publish, the consumers' threads do the
+rest. A condition on the same lock wakes a blocked `consume` when anything changes, so no part wakes another.
+
+At start, an event left in flight by an unclean exit is ready again: delivery is at least once.
 """
 
 from __future__ import annotations
@@ -13,19 +15,19 @@ import os
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
 from assistant.intake_queue._event import CloudEvent
-from assistant.intake_queue._port import RETENTION_DAYS, Delivery, Head, StateError, pick
-from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3
+from assistant.intake_queue._port import Delivery, StateError
+from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3, _v4
 
 __all__ = ["SCHEMA_VERSION", "SchemaVersionError", "SqliteEventQueue"]
 
-_COLUMNS = "seq, source, id, type, time, subject, traceparent, replyto, data, attempts, cut_off, receipt, checkpoint"
+_COLUMNS = "seq, source, id, type, time, subject, traceparent, replyto, data, deliveries"
+_MIGRATION_RETENTION_SECONDS = 7 * 86400  # version 3 kept done events this long; version 4 drops them anyway
 
 
 class SchemaVersionError(RuntimeError):
@@ -40,23 +42,8 @@ def _create_private(path: Path) -> None:
     os.chmod(path, 0o600)
 
 
-def _dump(value: Any) -> str | None:
-    return json.dumps(value, ensure_ascii=False) if value is not None else None
-
-
-def _load(text: str | None) -> Any:
-    return json.loads(text) if text is not None else None
-
-
 class SqliteEventQueue:
-    def __init__(
-        self,
-        path: str | Path,
-        *,
-        retention_seconds: float = RETENTION_DAYS * 86400,
-        clock: Callable[[], float] = time.time,
-    ) -> None:
-        self._clock, self._retention = clock, retention_seconds
+    def __init__(self, path: str | Path) -> None:
         if str(path) != ":memory:":
             _create_private(Path(path))
         self._db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False)
@@ -68,6 +55,7 @@ class SqliteEventQueue:
             self._db.close()
             raise
         self._cond = threading.Condition()  # its re-entrant lock guards the connection
+        self.recovered = self._db.execute("UPDATE event SET inflight = 0 WHERE inflight = 1").rowcount
 
     def _migrate(self, where: str) -> None:
         """Bring the file to SCHEMA_VERSION, one transaction per migration; refuse a file from a newer version."""
@@ -79,9 +67,12 @@ class SqliteEventQueue:
             )
         for target in range(version + 1, SCHEMA_VERSION + 1):
             try:
-                if target == 3:
+                if target >= 3:
                     self._db.execute("BEGIN IMMEDIATE")
-                    _v3(self._db, self._clock(), self._retention)
+                    if target == 3:
+                        _v3(self._db, time.time(), _MIGRATION_RETENTION_SECONDS)
+                    else:
+                        _v4(self._db)
                     self._db.execute(f"PRAGMA user_version = {target}")
                     self._db.execute("COMMIT")
                 else:
@@ -92,11 +83,9 @@ class SqliteEventQueue:
                     self._db.execute("ROLLBACK")
                 raise
 
-    # --- helpers ----------------------------------------------------------------------------------------------------
-
     @contextmanager
     def _tx(self, *, notify: bool = True) -> Iterator[sqlite3.Connection]:
-        """One transaction. It wakes the blocked `dequeue`s, unless it changed nothing they wait for."""
+        """One transaction. It wakes the blocked `consume`s, unless it changed nothing they wait for."""
         with self._cond:
             self._db.execute("BEGIN IMMEDIATE")
             try:
@@ -109,23 +98,8 @@ class SqliteEventQueue:
                 self._cond.notify_all()
 
     @staticmethod
-    def _delivery(row: tuple, receipt: int) -> Delivery:
-        (
-            queue,
-            _seq,
-            source,
-            id_,
-            type_,
-            time_,
-            subject,
-            traceparent,
-            replyto,
-            data,
-            attempts,
-            cut_off,
-            _r,
-            checkpoint,
-        ) = row
+    def _delivery(queue: str, row: tuple) -> Delivery:
+        seq, source, id_, type_, time_, subject, traceparent, replyto, data, deliveries = row
         event = CloudEvent(
             id=id_,
             source=source,
@@ -134,130 +108,82 @@ class SqliteEventQueue:
             subject=subject,
             traceparent=traceparent,
             replyto=replyto,
-            data=_load(data),
+            data=json.loads(data) if data is not None else None,
         )
-        return Delivery(queue, event, attempts, bool(cut_off), _load(checkpoint), receipt)
+        return Delivery(queue, event, f"{seq}.{deliveries}")
 
-    def _insert(self, db: sqlite3.Connection, queue: str, event: CloudEvent, **extra: Any) -> bool:
-        state = "done" if "done_at" in extra else "ready"
-        cursor = db.execute(
-            "INSERT OR IGNORE INTO event (queue, source, id, type, time, subject, traceparent, replyto, data, state,"
-            " enqueued_at, done_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (
-                queue,
-                event.source,
-                event.id,
-                event.type,
-                event.time.isoformat() if event.time else None,
-                event.subject,
-                event.traceparent,
-                event.replyto,
-                None if state == "done" else _dump(event.data),
-                state,
-                self._clock(),
-                extra.get("done_at"),
-            ),
-        )
-        return cursor.rowcount == 1
-
-    def _in_flight(self, db: sqlite3.Connection, d: Delivery) -> int:
+    def _held(self, db: sqlite3.Connection, d: Delivery) -> int:
         """The seq of the event this delivery holds, or StateError when it no longer holds it."""
-        row = db.execute(
-            "SELECT seq, state, receipt FROM event WHERE queue = ? AND source = ? AND id = ?",
-            (d.queue, d.event.source, d.event.id),
-        ).fetchone()
-        if row is None or row[1] != "inflight" or row[2] != d.receipt:
+        seq, _, deliveries = d.receipt.partition(".")
+        row = db.execute("SELECT inflight, deliveries FROM event WHERE seq = ?", (int(seq),)).fetchone()
+        if row is None or not row[0] or str(row[1]) != deliveries:
             raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
-        return row[0]
-
-    def _purge(self, db: sqlite3.Connection) -> None:
-        db.execute("DELETE FROM event WHERE state = 'done' AND done_at < ?", (self._clock() - self._retention,))
+        return int(seq)
 
     # --- port -------------------------------------------------------------------------------------------------------
 
-    def enqueue(self, queue: str, event: CloudEvent) -> bool:
+    def publish(self, queue: str, event: CloudEvent) -> None:
         with self._tx() as db:
-            return self._insert(db, queue, event)
+            db.execute(
+                "INSERT INTO event (queue, source, id, type, time, subject, traceparent, replyto, data)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    queue,
+                    event.source,
+                    event.id,
+                    event.type,
+                    event.time.isoformat() if event.time else None,
+                    event.subject,
+                    event.traceparent,
+                    event.replyto,
+                    json.dumps(event.data, ensure_ascii=False) if event.data is not None else None,
+                ),
+            )
 
-    def dequeue(self, queues: Sequence[str], *, wait: float = 0) -> Delivery | None:
+    def consume(self, queues: Sequence[str], *, wait: float = 0) -> Delivery | None:
         deadline = time.monotonic() + wait
         with self._cond:
             while True:
-                delivery, due_in = self._take(queues)
-                remaining = deadline - time.monotonic()
-                if delivery is not None or remaining <= 0:
+                if (delivery := self._take(queues)) is not None:
                     return delivery
-                self._cond.wait(remaining if due_in is None else min(remaining, due_in))
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return None
+                self._cond.wait(remaining)
 
-    def _take(self, queues: Sequence[str]) -> tuple[Delivery | None, float | None]:
+    def _take(self, queues: Sequence[str]) -> Delivery | None:
         with self._tx(notify=False) as db:  # taking an event changes nothing another consumer waits for
-            heads = []
             for queue in queues:
                 row = db.execute(
-                    "SELECT seq, state, not_before FROM event WHERE queue = ? AND state <> 'done' ORDER BY seq LIMIT 1",
-                    (queue,),
+                    f"SELECT {_COLUMNS}, inflight FROM event WHERE queue = ? ORDER BY seq LIMIT 1", (queue,)
                 ).fetchone()
-                heads.append(Head(row[0], row[1] == "ready", row[2]) if row else None)
-            seq, due_in = pick(heads, self._clock())
-            if seq is None:
-                return None, due_in
-            row = db.execute(f"SELECT queue, {_COLUMNS} FROM event WHERE seq = ?", (seq,)).fetchone()
-            receipt = row[12] + 1
-            db.execute("UPDATE event SET state = 'inflight', receipt = ?, cut_off = 0 WHERE seq = ?", (receipt, seq))
-        return self._delivery(row, receipt), None
+                if row is None:
+                    continue
+                if row[-1]:
+                    return None  # an earlier queue's event is being handled: later queues wait
+                db.execute("UPDATE event SET inflight = 1, deliveries = deliveries + 1 WHERE seq = ?", (row[0],))
+                return self._delivery(queue, (*row[:-2], row[-2] + 1))
+        return None
 
-    def checkpoint(self, delivery: Delivery, state: Any) -> None:
+    def ack(self, delivery: Delivery) -> None:
         with self._tx() as db:
-            db.execute("UPDATE event SET checkpoint = ? WHERE seq = ?", (_dump(state), self._in_flight(db, delivery)))
+            db.execute("DELETE FROM event WHERE seq = ?", (self._held(db, delivery),))
 
-    def ack(self, delivery: Delivery, *, publish: Sequence[tuple[str, CloudEvent]] = ()) -> None:
+    def nack(self, delivery: Delivery, *, requeue: bool = True) -> None:
         with self._tx() as db:
-            seq = self._in_flight(db, delivery)
-            db.execute(
-                "UPDATE event SET state = 'done', data = NULL, checkpoint = NULL, done_at = ? WHERE seq = ?",
-                (self._clock(), seq),
-            )
-            for queue, event in publish:
-                self._insert(db, queue, event)
-            self._purge(db)
-
-    def nack(self, delivery: Delivery, *, delay: float = 0, count_attempt: bool = True) -> None:
-        with self._tx() as db:
-            seq = self._in_flight(db, delivery)
-            db.execute(
-                "UPDATE event SET state = 'ready', attempts = attempts + ?, not_before = ? WHERE seq = ?",
-                (1 if count_attempt else 0, self._clock() + max(delay, 0.0), seq),
-            )
-
-    def depth(self, queue: str) -> int:
-        with self._cond:
-            return self._db.execute(
-                "SELECT COUNT(*) FROM event WHERE queue = ? AND state <> 'done'", (queue,)
-            ).fetchone()[0]
-
-    def due_in(self, queue: str) -> float | None:
-        """Seconds until the head of `queue` is due; None when it is empty or its head is in flight. Not part of the
-        port: a test that drives the Assistant in one thread uses it to stand for the wait of `dequeue`."""
-        with self._cond:
-            row = self._db.execute(
-                "SELECT state, not_before FROM event WHERE queue = ? AND state <> 'done' ORDER BY seq LIMIT 1", (queue,)
-            ).fetchone()
-        return None if row is None or row[0] != "ready" else max(row[1] - self._clock(), 0.0)
-
-    def recover(self) -> int:
-        with self._tx() as db:
-            n = db.execute(
-                "UPDATE event SET state = 'ready', attempts = attempts + 1, cut_off = 1, not_before = 0"
-                " WHERE state = 'inflight'"
-            ).rowcount
-            self._purge(db)
-            return n
-
-    def import_done(self, items: Iterable[tuple[str, CloudEvent, float]]) -> int:
-        cutoff = self._clock() - self._retention
-        with self._tx() as db:
-            return sum(self._insert(db, queue, event, done_at=at) for queue, event, at in items if at >= cutoff)
+            seq = self._held(db, delivery)
+            if requeue:
+                db.execute("UPDATE event SET inflight = 0 WHERE seq = ?", (seq,))
+            else:
+                db.execute("DELETE FROM event WHERE seq = ?", (seq,))
 
     def shutdown(self) -> None:
         with self._cond:
             self._db.close()
+
+    # --- not part of the port: for the composition root (status, back-pressure) ----------------------------------
+
+    def depth(self, queue: str) -> int:
+        """Events of `queue` that are ready or in flight."""
+        with self._cond:
+            return self._db.execute("SELECT COUNT(*) FROM event WHERE queue = ?", (queue,)).fetchone()[0]

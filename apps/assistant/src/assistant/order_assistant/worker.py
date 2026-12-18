@@ -39,7 +39,6 @@ from assistant.shared.trace_context import trace_id, traced
 log = logging.getLogger(__name__)
 
 MIN_CALL_SECONDS = 1.0  # a call with less time than this before the deadline is not started
-INTERRUPTED = "interrupted"  # the reason when the last delivery was cut off by an unclean exit (order-intake 1.4)
 
 
 @dataclass(frozen=True)
@@ -57,7 +56,6 @@ class Retry:
     """The event is tried again: the Runner nacks it, due after `delay` seconds."""
 
     delay: float
-    count_attempt: bool
 
 
 @dataclass
@@ -67,6 +65,7 @@ class _Try:
     case: Any = None
     order: Order | None = None
     deadline: float | None = None
+    attempts: int = 0  # counted tries before this one, kept in the worker's state
     sent: bool = False  # a line was stored: it may have gone out
     result: Settled | Retry | None = None
     started: float = field(default_factory=time.monotonic)
@@ -107,7 +106,12 @@ class OrderAssistant:
     def process(self, d: Delivery) -> Settled | Retry:
         """Try the event once and say how it ends. Raises an error no intent handles: an unclean exit, which counts a
         try at the next start."""
-        t = _Try(d, self.intents[d.queue], sent=self.state.load(key_of(d)) is not None)
+        t = _Try(
+            d,
+            self.intents[d.queue],
+            attempts=self.state.attempts(key_of(d)),
+            sent=self.state.load(key_of(d)) is not None,
+        )
         self._released.discard(key_of(d))
         try:
             with traced(d.event.traceparent):
@@ -131,10 +135,8 @@ class OrderAssistant:
     # --- one try ------------------------------------------------------------------------------------------------------
 
     def _handle(self, t: _Try) -> None:
-        if (
-            t.d.attempts >= self.max_attempts
-        ):  # before the data is read: an input that crashes us must not do so for ever
-            self._give_up(t, INTERRUPTED if t.d.cut_off else "attempts used")
+        if t.attempts >= self.max_attempts:  # before the data is read: an input that crashes us must not do so for ever
+            self._give_up(t, "attempts used")
             return
         try:
             t.case = t.intent.open(t.d)
@@ -216,7 +218,7 @@ class OrderAssistant:
             t.intent.status.set(failure.state)
         count = failure.kind is FailureKind.PER_MESSAGE
         if count:
-            n = t.d.attempts + 1
+            n = t.attempts + 1
         else:
             n = self._systemic[channel] = self._systemic.get(channel, 0) + 1
         delay = self.retry.delay(n)
@@ -227,7 +229,9 @@ class OrderAssistant:
         if count and n >= self.max_attempts:  # that was the last try
             self._give_up(t, failure.reason, attempts=n)
             return
-        t.result = Retry(delay, count)
+        if count:
+            self.state.set_attempts(key_of(t.d), n)
+        t.result = Retry(delay)
         if event := t.intent.retry_event(failure):
             log.warning(
                 "%s channel=%s key=%s reason=%s attempt=%d delay=%gs trace_id=%s",
@@ -249,7 +253,7 @@ class OrderAssistant:
         publish = [(JOURNAL, event)]
         if t.d.event.replyto:
             publish.append((t.d.event.replyto, event))
-        t.result = Settled(outcome, publish, t.d.attempts if attempts is None else attempts, t)
+        t.result = Settled(outcome, publish, t.attempts if attempts is None else attempts, t)
 
     def _record(self, t: _Try, outcome: Outcome, attempts: int) -> None:
         """ADR-0019 rule 9: one line per decision, with the intent and its version, never text or a name."""

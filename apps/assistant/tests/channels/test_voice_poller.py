@@ -58,7 +58,7 @@ class Loop:
         self.waited: list[float] = []
         self.states: list[str] = []
         self.q = InMemoryEventQueue()
-        self.channel = VoiceChannel(self.q, api)
+        self.channel = VoiceChannel(self.q, api, depth=self.q.depth)
         self.poller = VoicePoller(
             self.channel,
             set_state=self.states.append,
@@ -79,10 +79,11 @@ class Loop:
 
 def settle(q, cid="c1") -> None:
     """The Order Assistant: take the command, and ack it with its outcome for the board."""
-    d = q.dequeue([INBOX])
+    d = q.consume([INBOX])
     assert d.event.id == cid
     done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
-    q.ack(d, publish=[(REPLIES, outcome_event.to_event(d.event, "voice", done))])
+    q.publish(REPLIES, outcome_event.to_event(d.event, "voice", done))
+    q.ack(d)
 
 
 def test_given_an_answer_due_when_asked_to_stop_then_it_is_sent_before_the_loop_ends():
@@ -151,7 +152,7 @@ def test_given_a_claim_refused_for_good_then_it_is_logged_and_tried_again_at_the
 def threaded(api: Api) -> tuple[VoicePoller, VoiceChannel, InMemoryEventQueue]:
     """The production waits, with intervals so long that only an event can end them."""
     q = InMemoryEventQueue()
-    channel = VoiceChannel(q, api)
+    channel = VoiceChannel(q, api, depth=q.depth)
     return VoicePoller(channel, poll_seconds=60, held_check_seconds=60), channel, q
 
 

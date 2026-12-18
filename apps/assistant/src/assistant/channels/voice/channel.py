@@ -9,8 +9,8 @@ producer of `inbox.voice` and the consumer of `replies.voice`.
   at a time, and an answer that keeps failing holds only this channel (3.7). The Zalo consumer goes on.
 - The deadline (3.2): each event carries the time by which it must be settled, the claim's lease less a reserve for
   the answer, so the board gets its answer before the lease gives the command out again.
-- Duplicates (3.9): a command the queue already knows was answered before, and its result is gone, so it is answered
-  `result_unknown` once and not handled again.
+- Duplicates (3.9): the queue drops none, so a command the API gives out again after its lease is handled again; the
+  ledger's idempotency key makes its line a replay, and the board refuses the second answer (409).
 """
 
 from __future__ import annotations
@@ -33,7 +33,6 @@ from assistant.shared.trace_context import new_traceparent, trace_id
 log = logging.getLogger(__name__)
 
 INBOX = inbox(CHANNEL)
-ANSWERED_BEFORE = "answered before"
 ASSISTANT_ERROR = "assistant_error"
 # A Voice Command API older than 1.1.0 refuses `result_unknown` with 422; this plain failure is the answer it accepts,
 # so the board does not stay on "working" (order-intake 3.8).
@@ -46,17 +45,18 @@ class VoiceChannel:
         queue: EventQueue,
         source: CommandSource,
         *,
+        depth: Callable[[str], int],
         clock: Callable[[], float] = time.time,
         lease_seconds: float = 120.0,
         ack_reserve_seconds: float = 15.0,
     ) -> None:
-        self._queue, self._source, self._clock = queue, source, clock
+        self._queue, self._source, self._clock, self._depth = queue, source, clock, depth
         self._budget = lease_seconds - ack_reserve_seconds
 
     def holding(self) -> bool:
         """True while a command waits, is being tried, or has an answer the board has not got: then nothing new is
         claimed (3.5)."""
-        return self._queue.depth(INBOX) + self._queue.depth(REPLIES_VOICE) > 0
+        return self._depth(INBOX) + self._depth(REPLIES_VOICE) > 0
 
     def claim(self) -> bool:
         """Claim one command and enqueue it. False when holding one, or when there is none.
@@ -71,20 +71,14 @@ class VoiceChannel:
         return True
 
     def receive(self, command: Command, traceparent: str) -> None:
-        """Enqueue a claimed command, or deal with it as a duplicate."""
-        if self._queue.enqueue(INBOX, to_event(command, traceparent, self._clock() + self._budget)):
-            log.info("event_put channel=%s id=%s trace_id=%s", CHANNEL, command.id, trace_id(traceparent))
-            return
-        log.warning("voice_duplicate id=%s trace_id=%s", command.id, trace_id(traceparent))
-        try:
-            self._report(command.id, "failed", {"error": RESULT_UNKNOWN, "detail": ANSWERED_BEFORE}, traceparent)
-        except ApiError as e:  # the lease gives it out again later, and it comes back here
-            log.error("voice_report_failed id=%s status=%s trace_id=%s", command.id, e.status, trace_id(traceparent))
+        """Publish a claimed command."""
+        self._queue.publish(INBOX, to_event(command, traceparent, self._clock() + self._budget))
+        log.info("event_put channel=%s id=%s trace_id=%s", CHANNEL, command.id, trace_id(traceparent))
 
     def answer_next(self, wait: float = 0) -> bool:
         """Send the next outcome that is due to the API, waiting up to `wait` seconds for one. False when none came.
         Raises ApiError on a failure worth retrying; then the outcome stays queued and held (3.7)."""
-        d = self._queue.dequeue([REPLIES_VOICE], wait=wait)
+        d = self._queue.consume([REPLIES_VOICE], wait=wait)
         if d is None:
             return False
         tp = d.event.traceparent or new_traceparent()
@@ -102,7 +96,7 @@ class VoiceChannel:
                 log.warning("voice_report_dropped id=%s status=409 trace_id=%s", reported.key, trace_id(tp))
         except ApiError as e:
             if e.kind is FailureKind.SYSTEMIC:
-                self._queue.nack(d, count_attempt=False)  # the caller waits and asks again
+                self._queue.nack(d)  # the caller waits and asks again
                 raise
             log.error("voice_report_failed id=%s status=%s trace_id=%s", reported.key, e.status, trace_id(tp))
         self._queue.ack(d)

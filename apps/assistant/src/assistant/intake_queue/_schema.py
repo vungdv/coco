@@ -132,4 +132,38 @@ def _split(script: str) -> list[str]:
     return [s.strip() for s in script.split(";\n") if s.strip().rstrip(";")]
 
 
-SCHEMA_VERSION = 3
+# Version 4: the port is a standard queue. An event is waiting or in flight and is deleted when acked: no done events,
+# retention, tries, delays or notes, and the same event may be published twice. Whatever waited stays; an event that was
+# in flight is ready again.
+_V4 = """
+DROP INDEX event_open;
+DROP INDEX event_done;
+ALTER TABLE event RENAME TO event_v3;
+CREATE TABLE event (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  queue TEXT NOT NULL,
+  source TEXT NOT NULL,
+  id TEXT NOT NULL,
+  type TEXT NOT NULL,
+  time TEXT,
+  subject TEXT,
+  traceparent TEXT,
+  replyto TEXT,
+  data TEXT,
+  inflight INTEGER NOT NULL DEFAULT 0,
+  deliveries INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX event_queue ON event (queue, seq);
+INSERT INTO event (seq, queue, source, id, type, time, subject, traceparent, replyto, data)
+SELECT seq, queue, source, id, type, time, subject, traceparent, replyto, data
+FROM event_v3 WHERE state <> 'done' ORDER BY seq;
+DROP TABLE event_v3;
+"""
+
+
+def _v4(db: sqlite3.Connection) -> None:
+    for statement in _split(_V4):
+        db.execute(statement)
+
+
+SCHEMA_VERSION = 4

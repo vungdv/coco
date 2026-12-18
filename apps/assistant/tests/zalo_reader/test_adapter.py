@@ -68,9 +68,9 @@ def test_poll_returns_text_oldest_first_and_leaves_out_images_and_empty_bubbles(
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]  # a re-read emits them again (order-intake 1.2)
 
 
-def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_stores_it_once(tmp_path):
-    """Risk: a restart re-reads the backfill and handles a message twice (order-intake 1.2). Uses the real seam: the
-    adapter emits every message it reads, and the Zalo adapter enqueues them into the SQLite queue."""
+def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_stores_it_again(tmp_path):
+    """Risk: a restart loses what the reader read; the queue keeps no keys, so the backfill is published again. Uses the
+    real seam: the adapter emits every message it reads, and the Zalo adapter publishes them to the SQLite queue."""
     from assistant.channels.zalo import ZaloChannel
     from assistant.events import MessageReceived
     from assistant.intake_queue import open_queue
@@ -84,14 +84,14 @@ def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_st
     channel = ZaloChannel(q, Sink())
     a = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
     channel.notify(MessageReceived(a.poll().messages[0]))  # the first message was enqueued, handled and acked
-    q.ack(q.dequeue(["inbox.zalo"]))
+    q.ack(q.consume(["inbox.zalo"]))
     q.shutdown()
     q2 = open_queue(db)  # new process
     channel = ZaloChannel(q2, Sink())
     b = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
-    for m in b.poll().messages:  # both are read again; the queue keeps only the new one
+    for m in b.poll().messages:  # both are read again; the queue keeps no keys, so both are published
         channel.notify(MessageReceived(m))
-    assert q2.depth("inbox.zalo") == 1 and q2.dequeue(["inbox.zalo"]).event.id == "g1/2_u1"
+    assert q2.depth("inbox.zalo") == 2 and q2.consume(["inbox.zalo"]).event.id == "g1/1_u1"
     q2.shutdown()
 
 

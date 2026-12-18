@@ -33,7 +33,6 @@ class PipelineConfig:
     include_own_messages: bool = False
     queue_db_path: Path = Path("./data/intake.db")
     audit_db_path: Path = Path("./data/audit.db")  # before ADR-0019: read once, moved into the queue
-    queue_retention_days: float = 7.0  # how long a handled event's key is kept; never shorter than the backfill
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> PipelineConfig:
@@ -45,12 +44,9 @@ class PipelineConfig:
             include_own_messages=env_bool(e.get("INCLUDE_OWN_MESSAGES"), d.include_own_messages),
             queue_db_path=Path(e.get("QUEUE_DB_PATH") or d.queue_db_path),
             audit_db_path=Path(e.get("AUDIT_DB_PATH") or d.audit_db_path),
-            queue_retention_days=float(e.get("QUEUE_RETENTION_DAYS") or d.queue_retention_days),
         )
         if cfg.max_attempts < 1:
             raise ValueError("MAX_ATTEMPTS must be at least 1")
-        if cfg.queue_retention_days <= 0:
-            raise ValueError("QUEUE_RETENTION_DAYS must be more than 0")
         return cfg
 
 
@@ -71,11 +67,6 @@ class Config:
             PublisherConfig.from_env(env),
             VoiceConfig.from_env(env),
         )
-        days, kept = config.reader.backfill_days, config.pipeline.queue_retention_days
-        if 0 < days > kept:
-            raise ValueError(f"QUEUE_RETENTION_DAYS ({kept:g}) must not be less than BACKFILL_DAYS ({days:g})")
-        if days <= 0:  # the whole history is read, which no retention covers
-            log.warning("backfill_whole_history: a message older than %g days is handled again at each read", kept)
         return config
 
     @property

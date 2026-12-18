@@ -101,7 +101,7 @@ class Ledger:
 
 
 def lane(api, model, ledger, clock, queue=None, max_attempts=5):
-    q = queue if queue is not None else InMemoryEventQueue(clock=clock)
+    q = queue if queue is not None else InMemoryEventQueue()
     w = VoiceRig(api, model, ledger, max_attempts=max_attempts, wait=clock.sleep, queue=q, clock=clock)
     return w, q
 
@@ -146,8 +146,8 @@ def test_given_a_command_taken_with_no_time_left_then_the_model_is_not_asked_and
     """Risk: a model call starts with less than a second left, runs past the deadline, and the ack misses the lease
     (3.2)."""
     clock = Clock()
-    q = InMemoryEventQueue(clock=clock)
-    q.enqueue(
+    q = InMemoryEventQueue()
+    q.publish(
         "inbox.voice", to_event(command(), "00-" + "a" * 32 + "-" + "b" * 16 + "-01", clock.t + 0.5)
     )  # e.g. found at a restart
     api, model, ledger = Api(), Model(clock, TOTAL), Ledger(clock)
@@ -188,22 +188,22 @@ def test_given_the_order_service_is_down_for_several_tries_then_no_try_is_counte
     clock = Clock()
     down = PublishFailed("c1", FailureKind.SYSTEMIC, 503, "unavailable")
     api = Api(command())
-    w, q = lane(api, Model(clock, TOTAL), Ledger(clock, down, down, down), clock, max_attempts=3)
+    w, _ = lane(api, Model(clock, TOTAL), Ledger(clock, down, down, down), clock, max_attempts=3)
     w.run_once()
-    assert api.finished[0][:2] == ("c1", "done") and q.peek("inbox.voice", "c1").attempts == 0
+    assert api.finished[0][:2] == ("c1", "done") and w.journal.rows[("voice", "c1")][0].outcome.status.value == "done"
 
 
 def test_given_a_voice_command_waits_for_its_retry_then_no_zalo_event_is_taken():
     """Risk: a Zalo message uses up the voice command's deadline while it waits (3.4)."""
     clock = Clock()
-    q = InMemoryEventQueue(clock=clock)
-    q.enqueue("inbox.zalo", CloudEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED))
+    q = InMemoryEventQueue()
+    q.publish("inbox.zalo", CloudEvent(id="g1/1", source="/channels/zalo/g1", type="intake.zalo.test.v1", time=CREATED))
     taken = []
-    clock.on_wait = lambda: taken.append(q.dequeue(["inbox.voice", "inbox.zalo"]))
+    clock.on_wait = lambda: taken.append(q.consume(["inbox.voice", "inbox.zalo"]))
     w, _ = lane(Api(command()), Model(clock, ModelUnavailable("down"), TOTAL), Ledger(clock), clock, queue=q)
     w.run_once()
     assert taken and all(t is None for t in taken)
-    assert q.dequeue(["inbox.voice", "inbox.zalo"]).event.id == "g1/1"  # once the command is answered, Zalo goes on
+    assert q.consume(["inbox.voice", "inbox.zalo"]).event.id == "g1/1"  # once the command is answered, Zalo goes on
 
 
 def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the_board_hears_assistant_error():
@@ -213,7 +213,7 @@ def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the
     w, q = lane(api, Model(clock, ModelTimeout("t")), Ledger(clock), clock, max_attempts=3)
     w.run_once()
     assert api.finished == [("c1", "failed", {"error": "assistant_error", "detail": "model timeout"})]
-    assert q.peek("inbox.voice", "c1").state == "done"
+    assert q.depth("inbox.voice") == 0
     assert w.journal.rows[("voice", "c1")][0].outcome.status is OutcomeStatus.RETRY_CAP
 
 
@@ -263,13 +263,13 @@ def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_goes_back_
             return TOTAL
 
     api, ledger = Api(command()), Ledger(clock)
-    q = InMemoryEventQueue(clock=clock)
+    q = InMemoryEventQueue()
     w = VoiceRig(api, Slow(clock), ledger, queue=q, clock=clock)
     w.start()
     assert entered.wait(5)
     w.stop(timeout=0.05)
-    rec = q.peek("inbox.voice", "c1")
-    assert rec.state == "ready" and rec.attempts == 0
+    assert q.depth("inbox.voice") == 1 and not q.inflight("inbox.voice")  # back in the queue, ready
+    assert w.assistant.state._attempts == {}  # no try counted
     release.set()
     w.worker_thread.join(5)
     assert not w.worker_thread.is_alive() and ledger.sent == [] and api.finished == []  # the late try was refused
@@ -279,8 +279,8 @@ def test_given_a_clean_stop_while_a_command_waits_for_its_retry_then_it_stays_qu
     """Risk: stopping the Assistant loses the command or spends one of its tries (1.3)."""
     clock = Clock()
     api = Api(command())
-    q = InMemoryEventQueue(clock=clock)
+    q = InMemoryEventQueue()
     w = VoiceRig(api, Model(clock, ModelUnavailable("down")), Ledger(clock), wait=lambda _: True, queue=q, clock=clock)
     w.run()
-    rec = q.peek("inbox.voice", "c1")
-    assert rec.state == "ready" and rec.attempts == 0 and api.finished == []
+    assert q.depth("inbox.voice") == 1 and not q.inflight("inbox.voice") and api.finished == []
+    assert w.assistant.state._attempts == {}  # no try counted

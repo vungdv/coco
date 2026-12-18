@@ -21,6 +21,7 @@ def key_of(d: Delivery) -> Key:
 class WorkerState:
     def __init__(self) -> None:
         self._lines: dict[Key, Any] = {}
+        self._attempts: dict[Key, int] = {}
         self._lock = threading.Lock()  # the runner's thread writes, tests and a stop read
 
     def load(self, key: Key) -> Any | None:
@@ -34,3 +35,13 @@ class WorkerState:
     def delete(self, key: Key) -> None:
         with self._lock:
             self._lines.pop(key, None)
+            self._attempts.pop(key, None)
+
+    def attempts(self, key: Key) -> int:
+        """The tries counted for the event so far."""
+        with self._lock:
+            return self._attempts.get(key, 0)
+
+    def set_attempts(self, key: Key, n: int) -> None:
+        with self._lock:
+            self._attempts[key] = n

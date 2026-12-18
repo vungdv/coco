@@ -168,7 +168,6 @@ class Rig:
         self.ext = ScriptedIntent(self.board, include_own_messages=include_own_messages)
         self.pub = FakePublisher()
         self.assistant = OrderAssistant(
-            self.q,
             [self.ext],
             self.pub,
             Journal(self.q, self.journal, clock=self.clock),
@@ -207,7 +206,7 @@ class Rig:
         self.drain()
 
     def drain(self) -> None:
-        while self.assistant.step():
+        while self.runner.step():
             pass
 
     def fire(self) -> None:
@@ -281,8 +280,8 @@ def test_given_a_message_when_published_then_the_line_was_stored_before_the_send
     rig.pub.default = "crash"
     with pytest.raises(Crash):
         rig.receive(msg("a"))
-    rec = rig.rec("a")
-    assert rec.state == "inflight" and rec.checkpoint["key"] == key("a") and rec.checkpoint["qty"] == 2
+    line = rig.assistant.state.load(("inbox.zalo", "/channels/zalo/g1", key("a")))
+    assert rig.rec("a").state == "inflight" and line["key"] == key("a") and line["qty"] == 2
 
 
 def test_given_a_message_then_its_trace_reaches_the_publisher_and_the_settle_log_line(rig, caplog):
@@ -649,10 +648,10 @@ def test_given_a_state_that_is_not_ok_while_running_then_it_is_logged_again_and_
 def test_given_an_error_no_intent_handles_then_run_raises_it_and_the_event_stays_processing(rig):
     """Risk: a broken queue or bug is swallowed and the Assistant runs on, doing nothing; or the event is lost."""
 
-    def broken(delivery, line):
+    def broken(key, line):
         raise OSError("disk full")
 
-    rig.q.checkpoint = broken
+    rig.assistant.state.save = broken
     rig.ext.crashed = lambda case, stage, sent, error: None
     rig.channel.notify(MessageReceived(msg("a")))
     with pytest.raises(OSError):

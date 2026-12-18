@@ -54,7 +54,6 @@ def build(
 
     # Voice first: a chef is waiting at the board and the command's lease is running (ADR-0019 rule 4).
     assistant = OrderAssistant(
-        queue,
         [voice, zalo],
         publisher,
         Journal(queue, store),

@@ -240,6 +240,23 @@ def test_given_an_event_with_every_attribute_then_it_survives_json():
     assert e.to_dict()["replyto"] == "replies.voice"
 
 
+def test_given_an_event_with_attributes_the_queue_does_not_name_then_they_survive_json_unchanged():
+    wire = {"specversion": "1.0", "id": "1", "source": "/s", "type": "t", "tracestate": "k=v", "dataschema": "/x.json"}
+    assert CloudEvent.from_dict(wire).to_dict() == {**wire, "datacontenttype": "application/json"}
+
+
+@pytest.mark.parametrize("name", ["data", "id", "Trace", "with-dash", "a" * 21, ""])
+def test_given_an_extension_with_a_reserved_or_malformed_name_then_it_is_refused(name):
+    with pytest.raises(ValueError):
+        ev("1", extensions={name: "x"})
+
+
+def test_given_an_event_with_extensions_when_published_then_the_consumer_gets_them_also_after_a_restart(rig):
+    rig.q.publish("a", ev("1", extensions={"tracestate": "k=v", "priority": 3}))
+    rig.restart()
+    assert rig.q.consume(["a"]).event.extensions == {"tracestate": "k=v", "priority": 3}
+
+
 @pytest.mark.parametrize("bad", [{"id": ""}, {"source": ""}, {"type": ""}, {"specversion": "0.3"}])
 def test_given_an_event_missing_a_required_attribute_then_it_is_refused(bad):
     base = {"id": "1", "source": "/s", "type": "t"}
@@ -285,7 +302,7 @@ def test_given_a_new_file_then_it_is_stamped_with_the_schema_version_once(tmp_pa
     open_queue(tmp_path / "q.db").shutdown()
     open_queue(tmp_path / "q.db").shutdown()
     db = sqlite3.connect(tmp_path / "q.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 4
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 5
 
 
 def test_given_a_file_from_a_newer_version_then_it_is_refused_untouched(tmp_path):

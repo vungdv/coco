@@ -166,4 +166,12 @@ def _v4(db: sqlite3.Connection) -> None:
         db.execute(statement)
 
 
-SCHEMA_VERSION = 4
+# Version 5: an event keeps the attributes the queue does not name (CloudEvents extensions) as one JSON object.
+_V5 = "ALTER TABLE event ADD COLUMN extensions TEXT;"
+
+
+def _v5(db: sqlite3.Connection) -> None:
+    db.execute(_V5)
+
+
+SCHEMA_VERSION = 5

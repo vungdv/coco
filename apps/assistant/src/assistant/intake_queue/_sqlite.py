@@ -22,11 +22,11 @@ from pathlib import Path
 
 from assistant.intake_queue._event import CloudEvent
 from assistant.intake_queue._port import Delivery, StateError
-from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3, _v4
+from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3, _v4, _v5
 
 __all__ = ["SCHEMA_VERSION", "SchemaVersionError", "SqliteEventQueue"]
 
-_COLUMNS = "seq, source, id, type, time, subject, traceparent, replyto, data, deliveries"
+_COLUMNS = "seq, source, id, type, time, subject, traceparent, replyto, data, extensions, deliveries"
 _MIGRATION_RETENTION_SECONDS = 7 * 86400  # version 3 kept done events this long; version 4 drops them anyway
 
 
@@ -71,8 +71,10 @@ class SqliteEventQueue:
                     self._db.execute("BEGIN IMMEDIATE")
                     if target == 3:
                         _v3(self._db, time.time(), _MIGRATION_RETENTION_SECONDS)
-                    else:
+                    elif target == 4:
                         _v4(self._db)
+                    else:
+                        _v5(self._db)
                     self._db.execute(f"PRAGMA user_version = {target}")
                     self._db.execute("COMMIT")
                 else:
@@ -99,7 +101,7 @@ class SqliteEventQueue:
 
     @staticmethod
     def _delivery(queue: str, row: tuple) -> Delivery:
-        seq, source, id_, type_, time_, subject, traceparent, replyto, data, deliveries = row
+        seq, source, id_, type_, time_, subject, traceparent, replyto, data, extensions, deliveries = row
         event = CloudEvent(
             id=id_,
             source=source,
@@ -109,6 +111,7 @@ class SqliteEventQueue:
             traceparent=traceparent,
             replyto=replyto,
             data=json.loads(data) if data is not None else None,
+            extensions=json.loads(extensions) if extensions is not None else {},
         )
         return Delivery(queue, event, f"{seq}.{deliveries}")
 
@@ -125,8 +128,8 @@ class SqliteEventQueue:
     def publish(self, queue: str, event: CloudEvent) -> None:
         with self._tx() as db:
             db.execute(
-                "INSERT INTO event (queue, source, id, type, time, subject, traceparent, replyto, data)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO event (queue, source, id, type, time, subject, traceparent, replyto, data, extensions)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     queue,
                     event.source,
@@ -137,6 +140,7 @@ class SqliteEventQueue:
                     event.traceparent,
                     event.replyto,
                     json.dumps(event.data, ensure_ascii=False) if event.data is not None else None,
+                    json.dumps(event.extensions, ensure_ascii=False) if event.extensions else None,
                 ),
             )
 

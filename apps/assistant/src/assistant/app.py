@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from assistant.channels.voice import VoicePoller
 from assistant.channels.zalo import ZaloChannel
-from assistant.intake_queue import SqliteEventQueue
+from assistant.intake_queue import SqliteEventQueue, SupabaseEventQueue
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.status import PipelineStatus
 from assistant.ports import LinePublisher, MessageSource
@@ -23,7 +23,7 @@ class App:
     status: PipelineStatus
     reader: MessageSource
     publisher: LinePublisher
-    queue: SqliteEventQueue
+    queue: SqliteEventQueue | SupabaseEventQueue
     channel: ZaloChannel
     voice: VoicePoller
 

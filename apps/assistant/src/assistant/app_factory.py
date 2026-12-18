@@ -11,7 +11,7 @@ from assistant.channels.zalo import CHANNEL as ZALO_CHANNEL
 from assistant.channels.zalo import ZaloChannel, import_legacy_stores
 from assistant.config import Config
 from assistant.contracts.queues import inbox
-from assistant.intake_queue import open_queue
+from assistant.intake_queue import SqliteEventQueue, SupabaseEventQueue, open_queue
 from assistant.journal import Journal, SqliteJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
@@ -24,6 +24,18 @@ from assistant.shared.retry import RetryPolicy
 from assistant.zalo_reader import create_reader
 
 
+def _open_queue(config: Config) -> SqliteEventQueue | SupabaseEventQueue:
+    """The queue the config names (ADR-0026). The SQLite file also holds the journal, so it is opened, and migrated, in
+    either case; until the journal has its own file, a Supabase queue still needs it."""
+    pipeline = config.pipeline
+    sqlite = open_queue(pipeline.queue_db_path)
+    if pipeline.queue_backend != "supabase":
+        return sqlite
+    sqlite.shutdown()
+    p = config.publisher
+    return SupabaseEventQueue(p.supabase_url, p.api_key, timeout=p.timeout_seconds)
+
+
 def build(
     config: Config,
     *,
@@ -33,7 +45,7 @@ def build(
     """Create the event queue, the journal, the two channels, the intents and the Order Assistant, and wire them.
     `reader_factory` replaces the Zalo Reader (for example with a Reader that replays recorded messages); it gets the
     Zalo channel as its mediator."""
-    queue = open_queue(config.pipeline.queue_db_path)
+    queue = _open_queue(config)
     store = SqliteJournalStore(config.pipeline.queue_db_path)  # the queue has migrated the file by now
     import_legacy_stores(store, config.reader.state_db_path, config.pipeline.audit_db_path)
     retry = RetryPolicy(max_seconds=config.pipeline.retry_max_backoff_seconds)  # every outbound call's

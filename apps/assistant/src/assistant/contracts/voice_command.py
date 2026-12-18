@@ -4,13 +4,16 @@ The contract between the voice channel and the `voice` intent: both import this 
 Data only, no I/O. The voice channel wraps with `to_event`; the consumer (the Order Assistant's
 voice intent) unwraps with `to_command`. Attributes (order-intake 2.design.md "Envelope"):
 
-- `id`: the `voice_commands` row id; with the channel, the duplicate key, and the Order API's `external_id`
+- `id`: the command's id; with the channel, the duplicate key, and the Order API's `external_id`. Made by the
+  database for a command sent from the board (`send_voice_command`), or the `voice_commands` row id for one the voice
+  channel claimed
 - `source`: `/channels/voice`. The Voice Command API key acts for one restaurant and the claim does not name it, so
   the channel adds no segment
 - `time`: when the chef spoke the command (`created_at`)
 - `subject`: none; the customer is the spoken name, matched by code against the claim's orders
 - `traceparent`: the trace of the claim; the Order API call and the ack carry it
-- `replyto`: `replies.voice`, where the Order Assistant publishes the outcome for the board
+- `replyto`: where the Order Assistant publishes the outcome for the board: `replies.voice.<user id>`, the chef's
+  own reply queue, for a command sent from the board; `replies.voice` for one the voice channel claimed
 - `data`: `{"transcript", "delivery_date", "orders", "deadline"}`; `deadline` is the Unix time by which the command
   must be settled, set by the channel from the claim's lease (order-intake 3.2)
 """

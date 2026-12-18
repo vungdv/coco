@@ -55,7 +55,7 @@ def raw(key, ts, text="hi", kind="text", **kw):
 
 
 def make(value=None, error=None):
-    return ZaloWebAdapter(FakeDriver(value, error), "js")
+    return ZaloWebAdapter(FakeDriver(value, error), "js", backfill_time=timedelta(0))
 
 
 def test_poll_returns_text_oldest_first_and_leaves_out_images_and_empty_bubbles():
@@ -274,3 +274,14 @@ def test_config_from_env():
         2.0,
         None,
     )
+
+
+def test_given_a_synced_chat_when_polled_then_visible_messages_older_than_the_window_are_dropped():
+    """Risk: only the first read honours BACKFILL_TIME; later polls return the old bubbles on screen."""
+    minute = 60 * 1000
+    now = 100 * minute
+    windows = [[raw("old", now - 20 * minute), raw("new", now - minute)]]
+    a, d = make_backfill(windows, backfill_time=timedelta(minutes=5), clock=lambda: (BASE + now) / 1000)
+    a.poll()  # opens the chat and reads its history
+    d.i = 0
+    assert [m.key for m in a.poll().messages] == ["g1/new"]

@@ -134,7 +134,16 @@ class ZaloWebAdapter:
             self._synced = conv.key
             unknown = sum(1 for m in full if m.kind == "text" and m.sent_at_ms < EARLIEST_MS)
             self._rebackfill_at = self.clock() + self.rebackfill_seconds if unknown else None
+        raws = self._within_window(raws)  # the visible messages too: a quiet chat shows old bubbles
         return PollResult(ReaderStatus.READY, self._to_messages(conv, senders, raws))
+
+    def _cutoff_ms(self) -> int:
+        return int((self.clock() - self.backfill_time.total_seconds()) * 1000) if self.backfill_time else 0
+
+    def _within_window(self, raws: list[ReaderMessage]) -> list[ReaderMessage]:
+        cutoff_ms = self._cutoff_ms()
+        # messages without a timestamp (0) are kept: their age is unknown
+        return [m for m in raws if m.sent_at_ms == 0 or m.sent_at_ms >= cutoff_ms]
 
     def _backfill(self, first: PageState) -> tuple[list[ReaderMessage] | None, dict[str, str]]:
         """Scroll up to the first message, collecting every bubble the virtualized list mounts on the way."""
@@ -143,7 +152,7 @@ class ZaloWebAdapter:
         collected = {m.message_key: m for m in first.messages}
         senders = dict(first.senders)
         step_px = -max(int(first.client_height * 0.8), 200)
-        cutoff_ms = int((self.clock() - self.backfill_time.total_seconds()) * 1000) if self.backfill_time else 0
+        cutoff_ms = self._cutoff_ms()
         stalls = 0
         try:
             for _ in range(self.backfill_max_steps):
@@ -172,8 +181,7 @@ class ZaloWebAdapter:
                 self.driver.eval_json(self.scroll_script(None))  # leave the chat at the newest message
             except BrowserError as exc:
                 log.warning("backfill_scroll_back_failed error=%s", exc)
-        # messages without a timestamp (0) are kept: their age is unknown
-        return [m for m in collected.values() if m.sent_at_ms == 0 or m.sent_at_ms >= cutoff_ms], senders
+        return list(collected.values()), senders
 
     def _to_messages(self, conv: Conversation, senders: dict[str, str], raws: list[ReaderMessage]) -> list[Message]:
         title = conv.title or conv.key

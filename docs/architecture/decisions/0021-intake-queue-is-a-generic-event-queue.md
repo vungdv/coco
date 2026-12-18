@@ -1,6 +1,6 @@
 # ADR-0021: Apply event-driven architecture to the Assistant
 
-- Status: Accepted; its queue interface and rules are amended by [ADR-0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) (dedupe, retention, `checkpoint`, tries, delays, `recover`, `import_done` and the atomic `ack`). Read the interface below as history
+- Status: Accepted; its queue interface and rules are amended by [ADR-0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) (dedupe, retention, `checkpoint`, tries, delays, `recover`, `import_done` and the atomic `ack`). Where the queue lives is amended by [ADR-0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md). Read the interface below as history
 - Date: 2026-12-15; accepted 2026-12-15
 
 ## Context and problem statement

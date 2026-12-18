@@ -10,7 +10,7 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0004](0004-customer-key.md) | A customer is the caller's customer id, or the normalised name | Accepted |
 | [0005](0005-integrations-write-through-the-order-api.md) | Integrations write through the Order API with an API key and a body idempotency key | Accepted |
 | [0006](0006-staff-app-uses-postgrest-and-rpcs.md) | The staff app reads through PostgREST and writes through staff RPCs | Accepted |
-| [0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md) | Spoken commands go through a queue and the Assistant | Accepted |
+| [0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md) | Spoken commands go through a queue and the Assistant | Accepted; queue superseded by 0026 |
 | [0008](0008-speech-to-text-in-the-browser.md) | Speech to text runs in the browser | Accepted |
 | [0009](0009-local-language-model-checked-by-code.md) | A local language model understands messages; code checks every answer | Accepted; amended by 0017 and 0018; its "one answer, no tools" rule is superseded by 0019 only for an intent that passes the gates for tools |
 | [0010](0010-assistant-as-mediator-with-a-separate-voice-worker.md) | The Assistant is a mediator; voice runs its own worker | Superseded by 0019 |
@@ -24,8 +24,9 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted; amended by 0019 |
 | [0019](0019-order-assistant-reads-an-internal-message-queue.md) | One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it | Accepted; amended by 0021, 0023 and 0024 |
 | [0020](0020-one-name-per-idea-and-one-job-per-module-in-the-assistant.md) | One name per idea, and one job per module, in the Assistant's code | Accepted |
-| [0021](0021-intake-queue-is-a-generic-event-queue.md) | Apply event-driven architecture to the Assistant | Accepted; amended by 0022, 0023, 0024 and 0025 |
+| [0021](0021-intake-queue-is-a-generic-event-queue.md) | Apply event-driven architecture to the Assistant | Accepted; amended by 0022, 0023, 0024, 0025 and 0026 |
 | [0022](0022-voice-is-always-on.md) | Voice is always on in the Assistant | Accepted |
 | [0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) | The queue is a standard queue, and the worker owns its state | Accepted; amended by 0025 |
 | [0024](0024-the-readers-state-travels-in-the-queue.md) | The reader's state travels in the queue | Accepted |
 | [0025](0025-a-delivery-carries-no-receipt.md) | A delivery carries no receipt | Accepted |
+| [0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md) | The event queue lives in Supabase, and voice commands use it | Accepted |

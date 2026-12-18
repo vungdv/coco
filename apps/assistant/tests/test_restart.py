@@ -17,6 +17,7 @@ import pytest
 from assistant.channels.zalo import ZaloChannel
 from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
+from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.events import (
     VN_TZ,
     FailureKind,
@@ -205,7 +206,7 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_it_is_handled_once(tmp
     model, ledger = Model(), Ledger()
     entered, release = threading.Event(), threading.Event()
     p1 = Process(tmp_path / "intake.db", model, ledger)
-    p1.assistant.intents["inbox.zalo"].ask = lambda *_, **__: (entered.set(), release.wait(5), 2)[-1]
+    p1.assistant.intents[MESSAGE_V1].ask = lambda *_, **__: (entered.set(), release.wait(5), 2)[-1]
     p1.runner.stop_timeout_seconds = 0.05
     running = threading.Thread(target=p1.runner.run)
     running.start()
@@ -288,7 +289,7 @@ def test_given_a_crash_between_the_journal_write_and_its_ack_then_the_row_is_not
     p1 = acked_but_not_journaled(tmp_path, model, ledger)
     d = p1.q.consume(["journal"])  # the journal took the outcome and wrote the row, and the process died
     assert d is not None
-    assert p1.store.add(from_event(d.event), 1.0)
+    assert p1.store.add(from_event(d), 1.0)
     p2 = Process(tmp_path / "intake.db", model, ledger)
     assert p2.recovery == 1
     p2.resume()

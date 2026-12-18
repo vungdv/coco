@@ -25,7 +25,7 @@ from assistant.contracts import outcome as outcome_event
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.queues import JOURNAL, inbox
 from assistant.events import FailureKind, Order, PublishFailed, PublishResult
-from assistant.intake_queue import CloudEvent, Delivery, StateError
+from assistant.intake_queue import CloudEvent, StateError
 from assistant.journal import Journal
 from assistant.order_assistant.intent import AnyIntent, RetryableFailure
 from assistant.order_assistant.reading import read_line
@@ -52,6 +52,12 @@ class Settled:
 
 
 @dataclass(frozen=True)
+class Dropped:
+    """No intent handles the event's type: the Runner acks it, so it is removed. There is no outcome, because an
+    outcome belongs to an intent."""
+
+
+@dataclass(frozen=True)
 class Retry:
     """The event is tried again: the Runner nacks it, due after `delay` seconds."""
 
@@ -60,7 +66,7 @@ class Retry:
 
 @dataclass
 class _Try:
-    d: Delivery
+    d: CloudEvent
     intent: AnyIntent
     case: Any = None
     order: Order | None = None
@@ -72,7 +78,7 @@ class _Try:
 
     @property
     def trace(self) -> str:
-        return trace_id(self.d.event.traceparent)
+        return trace_id(self.d.traceparent)
 
 
 class OrderAssistant:
@@ -90,7 +96,9 @@ class OrderAssistant:
         """`intents` are in priority order: an earlier intent's inbox is served first. A channel with no intent here
         has its inbox left untouched, so its events wait for a start that has the intent."""
         self.publisher, self.journal = publisher, journal
-        self.intents = {inbox(i.name): i for i in intents}
+        intents = list(intents)
+        self.intents = {i.event_type: i for i in intents}  # routed on the event's `type`, not on its queue
+        self._queues = [inbox(i.name) for i in intents]
         self.max_attempts = max_attempts
         self.retry = retry or RetryPolicy()
         self._clock = clock
@@ -101,27 +109,35 @@ class OrderAssistant:
     @property
     def queues(self) -> list[str]:
         """The queues this worker serves, in priority order."""
-        return list(self.intents)
+        return list(self._queues)
 
-    def process(self, d: Delivery) -> Settled | Retry:
+    def process(self, d: CloudEvent) -> Settled | Retry | Dropped:
         """Try the event once and say how it ends. Raises an error no intent handles: an unclean exit, which counts a
         try at the next start."""
+        if (intent := self.intents.get(d.type)) is None:
+            log.error(
+                "event_dropped reason=unknown_type type=%s key=%s trace_id=%s",
+                d.type,
+                d.id,
+                trace_id(d.traceparent),
+            )
+            return Dropped()
         t = _Try(
             d,
-            self.intents[d.queue],
+            intent,
             attempts=self.state.attempts(key_of(d)),
             sent=self.state.load(key_of(d)) is not None,
         )
         self._released.discard(key_of(d))
         try:
-            with traced(d.event.traceparent):
+            with traced(d.traceparent):
                 self._handle(t)
         finally:
             self._released.discard(key_of(d))
         assert t.result is not None  # every path of `_handle` ends the try
         return t.result
 
-    def release(self, d: Delivery) -> None:
+    def release(self, d: CloudEvent) -> None:
         """The Runner put the event back while its try still runs: that try may not send a line any more."""
         self._released.add(key_of(d))
 
@@ -129,7 +145,7 @@ class OrderAssistant:
         """The Runner acked the event: drop its state and log the decision."""
         t = result._try
         self.state.delete(key_of(t.d))
-        with traced(t.d.event.traceparent):
+        with traced(t.d.traceparent):
             self._record(t, result.outcome, result.attempts)
 
     # --- one try ------------------------------------------------------------------------------------------------------
@@ -191,7 +207,7 @@ class OrderAssistant:
         self.state.save(key_of(t.d), order_to_line(order))
         t.sent, t.order = True, order
         try:
-            return self.publisher.publish_now(order, t.d.event.traceparent, timeout=left)
+            return self.publisher.publish_now(order, t.d.traceparent, timeout=left)
         except Exception as error:
             return self._crashed(t, "send", error)
 
@@ -237,7 +253,7 @@ class OrderAssistant:
                 "%s channel=%s key=%s reason=%s attempt=%d delay=%gs trace_id=%s",
                 event,
                 channel,
-                t.d.event.id,
+                t.d.id,
                 failure.reason,
                 n,
                 delay,
@@ -249,10 +265,10 @@ class OrderAssistant:
 
     def _settle(self, t: _Try, outcome: Outcome, attempts: int | None = None) -> None:
         """One ack ends the input and stores its outcome for the journal and for whoever asked for the answer."""
-        event = outcome_event.to_event(t.d.event, t.intent.name, outcome)
+        event = outcome_event.to_event(t.d, t.intent.name, outcome)
         publish = [(JOURNAL, event)]
-        if t.d.event.replyto:
-            publish.append((t.d.event.replyto, event))
+        if t.d.replyto:
+            publish.append((t.d.replyto, event))
         t.result = Settled(outcome, publish, t.attempts if attempts is None else attempts, t)
 
     def _record(self, t: _Try, outcome: Outcome, attempts: int) -> None:
@@ -263,8 +279,8 @@ class OrderAssistant:
             "event_settled channel=%s type=%s key=%s intent=%s intent_version=%d op=%s status=%s reason=%s attempts=%d"
             " duration_ms=%d trace_id=%s",
             t.intent.name,
-            d.event.type,
-            d.event.id,
+            d.type,
+            d.id,
             t.intent.name,
             t.intent.version,
             t.order.op.value if t.order else "-",

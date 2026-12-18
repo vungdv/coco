@@ -80,7 +80,7 @@ def drain(q, queues=("a",), n=100) -> list[str]:
     """Ack events in the order they come; the ids."""
     out = []
     while (d := q.consume(list(queues))) is not None and len(out) < n:
-        out.append(d.event.id)
+        out.append(d.id)
         q.ack(d)
     return out
 
@@ -90,7 +90,7 @@ def test_given_a_new_event_when_published_then_it_is_delivered_whole(q):
     sent = ev("m1", subject="zalo:u1", traceparent="00-" + "a" * 32 + "-" + "b" * 16 + "-01", replyto="replies.x")
     q.publish("a", sent)
     d = q.consume(["a"])
-    assert d is not None and d.queue == "a" and d.event == sent
+    assert d is not None and d == sent
 
 
 def test_given_the_same_event_published_twice_then_it_is_delivered_twice(q):
@@ -107,7 +107,7 @@ def test_given_a_stored_event_when_the_queue_restarts_then_it_is_still_there(rig
     rig.q.ack(rig.q.consume(["a"]))
     q = rig.restart()
     d = q.consume(["a"])
-    assert d is not None and d.event.id == "m2" and d.event.data == {"text": "secret m2"}
+    assert d is not None and d.id == "m2" and d.data == {"text": "secret m2"}
 
 
 def test_given_an_event_in_flight_when_the_process_restarts_then_it_is_delivered_again(rig):
@@ -116,7 +116,7 @@ def test_given_an_event_in_flight_when_the_process_restarts_then_it_is_delivered
     first = rig.q.consume(["a"])
     q = rig.restart()
     again = q.consume(["a"])
-    assert again is not None and again.event.id == "m1" and again is not first
+    assert again is not None and again.id == "m1" and again is not first
     with pytest.raises(StateError):  # the old holder's late answer is refused
         q.ack(first)
 
@@ -151,13 +151,13 @@ def test_given_an_event_in_flight_then_the_next_of_its_queue_waits_for_its_ack(q
     d = q.consume(["a"])
     assert q.consume(["a"]) is None
     q.ack(d)
-    assert q.consume(["a"]).event.id == "2"
+    assert q.consume(["a"]).id == "2"
 
 
 def test_given_an_earlier_queue_that_holds_an_event_then_a_later_queue_is_not_served(q):
     """Risk: a chef's voice command waits behind a backlog of Zalo messages."""
     q.publish("b", ev("late"))
-    assert q.consume(["a", "b"]).event.id == "late"  # a is empty: b is served
+    assert q.consume(["a", "b"]).id == "late"  # a is empty: b is served
     q.publish("a", ev("first"))
     q.publish("b", ev("b2"))
     drained = drain(q, ("a", "b"))
@@ -176,7 +176,7 @@ def test_given_a_queue_not_listed_then_its_events_are_left_alone(q):
     q.publish("other", ev("2"))
     assert drain(q, ("a",)) == ["1"]
     assert q.consume(["a"]) is None
-    assert q.consume(["other"]).event.id == "2"
+    assert q.consume(["other"]).id == "2"
 
 
 def test_given_a_blocked_consume_when_an_event_is_published_then_it_returns_at_once(q):
@@ -187,7 +187,7 @@ def test_given_a_blocked_consume_when_an_event_is_published_then_it_returns_at_o
     threading.Event().wait(0.05)
     q.publish("a", ev("1"))
     t.join(2)
-    assert not t.is_alive() and got[0].event.id == "1"
+    assert not t.is_alive() and got[0].id == "1"
 
 
 def test_given_a_blocked_consume_when_nothing_comes_then_it_returns_none_after_the_wait(q):
@@ -253,7 +253,7 @@ def test_given_an_extension_with_a_reserved_or_malformed_name_then_it_is_refused
 def test_given_an_event_with_extensions_when_published_then_the_consumer_gets_them_also_after_a_restart(rig):
     rig.q.publish("a", ev("1", extensions={"tracestate": "k=v", "priority": 3}))
     rig.restart()
-    assert rig.q.consume(["a"]).event.extensions == {"tracestate": "k=v", "priority": 3}
+    assert rig.q.consume(["a"]).extensions == {"tracestate": "k=v", "priority": 3}
 
 
 @pytest.mark.parametrize("bad", [{"id": ""}, {"source": ""}, {"type": ""}, {"specversion": "0.3"}])
@@ -273,7 +273,7 @@ def test_given_any_json_data_then_the_queue_stores_it_without_reading_it(q):
     for i, data in enumerate([{"x": [1, {"y": None}]}, [1, 2], "text", 3, {"unicode": "đặt 2 phần"}]):
         q.publish("a", ev(str(i), data=data))
         d = q.consume(["a"])
-        assert d.event.data == data
+        assert d.data == data
         q.ack(d)
 
 

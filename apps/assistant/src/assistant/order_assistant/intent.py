@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from assistant.contracts.outcome import Outcome
 from assistant.events import FailureKind, Order, OrderNotApplied, OrderPublished, PublishFailed
-from assistant.intake_queue import Delivery
+from assistant.intake_queue import CloudEvent
 from assistant.shared.model_adapter import AnswerModel, ModelQuery
 
 
@@ -47,12 +47,13 @@ class Status(Protocol):
 
 class OrderIntent[Case, Answer: BaseModel](Protocol):
     name: str  # "zalo" or "voice": the channel it serves, the model span's agent and the log's
+    event_type: str  # the CloudEvents `type` it handles: how the worker picks the intent for an event
     version: int  # raised on any change to guards, prompt, answer type, checks or resolver (ADR-0019 rule 10)
     status: Status
     model: AnswerModel  # this channel's own model settings; only the worker's steps call it
 
     # --- the event ----------------------------------------------------------------------------------------------------
-    def open(self, delivery: Delivery) -> Case:
+    def open(self, event: CloudEvent) -> Case:
         """The event's data as this intent's case. Raises ValueError when the event is not well formed."""
         ...
 
@@ -100,7 +101,7 @@ class OrderIntent[Case, Answer: BaseModel](Protocol):
         """The log event name of a retry, or None to log nothing."""
         ...
 
-    def settled(self, case: Case | None, d: Delivery, order: Order | None, outcome: Outcome) -> None:
+    def settled(self, case: Case | None, d: CloudEvent, order: Order | None, outcome: Outcome) -> None:
         """After the queue stored the outcome: the intent's own log lines and state."""
         ...
 

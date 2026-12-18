@@ -20,7 +20,7 @@
 
 Option 3.
 
-- `Delivery` is `(queue, event)` and compares by identity: each `consume` returns a new object.
+- `Delivery` is `(queue, event)` and compares by identity: each `consume` returns a new object. *(Amended below: `queue` is gone, then `Delivery` itself.)*
 - An adapter keeps the deliveries in flight in this process (the SQLite adapter maps each to its `seq`). `ack` and `nack` accept only a delivery in that map and otherwise raise `StateError`, as before.
 - After a restart the map is empty and what was in flight is ready again, so an old delivery is refused.
 - Schema version 6 drops the `deliveries` column, which only the receipt used.
@@ -30,3 +30,11 @@ Option 3.
 - Good: the port has no broker concept; another adapter keeps whatever it needs.
 - Good: same behaviour, same contract tests.
 - Bad: the check holds within one process only. Nothing needs more, because one runner owns the queue file.
+
+## Amendment: there is no `Delivery`; the queue hands out the `CloudEvent`
+
+`Delivery` held only `event` once `queue` went, so it is gone: `consume` returns the `CloudEvent`, and `ack` and `nack` take it back. A late answer is still refused because each `consume` returns a new object and the adapter tracks the objects in flight by identity (`id()`), not by value (a `CloudEvent` compares by value, and holds a dict, so it is not hashable). The worker had used `queue` to pick the intent and as part of its state key, which gave the queue name a meaning the port says it does not have ("the queue knows no channel, intent, order or outcome").
+
+- The worker picks the intent from the event's CloudEvents `type`: each intent declares `event_type`, and an event of a type no intent handles is invalid: the runner logs `event_dropped` and acks it, so it is removed. It gets no outcome, because an outcome belongs to an intent.
+- The worker's state key is `(source, id)`, which is what CloudEvents says identifies an event.
+- `consume(queues)` still takes queues in priority order; which inbox an event came from no longer matters once it is delivered.

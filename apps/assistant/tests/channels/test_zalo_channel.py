@@ -120,7 +120,7 @@ def test_given_a_message_then_it_is_published_to_the_zalo_inbox_with_a_trace():
     ch.notify(MessageReceived(msg()))
     assert q.depth(INBOX) == 1 and q.depth(READER_STATE) == 0  # nothing is woken: the consumer waits in `consume`
     d = q.consume([INBOX])
-    assert d.event.id == "g8209/1765593000000_42" and d.event.traceparent.startswith("00-")
+    assert d.id == "g8209/1765593000000_42" and d.traceparent.startswith("00-")
 
 
 def test_given_a_message_read_twice_then_it_is_published_twice():
@@ -139,7 +139,7 @@ def test_given_a_reader_state_then_it_is_published_to_the_reader_state_queue_wit
     ZaloChannel(q).notify(ReaderState(ReaderStatus.LOGIN_REQUIRED))
     assert q.depth(INBOX) == 0 and q.depth(READER_STATE) == 1
     d = q.consume([READER_STATE])
-    assert to_state(d.event) == ReaderState(ReaderStatus.LOGIN_REQUIRED) and d.event.traceparent.startswith("00-")
+    assert to_state(d) == ReaderState(ReaderStatus.LOGIN_REQUIRED) and d.traceparent.startswith("00-")
 
 
 def test_given_the_same_state_twice_then_both_are_published():

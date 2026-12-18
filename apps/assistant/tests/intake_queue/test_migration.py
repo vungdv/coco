@@ -77,10 +77,10 @@ def test_given_open_inputs_then_they_stay_open_in_their_inbox_with_their_data(mi
     q, _ = migrated
     assert q.depth("inbox.zalo") == 2 and q.depth("inbox.voice") == 1
     first = q.consume(["inbox.zalo"])
-    assert first.event.id == "z-queued" and first.event.data == {"text": "secret q"}
+    assert first.id == "z-queued" and first.data == {"text": "secret q"}
     q.ack(first)
     d = q.consume(["inbox.zalo"])
-    assert d.event.id == "z-processing" and d.event.data == {"text": "secret p"}
+    assert d.id == "z-processing" and d.data == {"text": "secret p"}
 
 
 def test_given_finished_inputs_then_the_queue_keeps_nothing_of_them_but_the_journal_keeps_their_outcome(migrated):
@@ -115,11 +115,11 @@ def test_given_a_voice_outcome_the_board_has_not_got_then_it_waits_in_the_reply_
     q, _ = migrated
     assert q.depth("replies.voice") == 1
     d = q.consume(["replies.voice"])
-    reported = from_event(d.event)
+    reported = from_event(d)
     assert reported.key == "v-settled" and reported.channel == "voice"
     assert reported.outcome.status is OutcomeStatus.FAILED
     assert reported.outcome.result == {"error": "not_understood", "detail": "Anh Nam"}
-    assert d.event.source == "/assistant"
+    assert d.source == "/assistant"
 
 
 def test_given_a_migrated_file_when_opened_again_then_nothing_changes(tmp_path):

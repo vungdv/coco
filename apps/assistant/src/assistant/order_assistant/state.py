@@ -9,13 +9,13 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from assistant.intake_queue import Delivery
+from assistant.intake_queue import CloudEvent
 
-Key = tuple[str, str, str]  # (queue, source, id): the key on which the queue drops duplicates
+Key = tuple[str, str]  # (source, id): what CloudEvents says identifies an event
 
 
-def key_of(d: Delivery) -> Key:
-    return d.queue, d.event.source, d.event.id
+def key_of(d: CloudEvent) -> Key:
+    return d.source, d.id
 
 
 class WorkerState:

@@ -246,7 +246,7 @@ class Rig:
         event = self.published[key(k)]
         held = any(e.id == key(k) for e in self.q.events("inbox.zalo"))
         state = ("inflight" if self.q.inflight("inbox.zalo") else "ready") if held else "done"
-        return Rec(state, self.assistant.state.attempts(("inbox.zalo", event.source, event.id)), event)
+        return Rec(state, self.assistant.state.attempts((event.source, event.id)), event)
 
     @property
     def audit_rows(self):
@@ -308,7 +308,7 @@ def test_given_a_message_when_published_then_the_line_was_stored_before_the_send
     rig.pub.default = "crash"
     with pytest.raises(Crash):
         rig.receive(msg("a"))
-    line = rig.assistant.state.load(("inbox.zalo", "/channels/zalo/g1", key("a")))
+    line = rig.assistant.state.load(("/channels/zalo/g1", key("a")))
     assert rig.rec("a").state == "inflight" and line["key"] == key("a") and line["qty"] == 2
 
 
@@ -736,7 +736,7 @@ def test_message_text_is_never_logged_or_kept_after_close(rig, caplog):
     assert rig.closed == ["a", "b", "c", "d", "e"]
     assert caplog.records and all(SECRET_TEXT not in r.getMessage() for r in caplog.records)
     for k in "abcde":
-        assert rig.assistant.state.load(("inbox.zalo", rig.published[key(k)].source, key(k))) is None
+        assert rig.assistant.state.load((rig.published[key(k)].source, key(k))) is None
     assert rig.q.depth("inbox.zalo") == 0  # the events, text included, are gone from the queue
 
 

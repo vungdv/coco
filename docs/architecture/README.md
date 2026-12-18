@@ -77,12 +77,20 @@ classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
 
 ## 5. Building block view
 
-The deployables and how they talk (C4 level 2, containers). People are stick figures, blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event. `apps/web` is served by GitHub Pages, `supabase/` runs on hosted Supabase, and the Assistant runs on the shop's computer.
+The deployables and how they talk (C4 level 2, containers). People are stick figures, blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event. The Message channel and the Assistant are two separate services, grouped together: the channel only carries customer messages from Zalo into the event queue, and the Assistant reads the queue, asks the language model, and writes orders. `apps/web` is served by GitHub Pages, `supabase/` runs on hosted Supabase, and `apps/zalo-reader` and `apps/assistant` run on the shop's computer.
 
 ```mermaid
 usecase-beta
 direction LR
+actor customer("Customer"):::human
 actor staff("Chef and staff"):::human
+
+systemBoundary svcBox["Services (shop's computer)"]:::hereGroup
+  ch["`Message channel
+*apps/zalo-reader, Python: Playwright*`"]:::here
+  asst["`Assistant
+*apps/assistant, Python: Order extraction, Voice command proccessing*`"]:::here
+end
 
 systemBoundary webBox["apps/web"]:::hereGroup
   web["`Staff web app
@@ -98,28 +106,25 @@ systemBoundary supaBox["supabase/"]:::hereGroup
 *migrations/*`"]:::key
 end
 
-systemBoundary asstBox["apps/assistant"]:::hereGroup
-  asst["`Zalo Order Assistant
-*Python: channels, intake queue, Order Assistant*`"]:::here
-end
-
 systemBoundary outsideBox["Outside this repo"]:::outsideGroup
-  platform["PostgREST, Realtime, Auth"]:::outside
   zaloweb["Zalo Web in Chrome"]:::outside
+  platform["PostgREST, Realtime, Auth"]:::outside
   llm["`Language model
 *local or hosted, chosen per use*`"]:::outside
 end
 
+customer -- "messages the shop" --> zaloweb
+ch -- "reads" --> zaloweb
+ch -- "publish, x-api-key" --> queueapi
+asst -- "consume, ack, x-api-key" --> queueapi
+asst -- "via the model adapter" --> llm
+asst -- "POST /orders, x-api-key" --> orderapi
+orderapi --> db
+queueapi --> db
 staff --> web
 web -- "reads, RPCs, commands, staff JWT" --> platform
 platform --> db
 db live@-- "Realtime" --> web
-asst --> zaloweb
-asst -- "via the model adapter" --> llm
-asst -- "POST /orders, x-api-key" --> orderapi
-asst -- "publish, consume, ack, x-api-key" --> queueapi
-orderapi --> db
-queueapi --> db
 
 classDef human fill:#fff4d6,stroke:#c98a00
 classDef here fill:#e3f0ff,stroke:#2f6fcf,color:#0b2a5c
@@ -137,7 +142,8 @@ class live dotted
 | Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md), [restaurants](../specs/restaurants/2.design.md), and the staff RPCs and queue of the capabilities above | `place_order_line()`; `my_restaurant_id()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
 | Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger; the key check of restaurants | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
 | Event Queue API | [`supabase/functions/event-queue`](../../supabase/functions/event-queue) | order-assistant (the queue); the key check of restaurants | [openapi.yaml](../../supabase/functions/event-queue/openapi.yaml) |
-| Zalo Order Assistant | [`apps/assistant`](../../apps/assistant) | [order-intake](../specs/order-intake/2.design.md) (the intake queue and the Order Assistant), [preorder](../specs/preorder/2.design.md) (the Zalo reader and intent), voice-commands (the voice intent) | none; a client of both APIs |
+| Message channel | `apps/zalo-reader` (to be split out of [`apps/assistant`](../../apps/assistant)) | [preorder](../specs/preorder/2.design.md) (the Zalo reader) | none; publishes to the Event Queue API |
+| Assistant | [`apps/assistant`](../../apps/assistant) | [order-intake](../specs/order-intake/2.design.md) (the Order Assistant), [preorder](../specs/preorder/2.design.md) (the intent), voice-commands (the voice intent) | none; consumes the Event Queue API and calls the Order API |
 
 Inside each container, modules follow the capability boundaries; each capability's `2.design.md` has its component view.
 
@@ -156,7 +162,7 @@ Key scenarios, each drawn in its capability's design:
 |---|---|---|
 | GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
 | Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
-| The shop's computer (Mac or Linux) | The Assistant, Chrome with Zalo Web, and, for each use of the language model (Zalo messages, voice commands) routed to the local provider, that provider and its model ([LLM routing](llm-routing.md)). A use routed to the hosted provider needs no local model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). | `apps/assistant/start.sh`; `.env` and `data/` stay on that computer. |
+| The shop's computer (Mac or Linux) | Two services: the Message channel (`apps/zalo-reader`) with Chrome and Zalo Web, and the Assistant (`apps/assistant`) with, for each use of the language model (Zalo messages, voice commands) routed to the local provider, that provider and its model ([LLM routing](llm-routing.md)). A use routed to the hosted provider needs no local model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). | Each app's own `start.sh`, started and stopped on its own; each has its own `.env` and `data/` (the Zalo login is in `apps/zalo-reader/data`), which stay on that computer. |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
 

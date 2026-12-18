@@ -1,5 +1,5 @@
 """One Order Assistant, two intents (ADR-0019 step 4; order-intake 2.design.md "Order Assistant", "Intents"): the
-intent comes from the event's source, a channel is added without touching the worker, and the rules the step settled.
+intent comes from the event's type, a channel is added without touching the worker, and the rules the step settled.
 The real queue fake, intents and worker; only the model, the Order API and the Voice Command API are fakes. Each test
 names the situation, the risk and the criterion."""
 
@@ -149,6 +149,7 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
 
     class PhoneIntent(PreorderIntent):
         name = "phone"
+        event_type = "intake.phone.call.v1"
 
         def open(self, delivery):
             return delivery
@@ -166,6 +167,28 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
     a = order_assistant(q, [PhoneIntent(Model(RECORD), LaneStatus("phone"))], Ledger())
     drain(a)
     assert outcome(a, "phone", "p1") == Outcome(OutcomeStatus.SKIPPED, "not handled yet")
+
+
+def test_given_an_event_in_another_channels_inbox_then_its_type_picks_the_intent_not_the_queue():
+    """Risk: routing on the queue name makes the queue carry meaning the port says it does not have (ADR-0021)."""
+    q = InMemoryEventQueue()
+    q.publish("inbox.voice", zalo_message("g1/1"))
+    a = order_assistant(q, [voice(Model(RECORD)), zalo(Model(RECORD))], Ledger())
+    drain(a)
+    assert [(o.source) for o in a.assistant.publisher.sent] == ["zalo"]
+
+
+def test_given_an_event_of_a_type_no_intent_handles_then_it_is_logged_and_removed_with_no_outcome(caplog):
+    """Risk: an invalid event blocks its inbox for ever, or is answered as another intent's outcome."""
+    q = InMemoryEventQueue()
+    q.publish(
+        "inbox.zalo", CloudEvent(id="x1", source="/channels/zalo/g", type="intake.unknown.v1", time=SENT, data={})
+    )
+    a = order_assistant(q, [zalo(Model(RECORD))], Ledger())
+    with caplog.at_level(logging.ERROR):
+        drain(a)
+    assert q.depth("inbox.zalo") == 0 and not a.assistant.journal.store.rows
+    assert any("event_dropped reason=unknown_type type=intake.unknown.v1" in r.getMessage() for r in caplog.records)
 
 
 @pytest.mark.parametrize(

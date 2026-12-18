@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from assistant.intake_queue._event import CloudEvent
-from assistant.intake_queue._port import Delivery, StateError
+from assistant.intake_queue._port import StateError
 
 
 @dataclass
@@ -25,7 +25,7 @@ class InMemoryEventQueue:
     def __init__(self) -> None:
         self._rows: list[_Row] = []
         self._seq = 0
-        self._out: dict[Delivery, _Row] = {}  # the deliveries in flight, each with its row
+        self._out: dict[int, tuple[CloudEvent, _Row]] = {}  # in flight, by object identity, with the row
         self._cond = threading.Condition()
 
     def publish(self, queue: str, event: CloudEvent) -> None:
@@ -34,7 +34,7 @@ class InMemoryEventQueue:
             self._rows.append(_Row(self._seq, queue, copy.deepcopy(event)))
             self._cond.notify_all()
 
-    def consume(self, queues: Sequence[str], *, wait: float = 0) -> Delivery | None:
+    def consume(self, queues: Sequence[str], *, wait: float = 0) -> CloudEvent | None:
         deadline = time.monotonic() + wait
         with self._cond:
             while True:
@@ -45,27 +45,27 @@ class InMemoryEventQueue:
                     if head.inflight:
                         break  # an earlier queue's event is being handled: later queues wait
                     head.inflight = True
-                    delivery = Delivery(q, copy.deepcopy(head.event))
-                    self._out[delivery] = head
-                    return delivery
+                    event = copy.deepcopy(head.event)
+                    self._out[id(event)] = (event, head)  # the event stays in the map, so its id is not reused
+                    return event
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return None
                 self._cond.wait(remaining)
 
-    def _held(self, d: Delivery) -> _Row:
-        if (row := self._out.pop(d, None)) is None:
-            raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
-        return row
+    def _held(self, event: CloudEvent) -> _Row:
+        if (held := self._out.pop(id(event), None)) is None:
+            raise StateError(f"event {event.id} is not in flight under this object")
+        return held[1]
 
-    def ack(self, delivery: Delivery) -> None:
+    def ack(self, event: CloudEvent) -> None:
         with self._cond:
-            self._rows.remove(self._held(delivery))
+            self._rows.remove(self._held(event))
             self._cond.notify_all()
 
-    def nack(self, delivery: Delivery, *, requeue: bool = True) -> None:
+    def nack(self, event: CloudEvent, *, requeue: bool = True) -> None:
         with self._cond:
-            row = self._held(delivery)
+            row = self._held(event)
             if requeue:
                 row.inflight = False
             else:

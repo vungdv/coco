@@ -9,7 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from assistant.intake_queue._event import CloudEvent
-from assistant.intake_queue._port import Delivery, EventQueue, StateError
+from assistant.intake_queue._port import EventQueue, StateError
 from assistant.intake_queue._sqlite import SCHEMA_VERSION, SchemaVersionError, SqliteEventQueue
 
 
@@ -21,7 +21,6 @@ def open_queue(path: str | Path) -> SqliteEventQueue:
 __all__ = [
     "SCHEMA_VERSION",
     "CloudEvent",
-    "Delivery",
     "EventQueue",
     "SchemaVersionError",
     "SqliteEventQueue",

@@ -11,6 +11,8 @@ from types import SimpleNamespace
 import pytest
 
 from assistant.config import Config
+from assistant.contracts.voice_command import COMMAND_V1
+from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.main import build, log_startup
 from assistant.shared.model_adapter import ModelRuntime
 from assistant.zalo_reader import ZaloReader
@@ -24,8 +26,8 @@ def test_wiring(tmp_path):
     assert app.reader._mediator is app.channel
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
     assert app.runner.queue is app.queue and app.channel._queue is app.queue
-    assert list(app.assistant.intents) == ["inbox.voice", "inbox.zalo"] and app.voice.channel._queue is app.queue
-    assert app.assistant.intents["inbox.zalo"].status is app.status
+    assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1] and app.voice.channel._queue is app.queue
+    assert app.assistant.intents[MESSAGE_V1].status is app.status
     assert (tmp_path / "intake.db").exists()
     app.queue.shutdown()
 
@@ -34,8 +36,8 @@ def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_s
     """Risk: one voice part is left out of the wiring, so commands are claimed but never handled, handled but never
     answered, or their state never reaches the console (ADR-0020 `VoiceWiring.on()`)."""
     app = build(Config.from_env(env(tmp_path)), reader_factory=lambda _m: ReplaySource())
-    voice = app.assistant.intents["inbox.voice"]
-    assert list(app.assistant.intents) == ["inbox.voice", "inbox.zalo"]  # voice first (ADR-0019 rule 4)
+    voice = app.assistant.intents[COMMAND_V1]
+    assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]  # voice first (ADR-0019 rule 4)
     assert app.runner.statuses == (app.status, voice.status)
     assert app.voice.channel._queue is app.queue
     assert app.voice._set_state == voice.status.set
@@ -90,7 +92,7 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tm
 
 def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
     app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
-    assert route(app.assistant.intents["inbox.zalo"].model) == "cloudflare"
+    assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
 
 
 def route(runtime: object) -> str:
@@ -109,8 +111,8 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
     assert (c.zalo.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert route(app.assistant.intents["inbox.zalo"].model) == "cloudflare"
-    assert route(app.assistant.intents["inbox.voice"].model) == "ollama"
+    assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
+    assert route(app.assistant.intents[COMMAND_V1].model) == "ollama"
     assert app.voice.channel._queue is app.queue  # order-intake slice 2: one intake queue
     app.queue.shutdown()
 
@@ -134,7 +136,7 @@ def test_given_voice_on_and_an_outcome_the_board_has_not_got_then_it_is_answered
     )
     d = q.consume(["inbox.voice"])
     done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
-    q.publish("replies.voice", outcome_event.to_event(d.event, "voice", done))
+    q.publish("replies.voice", outcome_event.to_event(d, "voice", done))
     q.ack(d)
     q.shutdown()
     app = build(c, reader_factory=lambda _m: ReplaySource())
@@ -146,8 +148,8 @@ def test_given_voice_on_and_an_outcome_the_board_has_not_got_then_it_is_answered
 def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path):  # 9.1
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare"))
     app = build(c, reader_factory=lambda _m: ReplaySource())
-    assert route(app.assistant.intents["inbox.zalo"].model) == "ollama"
-    assert route(app.assistant.intents["inbox.voice"].model) == "cloudflare"
+    assert route(app.assistant.intents[MESSAGE_V1].model) == "ollama"
+    assert route(app.assistant.intents[COMMAND_V1].model) == "cloudflare"
     app.queue.shutdown()
 
 
@@ -194,7 +196,7 @@ def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tm
         on_status=lines.append,
         reader_factory=lambda _m: ReplaySource(),
     )
-    zalo, voice = app.assistant.intents["inbox.zalo"], app.assistant.intents["inbox.voice"]
+    zalo, voice = app.assistant.intents[MESSAGE_V1], app.assistant.intents[COMMAND_V1]
     assert zalo.include_own_messages and zalo.max_days_ahead == 14
     assert app.assistant.retry.max_seconds == 7 and app.voice._retry is app.assistant.retry  # one retry policy
     assert app.voice._poll_seconds == 9

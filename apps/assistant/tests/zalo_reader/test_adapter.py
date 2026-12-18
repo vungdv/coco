@@ -89,7 +89,7 @@ def test_given_a_message_read_before_a_restart_when_read_again_then_the_queue_st
     b = make(page([raw("1_u1", 1000), raw("2_u1", 2000)]))
     for m in b.poll().messages:  # both are read again; the queue keeps no keys, so both are published
         channel.notify(MessageReceived(m))
-    assert q2.depth("inbox.zalo") == 2 and q2.consume(["inbox.zalo"]).event.id == "g1/1_u1"
+    assert q2.depth("inbox.zalo") == 2 and q2.consume(["inbox.zalo"]).id == "g1/1_u1"
     q2.shutdown()
 
 

@@ -15,7 +15,7 @@ from typing import Any
 
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
-from assistant.contracts.voice_command import CHANNEL, RESULT_UNKNOWN, to_command
+from assistant.contracts.voice_command import CHANNEL, COMMAND_V1, RESULT_UNKNOWN, to_command
 from assistant.events import (
     VN_TZ,
     FailureKind,
@@ -25,7 +25,7 @@ from assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from assistant.intake_queue import Delivery
+from assistant.intake_queue import CloudEvent
 from assistant.order_assistant.intent import ModelRequest, RetryableFailure, Status
 from assistant.order_assistant.outcomes import done, failed
 from assistant.order_assistant.voice.case import VoiceCase
@@ -52,13 +52,14 @@ ASSISTANT_ERROR = "assistant_error"
 
 class VoiceIntent:
     name = CHANNEL
+    event_type = COMMAND_V1
     version = 2  # 2: the ledger takes a total's fallback (V8)
 
     def __init__(self, model: AnswerModel, status: Status) -> None:
         self.model, self.status = model, status
 
-    def open(self, delivery: Delivery) -> VoiceCase:
-        return VoiceCase(*to_command(delivery.event), traceparent=delivery.event.traceparent)
+    def open(self, event: CloudEvent) -> VoiceCase:
+        return VoiceCase(*to_command(event), traceparent=event.traceparent)
 
     def invalid(self) -> Outcome:
         return _failed(VoiceRejection(ASSISTANT_ERROR, "invalid event"))
@@ -132,7 +133,7 @@ class VoiceIntent:
     def retry_event(self, failure: RetryableFailure) -> str | None:
         return "voice_retry"
 
-    def settled(self, case: VoiceCase | None, d: Delivery, order: Order | None, outcome: Outcome) -> None:
+    def settled(self, case: VoiceCase | None, d: CloudEvent, order: Order | None, outcome: Outcome) -> None:
         pass  # the worker's `event_settled` line records the decision; the voice adapter answers the board
 
 

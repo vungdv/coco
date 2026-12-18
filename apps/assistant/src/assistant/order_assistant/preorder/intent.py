@@ -13,7 +13,7 @@ import logging
 
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
-from assistant.contracts.zalo_message import CHANNEL, to_message
+from assistant.contracts.zalo_message import CHANNEL, MESSAGE_V1, to_message
 from assistant.events import (
     FailureKind,
     Order,
@@ -22,7 +22,7 @@ from assistant.events import (
     PipelineState,
     PublishFailed,
 )
-from assistant.intake_queue import Delivery
+from assistant.intake_queue import CloudEvent
 from assistant.order_assistant.intent import ModelRequest, RetryableFailure, Status
 from assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from assistant.order_assistant.preorder.case import PreorderCase
@@ -40,6 +40,7 @@ INVALID_EVENT = "invalid event"
 
 class PreorderIntent:
     name = CHANNEL
+    event_type = MESSAGE_V1
     # 2: an unclear message is a note that opens the order (2.6); 3: the ledger takes the fallback (4.9)
     version = 4  # 4: a "reduce" of "hủy" with no number is a cancel (4.4)
 
@@ -49,8 +50,8 @@ class PreorderIntent:
         self.model, self.status = model, status
         self.include_own_messages, self.max_days_ahead = include_own_messages, max_days_ahead
 
-    def open(self, delivery: Delivery) -> PreorderCase:
-        return PreorderCase.of(to_message(delivery.event))
+    def open(self, event: CloudEvent) -> PreorderCase:
+        return PreorderCase.of(to_message(event))
 
     def invalid(self) -> Outcome:
         return failed(INVALID_EVENT)
@@ -123,8 +124,8 @@ class PreorderIntent:
     def retry_event(self, failure: RetryableFailure) -> str | None:
         return "message_retry" if failure.kind is FailureKind.PER_MESSAGE else None
 
-    def settled(self, case: PreorderCase | None, d: Delivery, order: Order | None, outcome: Outcome) -> None:
-        trace, key = trace_id(d.event.traceparent), d.event.id
+    def settled(self, case: PreorderCase | None, d: CloudEvent, order: Order | None, outcome: Outcome) -> None:
+        trace, key = trace_id(d.traceparent), d.id
         if outcome.status == OutcomeStatus.SKIPPED:
             log.info("message_skipped key=%s reason=%s", key, outcome.reason)
         elif outcome.status == OutcomeStatus.FAILED:

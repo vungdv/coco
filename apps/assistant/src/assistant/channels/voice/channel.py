@@ -81,11 +81,11 @@ class VoiceChannel:
         d = self._queue.consume([REPLIES_VOICE], wait=wait)
         if d is None:
             return False
-        tp = d.event.traceparent or new_traceparent()
+        tp = d.traceparent or new_traceparent()
         try:
-            reported = from_event(d.event)
+            reported = from_event(d)
         except ValueError:  # not an outcome: nothing to send, and it must not hold the channel
-            log.error("voice_reply_invalid id=%s trace_id=%s", d.event.id, trace_id(tp))
+            log.error("voice_reply_invalid id=%s trace_id=%s", d.id, trace_id(tp))
             self._queue.ack(d)
             return True
         outcome = reported.outcome

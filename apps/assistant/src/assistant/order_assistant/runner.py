@@ -17,9 +17,9 @@ from collections.abc import Callable, Iterable
 from assistant.contracts.queues import READER_STATE
 from assistant.contracts.reader_state import to_state
 from assistant.events import ReaderState
-from assistant.intake_queue import Delivery, EventQueue, StateError
+from assistant.intake_queue import CloudEvent, EventQueue, StateError
 from assistant.order_assistant.intent import Status
-from assistant.order_assistant.worker import OrderAssistant, Retry
+from assistant.order_assistant.worker import Dropped, OrderAssistant, Retry
 from assistant.shared.trace_context import trace_id
 
 log = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ class Runner:
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.queue, self.assistant = event_queue, assistant
-        self._current: Delivery | None = None
+        self._current: CloudEvent | None = None
         self._released = False  # the current event was put back by a stop while its try still ran
         self._stop_event = threading.Event()
         self._sleep = sleep or (lambda seconds: self._stop_event.wait(seconds))  # a stop ends a retry wait early
@@ -80,9 +80,9 @@ class Runner:
         if d is None:
             return False
         try:
-            state = to_state(d.event)
+            state = to_state(d)
         except ValueError:
-            log.error("reader_state_refused id=%s trace_id=%s", d.event.id, trace_id(d.event.traceparent))
+            log.error("reader_state_refused id=%s trace_id=%s", d.id, trace_id(d.traceparent))
             self.queue.ack(d)
             return True
         self._on_reader(state)
@@ -127,6 +127,9 @@ class Runner:
                 self._sleep(result.delay)  # the retry policy's backoff: the event stays in flight meanwhile
                 self._still_ours(d)
                 self.queue.nack(d, requeue=True)
+            elif isinstance(result, Dropped):
+                self._still_ours(d)
+                self.queue.ack(d)
             else:
                 self._still_ours(d)
                 for queue, event in result.publish:  # before the ack: a crash between the two sends the outcome twice
@@ -134,17 +137,15 @@ class Runner:
                 self.queue.ack(d)
                 self.assistant.forget(result)
         except StateError:  # no longer ours: put back by a stop while this try was still running
-            log.error(
-                "event_ack_refused queue=%s key=%s trace_id=%s", d.queue, d.event.id, trace_id(d.event.traceparent)
-            )
+            log.error("event_ack_refused type=%s key=%s trace_id=%s", d.type, d.id, trace_id(d.traceparent))
         finally:
             self._current = None
         self.assistant.journal.drain()
         return True
 
-    def _still_ours(self, d: Delivery) -> None:
+    def _still_ours(self, d: CloudEvent) -> None:
         if self._released:
-            raise StateError(f"event {d.queue} {d.event.id} was put back by a stop")
+            raise StateError(f"event {d.type} {d.id} was put back by a stop")
 
     def _release_current(self) -> None:
         """Put the event being tried back, when a stop cannot wait for it (order-intake 1.3). Its late result is then
@@ -156,6 +157,6 @@ class Runner:
         self.assistant.release(d)
         try:
             self.queue.nack(d, requeue=True)
-            log.info("stopped_mid_event queue=%s key=%s", d.queue, d.event.id)
+            log.info("stopped_mid_event type=%s key=%s", d.type, d.id)
         except StateError:
             pass  # it was acked meanwhile

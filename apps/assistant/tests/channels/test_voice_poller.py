@@ -80,9 +80,9 @@ class Loop:
 def settle(q, cid="c1") -> None:
     """The Order Assistant: take the command, and ack it with its outcome for the board."""
     d = q.consume([INBOX])
-    assert d.event.id == cid
+    assert d.id == cid
     done = Outcome(OutcomeStatus.DONE, "", "o1", {"op": "add"})
-    q.publish(REPLIES, outcome_event.to_event(d.event, "voice", done))
+    q.publish(REPLIES, outcome_event.to_event(d, "voice", done))
     q.ack(d)
 
 

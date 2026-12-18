@@ -203,7 +203,7 @@ def test_given_a_voice_command_waits_for_its_retry_then_no_zalo_event_is_taken()
     w, _ = lane(Api(command()), Model(clock, ModelUnavailable("down"), TOTAL), Ledger(clock), clock, queue=q)
     w.run_once()
     assert taken and all(t is None for t in taken)
-    assert q.consume(["inbox.voice", "inbox.zalo"]).event.id == "g1/1"  # once the command is answered, Zalo goes on
+    assert q.consume(["inbox.voice", "inbox.zalo"]).id == "g1/1"  # once the command is answered, Zalo goes on
 
 
 def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the_board_hears_assistant_error():

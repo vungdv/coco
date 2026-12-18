@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 
 from assistant.intake_queue._event import CloudEvent
-from assistant.intake_queue._port import Delivery, StateError
+from assistant.intake_queue._port import StateError
 from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3, _v4, _v5, _v6
 
 __all__ = ["SCHEMA_VERSION", "SchemaVersionError", "SqliteEventQueue"]
@@ -55,7 +55,7 @@ class SqliteEventQueue:
             self._db.close()
             raise
         self._cond = threading.Condition()  # its re-entrant lock guards the connection and `_out`
-        self._out: dict[Delivery, int] = {}  # the deliveries in flight in this process, each with its event's seq
+        self._out: dict[int, tuple[CloudEvent, int]] = {}  # in flight, by object identity, with the seq
         self.recovered = self._db.execute("UPDATE event SET inflight = 0 WHERE inflight = 1").rowcount
 
     def _migrate(self, where: str) -> None:
@@ -102,7 +102,7 @@ class SqliteEventQueue:
             if notify:
                 self._cond.notify_all()
 
-    def _delivery(self, queue: str, row: tuple) -> Delivery:
+    def _delivery(self, row: tuple) -> CloudEvent:
         seq, source, id_, type_, time_, subject, traceparent, replyto, data, extensions = row
         event = CloudEvent(
             id=id_,
@@ -115,15 +115,14 @@ class SqliteEventQueue:
             data=json.loads(data) if data is not None else None,
             extensions=json.loads(extensions) if extensions is not None else {},
         )
-        delivery = Delivery(queue, event)
-        self._out[delivery] = seq
-        return delivery
+        self._out[id(event)] = (event, seq)  # the event stays in the map, so its id is not reused
+        return event
 
-    def _held(self, d: Delivery) -> int:
-        """The seq of the event this delivery holds, or StateError when it no longer holds it."""
-        if (seq := self._out.get(d)) is None:
-            raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
-        return seq
+    def _held(self, event: CloudEvent) -> int:
+        """The seq of the event this object holds, or StateError when it no longer holds it."""
+        if (held := self._out.get(id(event))) is None:
+            raise StateError(f"event {event.id} is not in flight under this object")
+        return held[1]
 
     # --- port -------------------------------------------------------------------------------------------------------
 
@@ -146,7 +145,7 @@ class SqliteEventQueue:
                 ),
             )
 
-    def consume(self, queues: Sequence[str], *, wait: float = 0) -> Delivery | None:
+    def consume(self, queues: Sequence[str], *, wait: float = 0) -> CloudEvent | None:
         deadline = time.monotonic() + wait
         with self._cond:
             while True:
@@ -157,7 +156,7 @@ class SqliteEventQueue:
                     return None
                 self._cond.wait(remaining)
 
-    def _take(self, queues: Sequence[str]) -> Delivery | None:
+    def _take(self, queues: Sequence[str]) -> CloudEvent | None:
         with self._tx(notify=False) as db:  # taking an event changes nothing another consumer waits for
             for queue in queues:
                 row = db.execute(
@@ -168,22 +167,22 @@ class SqliteEventQueue:
                 if row[-1]:
                     return None  # an earlier queue's event is being handled: later queues wait
                 db.execute("UPDATE event SET inflight = 1 WHERE seq = ?", (row[0],))
-                return self._delivery(queue, row[:-1])
+                return self._delivery(row[:-1])
         return None
 
-    def ack(self, delivery: Delivery) -> None:
+    def ack(self, event: CloudEvent) -> None:
         with self._tx() as db:
-            db.execute("DELETE FROM event WHERE seq = ?", (self._held(delivery),))
-            del self._out[delivery]
+            db.execute("DELETE FROM event WHERE seq = ?", (self._held(event),))
+            del self._out[id(event)]
 
-    def nack(self, delivery: Delivery, *, requeue: bool = True) -> None:
+    def nack(self, event: CloudEvent, *, requeue: bool = True) -> None:
         with self._tx() as db:
-            seq = self._held(delivery)
+            seq = self._held(event)
             if requeue:
                 db.execute("UPDATE event SET inflight = 0 WHERE seq = ?", (seq,))
             else:
                 db.execute("DELETE FROM event WHERE seq = ?", (seq,))
-            del self._out[delivery]
+            del self._out[id(event)]
 
     def shutdown(self) -> None:
         with self._cond:

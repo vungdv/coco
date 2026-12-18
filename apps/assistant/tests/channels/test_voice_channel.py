@@ -70,9 +70,9 @@ def channel(q, api, clock) -> VoiceChannel:
 def settle(q, cid="c1", outcome=None):
     """The Order Assistant: take the command, and ack it with its outcome published for the board."""
     d = q.consume([INBOX])
-    assert d is not None and d.event.id == cid
+    assert d is not None and d.id == cid
     out = outcome or Outcome(OutcomeStatus.DONE, "", "o1", DONE)
-    q.publish(REPLIES, outcome_event.to_event(d.event, "voice", out))
+    q.publish(REPLIES, outcome_event.to_event(d, "voice", out))
     q.ack(d)
 
 
@@ -85,8 +85,8 @@ def test_given_a_claimed_command_then_it_is_enqueued_once_with_the_claims_trace_
     api = Api(command())
     assert channel(q, api, clock).claim() is True
     d = q.consume([INBOX])
-    assert d.event.traceparent == api.claims[0] and d.event.replyto == REPLIES
-    assert d.event.data["deadline"] == clock.t + 120 - 15
+    assert d.traceparent == api.claims[0] and d.replyto == REPLIES
+    assert d.data["deadline"] == clock.t + 120 - 15
 
 
 def test_given_nothing_to_claim_then_nothing_is_enqueued(rig):
@@ -118,7 +118,7 @@ def test_given_the_held_command_is_answered_then_the_next_command_is_claimed(rig
     ch.claim()
     settle(q)
     assert ch.answer_next() is True
-    assert not ch.holding() and ch.claim() is True and q.consume([INBOX]).event.id == "c2"
+    assert not ch.holding() and ch.claim() is True and q.consume([INBOX]).id == "c2"
 
 
 # --- answer ---------------------------------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ def test_given_an_answer_that_keeps_failing_then_only_the_voice_channel_is_held_
         with pytest.raises(ApiError):
             ch.answer_next()
         assert q.depth(REPLIES) == 1 and ch.holding() and ch.claim() is False
-    assert q.consume([ZALO]).event.id == "g1/1"  # a waiting answer does not hold the Zalo message
+    assert q.consume([ZALO]).id == "g1/1"  # a waiting answer does not hold the Zalo message
     assert ch.answer_next() is True
     assert q.depth(REPLIES) == 0 and ch.claim() is True
 

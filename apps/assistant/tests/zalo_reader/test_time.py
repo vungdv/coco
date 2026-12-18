@@ -55,7 +55,7 @@ def adapter(windows=None, clock=None):
         driver,
         "js",
         scroll_script=lambda dy: "scroll:bottom" if dy is None else f"scroll:{dy}",
-        backfill_days=3,
+        backfill_hours=72,
         clock=clock,
         settle_seconds=0,
         sleep=lambda _: None,

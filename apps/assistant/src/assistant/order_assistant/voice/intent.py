@@ -26,7 +26,7 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue import Delivery
-from assistant.order_assistant.intent import RetryableFailure, Status
+from assistant.order_assistant.intent import ModelRequest, RetryableFailure, Status
 from assistant.order_assistant.outcomes import done, failed
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.checks import NOT_UNDERSTOOD, check
@@ -39,8 +39,9 @@ from assistant.order_assistant.voice.prompt import (
     parse_answer,
     user_prompt,
 )
-from assistant.order_assistant.voice.resolve import done_result, plan
-from assistant.order_assistant.voice.types import Parsed, VoiceRejection
+from assistant.order_assistant.voice.resolve import done_result
+from assistant.order_assistant.voice.resolve import plan as order_for
+from assistant.order_assistant.voice.types import VoiceRejection
 from assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
 from assistant.shared.trace_context import trace_id
 
@@ -65,18 +66,12 @@ class VoiceIntent:
     def deadline(self, case: VoiceCase) -> float | None:
         return case.deadline
 
-    def admit(self, case: VoiceCase) -> Outcome | None:
-        return None
+    def get_request(self, case: VoiceCase) -> ModelRequest[VoiceAnswer] | Outcome:
+        if rejected := guard(case.command.transcript):
+            return _failed(rejected)
+        return ModelRequest(VOICE_QUERY, SYSTEM_PROMPT, user_prompt(case.command.transcript.strip()))
 
-    def guard(self, case: VoiceCase) -> Outcome | None:
-        rejected = guard(case.command.transcript)
-        return _failed(rejected) if rejected else None
-
-    def ask(self, case: VoiceCase, timeout: float | None) -> VoiceAnswer:
-        transcript = case.command.transcript.strip()
-        return self.model.ask(VOICE_QUERY, SYSTEM_PROMPT, user_prompt(transcript), timeout=timeout)
-
-    def check(self, case: VoiceCase, answer: VoiceAnswer) -> Parsed | Outcome:
+    def plan(self, case: VoiceCase, answer: VoiceAnswer) -> Order | Outcome:
         read = parse_answer(answer.model_dump(exclude_unset=True))
         if isinstance(read, str):  # not a command, for the reason the model gives
             return _failed(VoiceRejection(NOT_UNDERSTOOD, read))
@@ -84,13 +79,12 @@ class VoiceIntent:
         checked = check(
             read, command.transcript.strip(), command.delivery_date, command.created_at.astimezone(VN_TZ).date()
         )
-        return _failed(checked) if isinstance(checked, VoiceRejection) else checked
-
-    def resolve(self, case: VoiceCase, checked: Parsed) -> Order | Outcome:
-        order = plan(case.command, checked, resolve_customer(checked.customer, case.command.orders))
+        if isinstance(checked, VoiceRejection):
+            return _failed(checked)
+        order = order_for(command, checked, resolve_customer(checked.customer, command.orders))
         return _failed(order) if isinstance(order, VoiceRejection) else order
 
-    def concluded(
+    def conclude(
         self, case: VoiceCase, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed
     ) -> Outcome:
         self.status.set(PipelineState.OK)

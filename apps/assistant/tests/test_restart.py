@@ -26,9 +26,10 @@ from assistant.events import (
 )
 from assistant.intake_queue import open_queue
 from assistant.journal import Journal, SqliteJournalStore
-from assistant.order_assistant import OrderAssistant, Runner
+from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
+from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import PipelineStatus
 
 SENT = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ)
@@ -81,19 +82,19 @@ class ScriptedIntent(PreorderIntent):
     """The real `zalo` intent, with what it reads from a message given by `Model`."""
 
     def __init__(self, model: Model, status: PipelineStatus) -> None:
-        super().__init__(None, status)  # type: ignore[arg-type]
+        super().__init__(self, status)  # it is its own model: `ask` below
         self.scripted = model
 
-    def guard(self, case):
-        return None
+    def get_request(self, case):
+        self.case = case
+        return ModelRequest(PREORDER_QUERY, "", "")
 
-    def ask(self, case, timeout):
-        return self.scripted.answer(case.message)
+    def ask(self, query, instructions, prompt, *, timeout=None):
+        return self.scripted.answer(self.case.message)
 
-    def check(self, case, answer):
-        return not_an_order("receipt") if answer is None else answer
-
-    def resolve(self, case, qty):
+    def plan(self, case, qty):
+        if qty is None:
+            return not_an_order("receipt")
         m = case.message
         return Order(m.key, m.sender, qty, "2026-12-14", m.text, m.sent_at, "zalo:42")
 
@@ -201,7 +202,7 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(
     model, ledger = Model(), Ledger()
     entered, release = threading.Event(), threading.Event()
     p1 = Process(tmp_path / "intake.db", model, ledger)
-    p1.assistant.intents["inbox.zalo"].ask = lambda case, timeout: (entered.set(), release.wait(5), 2)[-1]
+    p1.assistant.intents["inbox.zalo"].ask = lambda *_, **__: (entered.set(), release.wait(5), 2)[-1]
     p1.runner.stop_timeout_seconds = 0.05
     running = threading.Thread(target=p1.runner.run)
     running.start()

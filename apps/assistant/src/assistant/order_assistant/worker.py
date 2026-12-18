@@ -130,9 +130,6 @@ class OrderAssistant:
             self._apply(t, self._crashed(t, "worker", error))
 
     def _run(self, t: _Try) -> None:
-        if (outcome := t.intent.admit(t.case)) is not None:
-            self._settle(t, outcome)
-            return
         t.deadline = t.intent.deadline(t.case)
         if t.d.checkpoint is not None:  # a line was sent before: send the same one, do not ask the model again
             self._write(t, order_from_line(t.d.checkpoint))
@@ -161,7 +158,7 @@ class OrderAssistant:
         elif isinstance(result, PublishFailed) and result.kind is FailureKind.SYSTEMIC:
             self._apply(t, t.intent.send_failed(result))
         else:
-            self._settle(t, t.intent.concluded(t.case, order, result))
+            self._settle(t, t.intent.conclude(t.case, order, result))
 
     def _send(self, t: _Try, order: Order) -> PublishResult | RetryableFailure | Outcome:
         """Store the line, then send it with at most the time left."""

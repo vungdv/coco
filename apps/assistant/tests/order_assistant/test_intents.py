@@ -38,10 +38,12 @@ from assistant.events import (
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
-from assistant.order_assistant import OrderAssistant
+from assistant.order_assistant import ModelRequest, OrderAssistant
 from assistant.order_assistant.preorder import PreorderIntent
+from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
 from assistant.order_assistant.voice import VoiceIntent
+from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
 from assistant.shared.retry import RetryPolicy
@@ -150,7 +152,7 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
         def open(self, delivery):
             return delivery
 
-        def admit(self, case):
+        def get_request(self, case):
             return Outcome(OutcomeStatus.SKIPPED, "not handled yet")
 
         def settled(self, case, d, order, outcome):
@@ -324,6 +326,42 @@ def test_given_the_production_threads_then_a_claimed_command_is_handled_and_acke
     finally:
         rig.stop()
     assert not rig.worker_thread.is_alive()
+
+
+@pytest.mark.parametrize(
+    ("intent", "case", "answer"),
+    [
+        (zalo, PreorderCase.of(Message("g1/1", "Bếp", "Mai", False, "mai 2 phần", SENT, "42")), RECORD),
+        (voice, VoiceCase(Command("c1", "Lê Hương, 4 suất", "2026-12-14", SENT, ORDERS)), TOTAL),
+    ],
+    ids=["zalo", "voice"],
+)
+def test_given_an_intent_when_it_decides_then_it_never_calls_the_model_and_its_request_hides_the_text(
+    intent, case, answer
+):
+    """Risk: an intent asks the model itself, so the worker no longer owns the call and its deadline; or a logged
+    request leaks a name or the text (NFR-3)."""
+    model = Model(answer)
+    made = intent(model)
+    request = made.get_request(case)
+    assert isinstance(request, ModelRequest)
+    assert isinstance(made.plan(case, request.query.answer_type.model_validate(answer)), Order)
+    assert model.asked == []
+    assert "Lê Hương" not in repr(request) and "phần" not in repr(request)
+
+
+def test_given_a_stored_line_when_its_event_is_tried_again_then_it_is_sent_without_asking_the_intent_again():
+    """Risk: a setting changed between the two tries settles the message as skipped, although its line may already be
+    in the ledger."""
+    q, model, ledger = InMemoryEventQueue(), Model(RECORD), Ledger(PublishFailed("g1/1", FailureKind.SYSTEMIC))
+    put(q, zalo_message(is_self=True))
+    order_assistant(
+        q, [zalo(model, include_own_messages=True)], ledger, retry=RetryPolicy(base_seconds=0, max_seconds=0)
+    ).step()
+    a = order_assistant(q, [zalo(model)], ledger)  # restarted with own messages excluded
+    drain(a)
+    assert len(model.asked) == 1 and ledger.sent[0] == ledger.sent[1]
+    assert outcome(a, "zalo", "g1/1").status == OutcomeStatus.DONE
 
 
 def test_the_retry_policy_doubles_from_its_base_up_to_its_cap():

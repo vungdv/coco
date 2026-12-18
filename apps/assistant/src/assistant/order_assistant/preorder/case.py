@@ -17,8 +17,8 @@ class PreorderCase:
     - `created` is the day the message was written, in Vietnam. A `sent_at` that is missing, has no zone or is out
       of range has no such day, so `created` is then `NO_DAY`. `guard()` fails every case created before 2020
       (`extractor: invalid created date`), `NO_DAY` among them, so no later step reads it. `open()` does not raise
-      for it: that would settle the event as `invalid event`, and an own message must still be skipped by `admit()`
-      first.
+      for it: that would settle the event as `invalid event`, and an own message must still be skipped, which
+      `get_request()` does before the guard.
     - `day` is the delivery day the message names, if it names one. `guard()` sets it: it is the only field a step
       sets.
     """

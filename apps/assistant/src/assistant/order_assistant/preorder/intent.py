@@ -23,7 +23,7 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue import Delivery
-from assistant.order_assistant.intent import RetryableFailure, Status
+from assistant.order_assistant.intent import ModelRequest, RetryableFailure, Status
 from assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.checks import Checked, check
@@ -58,29 +58,22 @@ class PreorderIntent:
     def deadline(self, case: PreorderCase) -> float | None:
         return None
 
-    def admit(self, case: PreorderCase) -> Outcome | None:
+    def get_request(self, case: PreorderCase) -> ModelRequest[PreorderAnswer] | Order | Outcome:
         if case.message.is_self and not self.include_own_messages:
             return skipped("own message")
         if not case.message.sender.strip():
             return skipped("no sender name")
-        return None
+        rejected = guard(case, self.max_days_ahead)  # sets `case.day`, so it comes before the prompt
+        if isinstance(rejected, Checked):
+            return resolve(case, rejected)
+        if rejected is not None:
+            return rejected
+        return ModelRequest(PREORDER_QUERY, system_prompt(case.created, case.day), user_prompt(case.message.text))
 
-    def guard(self, case: PreorderCase) -> Order | Outcome | None:
-        rejected = guard(case, self.max_days_ahead)
-        return self.resolve(case, rejected) if isinstance(rejected, Checked) else rejected
+    def plan(self, case: PreorderCase, answer: PreorderAnswer) -> Order | Outcome:
+        return resolve(case, check(answer, case.message.text, case.message.key))
 
-    def ask(self, case: PreorderCase, timeout: float | None) -> PreorderAnswer:
-        return self.model.ask(
-            PREORDER_QUERY, system_prompt(case.created, case.day), user_prompt(case.message.text), timeout=timeout
-        )
-
-    def check(self, case: PreorderCase, answer: PreorderAnswer) -> Checked:
-        return check(answer, case.message.text, case.message.key)
-
-    def resolve(self, case: PreorderCase, checked: Checked) -> Order | Outcome:
-        return resolve(case, checked)
-
-    def concluded(
+    def conclude(
         self, case: PreorderCase, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed
     ) -> Outcome:
         if isinstance(result, OrderPublished):

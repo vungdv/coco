@@ -2,19 +2,22 @@
 (ADR-0019 "Intents"; order-intake 2.design.md "Intents").
 
 Code picks the intent from the event's `source` alone. The worker runs an intent's steps in this order, for every
-channel: open, admit, guard, ask, check, resolve, then send the line once, conclude. An intent calls the model
-only in `ask`, once, with no tools. It never writes to the Order API or the queue. A new channel adds an adapter and an
+channel: open, get_request, the one model call, plan, then send the line once, conclude. An intent only decides: it
+never calls the model or writes to the Order API or the queue, the worker does. A new channel adds an adapter and an
 intent, and changes nothing in the worker.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from pydantic import BaseModel
 
 from assistant.contracts.outcome import Outcome
 from assistant.events import FailureKind, Order, OrderNotApplied, OrderPublished, PublishFailed
 from assistant.intake_queue import Delivery
+from assistant.shared.model_adapter import AnswerModel, ModelQuery
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,15 @@ class RetryableFailure:
     state: str | None = None  # the pipeline state to show, for a systemic failure
 
 
+@dataclass(frozen=True)
+class ModelRequest[A: BaseModel]:
+    """The one question an intent wants the model asked. The worker asks it, with no tools and the time left."""
+
+    query: ModelQuery[A]
+    instructions: str = field(repr=False)
+    prompt: str = field(repr=False)  # holds the message or the transcript: never logged (NFR-3)
+
+
 class Status(Protocol):
     """Where an intent's state shows on the console (order-intake 2.design.md "Failures and the status line")."""
 
@@ -33,10 +45,11 @@ class Status(Protocol):
     def tick(self) -> None: ...
 
 
-class OrderIntent[Case, Answer, Checked](Protocol):
+class OrderIntent[Case, Answer: BaseModel](Protocol):
     name: str  # "zalo" or "voice": the channel it serves, the model span's agent and the log's
     version: int  # raised on any change to guards, prompt, answer type, checks or resolver (ADR-0019 rule 10)
     status: Status
+    model: AnswerModel  # this channel's own model settings; only the worker's steps call it
 
     # --- the event ----------------------------------------------------------------------------------------------------
     def open(self, delivery: Delivery) -> Case:
@@ -48,30 +61,20 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         """The Unix time by which the event must be settled, or None."""
         ...
 
-    def admit(self, case: Case) -> Outcome | None:
-        """An event that is not handled at all, on any try."""
+    # --- understand ---------------------------------------------------------------------------------------------------
+    def get_request(self, case: Case) -> ModelRequest[Answer] | Order | Outcome:
+        """What to ask the model, after the checks that need no model. An event that is not handled at all settles
+        with an outcome, and rejected text never reaches the model: it settles with an outcome or still makes a line
+        (the `zalo` intent's unclear note, spec preorder 2.6)."""
         ...
 
-    # --- understand: guard, ask, check, resolve -----------------------------------------------------------------------
-    def guard(self, case: Case) -> Order | Outcome | None:
-        """Decided before the model: rejected text never reaches it. A rejected input may still make a line without
-        the model (the `zalo` intent's unclear note, spec preorder 2.6), or settle with an outcome."""
-        ...
-
-    def ask(self, case: Case, timeout: float | None) -> Answer:
-        """The one model call. Raises ModelUnavailable, ModelTimeout or ModelInvalid."""
-        ...
-
-    def check(self, case: Case, answer: Answer) -> Checked | Outcome:
-        """Code checks of the answer; never a runtime validator that asks again. May raise ModelInvalid."""
-        ...
-
-    def resolve(self, case: Case, checked: Checked) -> Order | Outcome:
-        """One line from the checked answer and the event's own data."""
+    def plan(self, case: Case, answer: Answer) -> Order | Outcome:
+        """Code checks of the answer, then one line from it and the event's own data; never a runtime validator that
+        asks again. Writes nothing. May raise ModelInvalid."""
         ...
 
     # --- after the write ----------------------------------------------------------------------------------------------
-    def concluded(self, case: Case, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Outcome:
+    def conclude(self, case: Case, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed) -> Outcome:
         """The outcome of a `POST` that got a final answer (stored, not applied, or refused for good)."""
         ...
 
@@ -102,4 +105,4 @@ class OrderIntent[Case, Answer, Checked](Protocol):
         ...
 
 
-AnyIntent = OrderIntent[Any, Any, Any]
+AnyIntent = OrderIntent[Any, Any]

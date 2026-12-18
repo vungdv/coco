@@ -41,8 +41,8 @@ select throws_ok($$ select public.set_delivered((select id from o), false) $$, '
   '1.3: a non-member cannot tick an order');
 select throws_ok($$ select public.add_order('2030-06-01', 'An', 1, gen_random_uuid()) $$, '42501', null,
   '1.3: a non-member cannot add an order');
-select throws_ok($$ insert into public.voice_commands (transcript, delivery_date) values ('An 1 suất', '2030-06-01') $$,
-  '42501', null, '1.3: a non-member cannot queue a voice command');
+select throws_ok($$ select public.send_voice_command('An 1 suất', '2030-06-01') $$,
+  '42501', null, '1.3: a non-member cannot send a voice command');
 
 -- 4.2: staff cannot read or change restaurants or memberships
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000d1');

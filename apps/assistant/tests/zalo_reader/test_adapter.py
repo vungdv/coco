@@ -137,7 +137,7 @@ def test_conversation_change_reads_whole_history_then_only_visible():
         [raw("3_u1", 3000), raw("4_u1", 4000)],
         [raw("1_u1", 1000), raw("2_u1", 2000)],
     ]
-    a, d = make_backfill(windows, backfill_days=0)
+    a, d = make_backfill(windows, backfill_hours=0)
     res = a.poll()
     assert [m.key for m in res.messages] == [f"g1/{n}_u1" for n in range(1, 7)]
     assert d.scrolls[-1] == "scroll:bottom"  # left at the newest message
@@ -150,7 +150,7 @@ def test_backfill_runs_once_per_chat_open():
     """Push design (changed from the spike): the event queue holds what was emitted, so the history is not
     scrolled again on every poll. The visible messages are still returned, and the queue drops those it knows."""
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
-    a, d = make_backfill(windows, backfill_days=0)
+    a, d = make_backfill(windows, backfill_hours=0)
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]
     d.i = 0
     d.scrolls.clear()
@@ -159,19 +159,25 @@ def test_backfill_runs_once_per_chat_open():
 
 def test_opening_another_chat_backfills_it():
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
-    a, d = make_backfill(windows, backfill_days=0)
+    a, d = make_backfill(windows, backfill_hours=0)
     a.poll()
     d.conv, d.i = "g2", 0
     d.scrolls.clear()
     assert [m.key for m in a.poll().messages] == ["g2/1_u1", "g2/2_u1"] and d.scrolls
 
 
-def test_backfill_stops_at_the_day_window():
-    day = 86400 * 1000
-    now = 10 * day
-    windows = [[raw("a", now - 1000)], [raw("b", now - 2 * day)], [raw("c", now - 4 * day)], [raw("d", now - 5 * day)]]
-    a, d = make_backfill(windows, backfill_days=3, clock=lambda: (BASE + now) / 1000)
-    assert [m.key for m in a.poll().messages] == ["g1/b", "g1/a"]  # c is older than 3 days: dropped; d never loaded
+def test_backfill_stops_at_the_hour_window():
+    """Risk: the window is read as days, so an hour of history becomes 24 times too much, or none."""
+    hour = 3600 * 1000
+    now = 100 * hour
+    windows = [
+        [raw("a", now - 1000)],
+        [raw("b", now - hour // 2)],
+        [raw("c", now - 2 * hour)],
+        [raw("d", now - 3 * hour)],
+    ]
+    a, d = make_backfill(windows, backfill_hours=1, clock=lambda: (BASE + now) / 1000)
+    assert [m.key for m in a.poll().messages] == ["g1/b", "g1/a"]  # c is older than 1 hour: dropped; d never loaded
     assert d.i == 2
 
 
@@ -237,10 +243,10 @@ def test_reader_script_builds_from_packaged_selectors():
 
 
 def test_config_from_env():
-    c = ReaderConfig.from_env({"ZALO_CHAT": "  Bếp Phương Bắc ", "BACKFILL_DAYS": "1", "POLL_INTERVAL_SECONDS": ""})
-    assert (c.zalo_chat, c.backfill_days, c.poll_interval_seconds, c.selectors_path) == (
+    c = ReaderConfig.from_env({"ZALO_CHAT": "  Bếp Phương Bắc ", "BACKFILL_HOURS": "2", "POLL_INTERVAL_SECONDS": ""})
+    assert (c.zalo_chat, c.backfill_hours, c.poll_interval_seconds, c.selectors_path) == (
         "Bếp Phương Bắc",
-        1.0,
+        2.0,
         2.0,
         None,
     )

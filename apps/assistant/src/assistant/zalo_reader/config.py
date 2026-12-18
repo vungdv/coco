@@ -10,7 +10,7 @@ from pathlib import Path
 @dataclass(frozen=True)
 class ReaderConfig:
     zalo_chat: str = ""  # group chat title to open; "" = the chat already open (must be a group)
-    backfill_days: float = 3.0
+    backfill_hours: float = 1.0  # only read this far back; 0 = the whole history
     poll_interval_seconds: float = 2.0
     selectors_path: Path | None = None  # None = the selectors.json shipped with this package
     zalo_url: str = "https://chat.zalo.me"
@@ -33,7 +33,7 @@ class ReaderConfig:
         sel = e.get("SELECTORS_PATH")
         return cls(
             zalo_chat=(e.get("ZALO_CHAT") or "").strip(),
-            backfill_days=float(get("BACKFILL_DAYS", d.backfill_days)),
+            backfill_hours=float(get("BACKFILL_HOURS", d.backfill_hours)),
             poll_interval_seconds=float(get("POLL_INTERVAL_SECONDS", d.poll_interval_seconds)),
             selectors_path=Path(sel) if sel else None,
             zalo_url=get("ZALO_URL", d.zalo_url),

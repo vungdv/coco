@@ -17,7 +17,7 @@ def create_reader(mediator: Mediator, config: ReaderConfig) -> ZaloReader:
         build_reader_script(selectors),
         scroll_script=lambda dy: build_scroll_script(selectors, dy),
         backfill_max_steps=config.backfill_max_steps,
-        backfill_days=config.backfill_days,
+        backfill_hours=config.backfill_hours,
         settle_seconds=config.backfill_settle_seconds,
     )
     poller = TargetedPoller(adapter, ChatOpener(driver, selectors), config.zalo_chat)

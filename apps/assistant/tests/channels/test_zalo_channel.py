@@ -16,7 +16,7 @@ from assistant.contracts.queues import READER_STATE
 from assistant.contracts.reader_state import READER_STATE_V1, to_state
 from assistant.contracts.zalo_message import MESSAGE_V1, conversation_key, to_event, to_message
 from assistant.events import VN_TZ, Message, MessageReceived, ReaderState, ReaderStatus
-from assistant.intake_queue import CloudEvent, open_queue
+from assistant.intake_queue import CloudEvent, QueueUnavailable, open_queue
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import MemoryJournalStore, SqliteJournalStore
 
@@ -303,3 +303,55 @@ def test_given_an_audit_row_with_a_status_the_queue_does_not_know_then_that_key_
     with caplog.at_level("WARNING"):
         assert load(q, journal, acked, audit) == 2
     assert "legacy_row_skipped reason=malformed_audit_row" in caplog.text
+
+
+# --- a queue that cannot be reached (ADR-0026) ------------------------------------------------------------------------
+
+
+class Flaky(InMemoryEventQueue):
+    """A queue whose publish fails with `QueueUnavailable` the first `fail` times."""
+
+    def __init__(self, fail: int) -> None:
+        super().__init__()
+        self.fail = fail
+        self.tries = 0
+
+    def publish(self, queue, event) -> None:
+        self.tries += 1
+        if self.tries <= self.fail:
+            raise QueueUnavailable("event queue publish: HTTP 503")
+        super().publish(queue, event)
+
+
+def test_given_the_queue_is_out_of_reach_when_a_message_is_read_then_it_is_published_when_the_queue_is_back():
+    """Risk: a network blip loses the message, or ends the reader's thread, so Zalo stops being read."""
+    q, waits = Flaky(fail=2), []
+    ZaloChannel(q, wait=lambda s: waits.append(s) or False).notify(MessageReceived(msg()))
+    assert [e.id for e in q.events(INBOX)] == ["g8209/1765593000000_42"]
+    assert waits == [2.0, 4.0]  # the Assistant's one retry delay, doubling
+
+
+def test_given_the_queue_stays_out_of_reach_when_the_channel_is_stopped_then_the_wait_ends_and_nothing_is_published():
+    """Risk: a stop hangs for as long as the network is down."""
+    q = Flaky(fail=99)
+    ZaloChannel(q, wait=lambda s: True).notify(MessageReceived(msg()))
+    assert q.events(INBOX) == [] and q.tries == 1
+
+
+def test_given_a_reader_state_when_the_queue_is_out_of_reach_then_it_is_tried_again_like_a_message():
+    q = Flaky(fail=1)
+    ZaloChannel(q, wait=lambda s: False).notify(ReaderState(ReaderStatus.READY))
+    assert len(q.events(READER_STATE)) == 1
+
+
+def test_given_a_waiting_publish_when_the_channel_stops_then_it_returns_at_once():
+    """Risk: the real wait ignores the stop, so the Assistant cannot be stopped during an outage."""
+    import threading
+
+    channel = ZaloChannel(Flaky(fail=99))
+    t = threading.Thread(target=lambda: channel.notify(MessageReceived(msg())))
+    t.start()
+    threading.Event().wait(0.05)
+    channel.stop()
+    t.join(2)
+    assert not t.is_alive()

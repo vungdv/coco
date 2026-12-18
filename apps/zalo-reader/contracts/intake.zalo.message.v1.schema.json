@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "intake.zalo.message.v1.schema.json",
+  "title": "intake.zalo.message.v1",
+  "description": "A Zalo group message as a CloudEvents 1.0 event (structured JSON mode), published by the Zalo reader to the queue inbox.zalo. id is <conversation key>/<message key>; source is /channels/zalo/<conversation key>, percent-encoded as one path segment; time is when the customer sent the message; subject is zalo:<sender id> and is absent for own messages and unknown senders.",
+  "type": "object",
+  "required": ["specversion", "id", "source", "type", "time", "data"],
+  "additionalProperties": false,
+  "properties": {
+    "specversion": { "const": "1.0" },
+    "id": { "type": "string", "pattern": "^[^/]+/.+$" },
+    "source": { "type": "string", "pattern": "^/channels/zalo/[^/]+$" },
+    "type": { "const": "intake.zalo.message.v1" },
+    "datacontenttype": { "const": "application/json" },
+    "time": { "type": "string", "format": "date-time", "pattern": "(Z|[+-][0-9]{2}:[0-9]{2})$" },
+    "subject": { "type": "string", "pattern": "^zalo:.+$" },
+    "traceparent": { "type": "string", "pattern": "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" },
+    "data": {
+      "type": "object",
+      "required": ["text", "sender", "is_self"],
+      "additionalProperties": false,
+      "properties": {
+        "text": { "type": "string" },
+        "sender": { "type": "string" },
+        "is_self": { "type": "boolean" }
+      }
+    }
+  }
+}

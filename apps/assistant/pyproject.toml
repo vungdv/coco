@@ -22,6 +22,7 @@ dev = [
     "mypy>=1.11",
     "types-requests>=2.31",
     "opentelemetry-sdk>=1.28",
+    "jsonschema>=4.26.0",
 ]
 
 [build-system]

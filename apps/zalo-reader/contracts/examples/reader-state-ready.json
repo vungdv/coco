@@ -1,0 +1,1 @@
+{"specversion":"1.0","id":"6f1c0a9e5b7d4c2a8e3f1d2b4a5c6d7e","source":"/channels/zalo/reader","type":"intake.zalo.reader-state.v1","datacontenttype":"application/json","time":"2026-12-13T09:30:00+07:00","traceparent":"00-11111111111111111111111111111111-4444444444444444-01","data":{"state":"READY","fatal":false}}

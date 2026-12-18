@@ -16,17 +16,15 @@ from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build, log_startup
 from assistant.shared.model_adapter import ModelRuntime
-from assistant.zalo_reader import ZaloReader
 from tests.config_env import CLOUDFLARE_ENV, env
 
 
 def test_wiring(tmp_path):
     app = build(Config.from_env(env(tmp_path)))
-    assert isinstance(app.reader, ZaloReader)
-    # the reader reports to the Zalo channel, which puts messages and reader states in the queue the runner takes from
-    assert app.reader._mediator is app.channel
+    # the Zalo reader is another app (ADR-0027): the Assistant holds none, and reads its messages from the queue
+    assert not hasattr(app, "reader") and not hasattr(app, "channel")
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
-    assert app.runner.queue is app.queue and app.channel._queue is app.queue
+    assert app.runner.queue is app.queue
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]
     assert app.assistant.intents[MESSAGE_V1].status is app.status
     assert (tmp_path / "intake.db").exists()
@@ -36,40 +34,25 @@ def test_wiring(tmp_path):
 def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_status(tmp_path):
     """Risk: one voice part is left out of the wiring, so commands are claimed but never handled, handled but never
     answered, or their state never reaches the console (ADR-0020 `VoiceWiring.on()`)."""
-    app = build(Config.from_env(env(tmp_path)), reader_factory=lambda _m: ReplaySource())
+    app = build(Config.from_env(env(tmp_path)))
     voice = app.assistant.intents[COMMAND_V1]
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]  # voice first (ADR-0019 rule 4)
     assert app.runner.statuses == (app.status, voice.status)
     app.queue.shutdown()
 
 
-class ReplaySource:
-    def __init__(self):
-        self.started = threading.Event()
-        self.stopped = False
-
-    def start(self):
-        self.started.set()
-
-    def stop(self):
-        self.stopped = True
-
-
 def test_starts_and_stops_cleanly(tmp_path):
-    source = ReplaySource()
     lines: list[str] = []
     app = build(
         Config.from_env(env(tmp_path)),
         on_status=lines.append,
         queue=InMemoryEventQueue(),
-        reader_factory=lambda _m: source,
     )
     t = threading.Thread(target=app.run)
     t.start()
-    assert source.started.wait(2)
     app.runner.stop()
     t.join(5)
-    assert not t.is_alive() and source.stopped
+    assert not t.is_alive()
     assert lines and lines[0].startswith("reader=STARTING pipeline=OK")
 
 
@@ -114,7 +97,7 @@ def route(runtime: object) -> str:
 def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses(tmp_path):  # 9.2
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
     assert (c.zalo.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
-    app = build(c, reader_factory=lambda _m: ReplaySource())
+    app = build(c)
     assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
     assert route(app.assistant.intents[COMMAND_V1].model) == "ollama"
     app.queue.shutdown()
@@ -122,7 +105,7 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
 
 def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path):  # 9.1
     c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare"))
-    app = build(c, reader_factory=lambda _m: ReplaySource())
+    app = build(c)
     assert route(app.assistant.intents[MESSAGE_V1].model) == "ollama"
     assert route(app.assistant.intents[COMMAND_V1].model) == "cloudflare"
     app.queue.shutdown()
@@ -168,7 +151,6 @@ def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tm
     app = build(
         Config.from_env(env(tmp_path, **settings)),
         on_status=lines.append,
-        reader_factory=lambda _m: ReplaySource(),
     )
     zalo, voice = app.assistant.intents[MESSAGE_V1], app.assistant.intents[COMMAND_V1]
     assert zalo.include_own_messages and zalo.max_days_ahead == 14

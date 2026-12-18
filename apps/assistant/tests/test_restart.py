@@ -14,7 +14,6 @@ from datetime import datetime
 
 import pytest
 
-from assistant.channels.zalo import ZaloChannel
 from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.zalo_message import MESSAGE_V1
@@ -34,6 +33,7 @@ from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import PipelineStatus
+from tests.zalo_side import ZaloChannel
 
 SENT = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ)
 TEXT = "mai cho chị 2 phần SECRETMARK"

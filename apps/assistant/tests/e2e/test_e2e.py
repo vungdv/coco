@@ -26,6 +26,7 @@ from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build
 from assistant.shared.retry import RetryPolicy
 from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
+from tests.zalo_side import ZaloChannel
 
 pytestmark = pytest.mark.e2e
 
@@ -106,9 +107,8 @@ class Run:
         }
         messages = [m for m, _ in self.chat]
         self.queue.restart()  # a new process: what the last one had in flight is ready again
-        app = build(
-            Config.from_env(env), queue=self.queue, reader_factory=lambda channel: ReplayReader(channel, messages)
-        )
+        app = build(Config.from_env(env), queue=self.queue)
+        ReplayReader(ZaloChannel(self.queue), messages).start()  # the reader app, started on its own
         app.assistant.retry = RetryPolicy(base_seconds=0.2, max_seconds=1.0)
         app.status.repeat_seconds = 1.0
         app.publisher._http = self.recorder  # type: ignore[assignment]

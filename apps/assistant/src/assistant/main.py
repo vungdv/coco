@@ -35,11 +35,9 @@ def status_printer(stream: TextIO | None = None):
 
 def log_startup(config: Config) -> None:
     log.info(
-        "starting chat=%s provider=%s model=%s backfill_time=%s max_attempts=%d include_own=%s",
-        "configured" if config.reader.zalo_chat else "the open group",
+        "starting provider=%s model=%s max_attempts=%d include_own=%s",
         config.zalo.provider,
         config.zalo.model,
-        config.reader.backfill_time,
         config.pipeline.max_attempts,
         config.pipeline.include_own_messages,
     )

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from assistant.events import Message, MessageReceived, ReaderState, ReaderStatus
-from assistant.ports import Mediator
+from tests.zalo_side import ZaloChannel
 
 CHAT = Path(__file__).resolve().parents[1] / "fixtures" / "e2e_chat.jsonl"
 
@@ -31,10 +31,10 @@ def load_chat(prefix: str = "") -> list[tuple[Message, dict]]:
 
 
 class ReplayReader:
-    """MessageSource that emits a recorded chat, oldest first, every time it starts (like a backfill). Its mediator is
-    the Zalo adapter, which enqueues each message; a message the queue already holds is stored once."""
+    """Stands in for the Zalo reader app: publishes a recorded chat, oldest first, every time it starts (like a
+    backfill), through the queue, as the real reader does (ADR-0027)."""
 
-    def __init__(self, mediator: Mediator, messages: list[Message]) -> None:
+    def __init__(self, mediator: ZaloChannel, messages: list[Message]) -> None:
         self.mediator, self.messages = mediator, messages
 
     def start(self) -> None:

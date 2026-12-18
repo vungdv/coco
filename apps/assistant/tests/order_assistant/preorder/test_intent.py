@@ -9,7 +9,6 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from assistant.contracts.zalo_message import to_event as zalo_event
 from assistant.events import VN_TZ, FailureKind, Message, Op
 from assistant.order_assistant.language.calendar import (
     check_range,
@@ -41,6 +40,7 @@ from tests.order_assistant.preorder.reading import (
     Unclear,
     extract_now,
 )
+from tests.zalo_side import message_event as zalo_event
 
 MON = date(2026, 11, 23)  # Monday
 D = date.fromisoformat

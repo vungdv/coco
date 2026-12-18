@@ -10,7 +10,6 @@ from pathlib import Path
 from assistant.order_assistant.preorder import PreorderConfig
 from assistant.order_assistant.voice import VoiceConfig
 from assistant.order_publisher import PublisherConfig
-from assistant.zalo_reader import ReaderConfig
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +32,7 @@ class PipelineConfig:
     include_own_messages: bool = False
     journal_db_path: Path = Path("./data/intake.db")  # the journal of outcomes; the queue itself is in Supabase
     audit_db_path: Path = Path("./data/audit.db")  # before ADR-0019: read once, moved into the queue
+    state_db_path: Path = Path("./data/acked.db")  # before ADR-0019: the keys of handled messages, moved too
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> PipelineConfig:
@@ -45,6 +45,7 @@ class PipelineConfig:
             # QUEUE_DB_PATH is the older name of the same file
             journal_db_path=Path(e.get("JOURNAL_DB_PATH") or e.get("QUEUE_DB_PATH") or d.journal_db_path),
             audit_db_path=Path(e.get("AUDIT_DB_PATH") or d.audit_db_path),
+            state_db_path=Path(e.get("STATE_DB_PATH") or d.state_db_path),
         )
         if cfg.max_attempts < 1:
             raise ValueError("MAX_ATTEMPTS must be at least 1")
@@ -54,7 +55,6 @@ class PipelineConfig:
 @dataclass(frozen=True)
 class Config:
     pipeline: PipelineConfig
-    reader: ReaderConfig
     zalo: PreorderConfig
     publisher: PublisherConfig = field(repr=False)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
@@ -63,7 +63,6 @@ class Config:
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
         config = cls(
             PipelineConfig.from_env(env),
-            ReaderConfig.from_env(env),
             PreorderConfig.from_env(env),
             PublisherConfig.from_env(env),
             VoiceConfig.from_env(env),

@@ -27,6 +27,7 @@ class ReaderStatus(StrEnum):
     NO_CHAT_OPEN = "NO_CHAT_OPEN"
     SELECTOR_DRIFT = "SELECTOR_DRIFT"
     BROWSER_FAILED = "BROWSER_FAILED"
+    NOT_RUNNING = "NOT_RUNNING"  # no state in the last 3 minutes: the Assistant's word, never published by the reader
 
 
 class Op(StrEnum):
@@ -99,7 +100,7 @@ class MessageReceived:
 @dataclass(frozen=True)
 class ReaderState:
     state: ReaderStatus
-    fatal: bool = False  # True when the Reader gave up (browser restarts exhausted): the Assistant stops
+    fatal: bool = False  # True when the reader gave up (browser restarts exhausted) and exited
 
 
 Event = MessageReceived | ReaderState

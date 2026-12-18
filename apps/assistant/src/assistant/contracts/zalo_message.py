@@ -1,8 +1,8 @@
 """The Zalo message's event shape, `intake.zalo.message.v1`: a Zalo `Message` as a CloudEvent and back.
 
-The contract between the Zalo channel and the `zalo` intent. Data only, no I/O. The Zalo channel wraps with
-`to_event`; the consumer (the Order Assistant's zalo intent) unwraps with `to_message`. Attributes (order-intake
-2.design.md "Envelope"):
+The contract between the Zalo reader app and the `zalo` intent (ADR-0027). The reader publishes it; its JSON Schema is
+`apps/zalo-reader/contracts/intake.zalo.message.v1.schema.json`. Data only, no I/O. The Assistant unwraps with
+`to_message`. Attributes (order-intake 2.design.md "Envelope"):
 
 - `id`: the Zalo message key, `<conversation key>/<message key>`; with the channel, the duplicate key
 - `source`: `/channels/zalo/<conversation key>`, percent-encoded as one URI path segment; never the group's title
@@ -34,18 +34,6 @@ def conversation_key(message_key: str) -> str:
 
 def source_of(conv_key: str) -> str:
     return f"/channels/{CHANNEL}/{quote(conv_key, safe='')}"
-
-
-def to_event(m: Message, traceparent: str) -> CloudEvent:
-    return CloudEvent(
-        id=m.key,
-        source=source_of(conversation_key(m.key)),
-        type=MESSAGE_V1,
-        time=m.sent_at,
-        subject=f"{_SUBJECT}{m.sender_id}" if m.sender_id else None,
-        traceparent=traceparent,
-        data={"text": m.text, "sender": m.sender, "is_self": m.is_self},
-    )
 
 
 def to_message(e: CloudEvent) -> Message:

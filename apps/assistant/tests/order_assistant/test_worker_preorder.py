@@ -12,11 +12,10 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
-from assistant.channels.zalo import ZaloChannel
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.events import (
@@ -42,6 +41,7 @@ from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import PipelineStatus
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
+from tests.zalo_side import ZaloChannel
 
 SENT = datetime(2026, 11, 23, 9, 0, tzinfo=VN_TZ)
 SECRET_TEXT = "Mai đặt 2 phần, ship nhé 0901234567"
@@ -620,37 +620,53 @@ def test_given_a_reader_state_then_the_status_shows_it_and_the_event_is_acked(ri
     assert rig.q.depth("reader.state") == 0
 
 
-def test_given_a_running_assistant_then_a_fatal_reader_state_stops_it(rig):
-    """Risk: a dead reader leaves the process idle, reading nothing."""
+def test_given_a_fatal_reader_state_then_it_is_shown_and_the_assistant_keeps_handling_messages(rig):
+    """Risk: a Zalo problem stops order handling, though nothing stops the Assistant from handling what is queued
+    (preorder 8.5, ADR-0027)."""
     t = rig.run_in_thread()
     rig.channel.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+    rig.channel.notify(MessageReceived(msg("a")))
+    assert wait_for(lambda: rig.closed == ["a"])
+    assert rig.board.reader_state is ReaderStatus.BROWSER_FAILED and t.is_alive()
+    rig.runner.stop()
     t.join(2)
     assert not t.is_alive()
 
 
-def test_given_a_try_in_progress_then_a_fatal_reader_state_still_stops_at_once(rig):
-    """Risk: the stop waits behind a long model call, because the state is read on the worker's thread."""
-    entered, release = blocked_call(rig)
-    t = rig.run_in_thread()
+def test_given_messages_waiting_while_the_reader_state_is_fatal_then_they_are_still_handled(rig):
+    """Risk: messages queued before the reader died wait until someone fixes Zalo."""
     rig.channel.notify(MessageReceived(msg("a")))
-    assert entered.wait(2)
     rig.channel.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
-    t.join(2)
-    assert not t.is_alive()  # the try is still blocked: its event was put back
-    release.set()
-    assert rig.queued == 1
+    assert rig.runner.watch() and rig.runner.step()
+    assert rig.closed == ["a"]
 
 
-def test_given_a_fatal_state_left_by_an_earlier_run_then_dropping_it_lets_this_run_start(rig):
-    """Risk: the queue is durable, so a fatal state from a crashed run stops every restart."""
-    rig.channel.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
-    rig.runner.drop_stale_states()
-    assert rig.q.depth("reader.state") == 0
-    t = rig.run_in_thread()
-    time.sleep(0.1)
-    assert t.is_alive()
-    rig.runner.stop()
-    t.join(2)
+def test_given_a_state_older_than_three_minutes_then_it_is_acked_and_not_shown(rig):
+    """Risk: a state a stopped reader left in the queue shows as if it were now (preorder 8.6)."""
+    rig.channel.notify(ReaderState(ReaderStatus.READY), at=datetime.now(VN_TZ) - timedelta(minutes=4))
+    assert rig.runner.watch()
+    assert rig.q.depth("reader.state") == 0 and rig.board.reader_state is None
+
+
+def test_given_no_reader_state_for_three_minutes_then_the_status_shows_not_running(rig):
+    """Risk: a reader that stopped goes unseen: the Assistant no longer stops with it, so this is the only sign."""
+    rig.channel.notify(ReaderState(ReaderStatus.READY))
+    rig.runner.watch()
+    assert rig.board.reader_state is ReaderStatus.READY
+    rig.clock.t += 179
+    rig.board.tick()
+    assert rig.board.reader_state is ReaderStatus.READY
+    rig.clock.t += 2
+    rig.board.tick()
+    assert rig.board.reader_state is ReaderStatus.NOT_RUNNING and "reader=NOT_RUNNING" in rig.status[-1]
+
+
+def test_given_a_not_running_reader_when_a_fresh_state_comes_then_the_status_shows_it_again(rig):
+    rig.clock.t += 181
+    rig.board.tick()
+    rig.channel.notify(ReaderState(ReaderStatus.READY))
+    rig.runner.watch()
+    assert rig.board.reader_state is ReaderStatus.READY
 
 
 def test_given_a_reader_state_event_that_is_malformed_then_it_is_acked_and_the_run_goes_on(rig):

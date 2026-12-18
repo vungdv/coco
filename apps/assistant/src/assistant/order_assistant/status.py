@@ -1,7 +1,8 @@
 """What the Order Assistant shows on the console and repeats in the log (order-intake 2.design.md "Failures and the
 status line"). The status line keeps the form it had before ADR-0019:
 
-    [status] reader=<state> pipeline=<state> queued=<n>     the Zalo side
+    [status] reader=<state> pipeline=<state> queued=<n>     the Zalo side; reader is NOT_RUNNING when the Zalo reader
+                                                            app has published no state for a while (preorder 8.6)
     [status] voice=<state>                                  the voice side, on each change
 """
 
@@ -35,12 +36,14 @@ class PipelineStatus:
         *,
         clock: Callable[[], float] = time.monotonic,
         repeat_seconds: float = 60.0,
+        reader_fresh_seconds: float = 180.0,
     ) -> None:
         self._queued, self._on_status, self._clock = queued, on_status, clock
-        self.repeat_seconds = repeat_seconds
+        self.repeat_seconds, self.reader_fresh_seconds = repeat_seconds, reader_fresh_seconds
         self.state = PipelineState.OK
         self.reader_state: ReaderStatus | None = None
         self._logged_at = 0.0
+        self._reader_seen = clock()  # the last fresh state, or the start
         self._lock = threading.RLock()
 
     @property
@@ -48,7 +51,9 @@ class PipelineStatus:
         return self._queued()
 
     def reader(self, event: ReaderState) -> None:
+        """A state the reader published, recent enough to show."""
         with self._lock:
+            self._reader_seen = self._clock()
             if event.state != self.reader_state:
                 self.reader_state = event.state
                 level = logging.INFO if event.state is ReaderStatus.READY else logging.WARNING
@@ -70,9 +75,14 @@ class PipelineStatus:
 
     def tick(self) -> None:
         with self._lock:
+            now = self._clock()
+            silent = now - self._reader_seen > self.reader_fresh_seconds
+            if silent and self.reader_state is not ReaderStatus.NOT_RUNNING:
+                self.reader_state = ReaderStatus.NOT_RUNNING
+                log.warning("reader_state state=NOT_RUNNING")
+                self.emit()
             if self.state is PipelineState.OK:
                 return
-            now = self._clock()
             if now - self._logged_at >= self.repeat_seconds:
                 self._logged_at = now
                 log.error(

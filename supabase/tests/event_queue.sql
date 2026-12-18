@@ -1,6 +1,6 @@
 -- order-assistant slice 1 (ADR-0026): the event queue in Supabase. Run: supabase test db
 begin;
-select plan(32);
+select plan(28);
 
 insert into public.restaurants (id, name) values ('00000000-0000-0000-0000-000000000002', 'Quán Hai');
 insert into auth.users (id, email) values
@@ -101,23 +101,12 @@ insert into got select 'iso', public.queue_consume(pg_temp.r(1), array['q']);
 select is(public.queue_ack(pg_temp.r(2), (v ->> 'seq')::bigint, (v ->> 'lease')::uuid), false, 'and cannot ack it even with its lease')
   from got where name = 'iso';
 
--- The browser's way in: restaurant from the JWT, only voice commands, only its own reply queue.
+-- The browser has no way into the queue functions, and cannot read the inbox.
 delete from public.event_queue;
+select public.queue_publish(pg_temp.r(1), 'inbox.voice', pg_temp.ev('v1'));
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000c5');
-select public.publish_voice_event(pg_temp.ev('v1', 'intake.voice.command.v1')
-  || '{"replyto":"replies.voice.00000000-0000-0000-0000-0000000000c5"}');
-reset role;
-select is((select restaurant_id from public.event_queue where id = 'v1'), pg_temp.r(1),
-  'a voice event belongs to the chef''s restaurant, in the voice inbox');
-
-set local role authenticated;
-select throws_ok($$select public.publish_voice_event(pg_temp.ev('v2', 'intake.zalo.message.v1'))$$, '42501', null, 'staff cannot publish a Zalo message');
-select throws_ok($$select public.publish_voice_event(pg_temp.ev('v3', 'intake.voice.command.v1')
-  || '{"replyto":"replies.voice.00000000-0000-0000-0000-0000000000c6"}')$$, '42501', null, 'or ask for another chef''s reply queue');
-select throws_ok($$select public.queue_publish(pg_temp.r(2), 'inbox.voice', pg_temp.ev('v4'))$$, '42501', null, 'and cannot call the queue functions directly');
-select pg_temp.as_user('00000000-0000-0000-0000-0000000000c7');
-select throws_ok($$select public.publish_voice_event(pg_temp.ev('v5', 'intake.voice.command.v1'))$$, '42501', null, 'a signed-in user with no restaurant is refused');
+select throws_ok($$select public.queue_publish(pg_temp.r(1), 'inbox.voice', pg_temp.ev('v4'))$$, '42501', null, 'staff cannot call the queue functions directly');
 select is((select count(*) from public.event_queue), 0::bigint, 'and the browser cannot read the inbox');
 reset role;
 

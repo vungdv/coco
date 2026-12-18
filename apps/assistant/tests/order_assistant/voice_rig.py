@@ -60,7 +60,6 @@ class VoiceRig:
         intent = VoiceIntent(ScriptedModel(model), status)
         self.channel = VoiceChannel(self.queue, source, clock=clock)
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
-            self.queue,
             [intent],
             publisher,
             Journal(self.queue, self.journal, clock=clock),
@@ -104,7 +103,7 @@ class VoiceRig:
         """The poller's wait. While a command is open this is when the Order Assistant runs: it tries what is due, and
         the wait is then the one until its retry. True when asked to stop."""
         if self.queue.depth("inbox.voice") and not self.poller.stopping:
-            tried = self.assistant.step()
+            tried = self.runner.step()
             seconds = self.queue.due_in("inbox.voice") or (0.0 if tried else seconds)
         if not seconds:
             return self.poller.stopping

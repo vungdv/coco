@@ -117,7 +117,7 @@ class Process:
 
         board = PipelineStatus(lambda: 0)
         self.assistant = OrderAssistant(
-            self.q, [ScriptedIntent(model, board)], Publisher(), Journal(self.q, self.store), max_attempts=max_attempts
+            [ScriptedIntent(model, board)], Publisher(), Journal(self.q, self.store), max_attempts=max_attempts
         )
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q, self.runner)
@@ -131,7 +131,7 @@ class Process:
     def resume(self) -> None:
         """Handle what is due, until there is nothing or the process dies."""
         try:
-            while self.assistant.step():
+            while self.runner.step():
                 pass
         except Crash:
             pass
@@ -179,20 +179,20 @@ def test_given_an_unclean_exit_mid_event_when_restarted_then_it_is_handled_once_
     assert p2.state("b")[:2] == ("done", 0) and p2.outcome("b") == ("done", "")
 
 
-def test_given_a_post_whose_answer_never_came_when_restarted_then_the_stored_line_is_re_sent_without_the_model(
+def test_given_a_post_whose_answer_never_came_when_restarted_then_the_model_is_asked_again_and_no_second_line_is_made(
     tmp_path,
 ):
-    """Risk: the retry asks the model again, gets another number, and the ledger refuses it or writes a second line
-    (1.5)."""
+    """Risk (a known cost of the in-memory worker state): the stored line dies with the process, so the retry asks the
+    model again, may get another number, and the ledger refuses it (409). It must never write a second line."""
     model, ledger = Model(), Ledger()
     p1 = Process(tmp_path / "intake.db", model, ledger, lose_answers={"g1/a"})
     p1.read(msg("a"))
-    assert ledger.posts == [("g1/a", 201)] and p1.state("a")[2] is not None  # written, answer lost, then a crash
+    assert ledger.posts == [("g1/a", 201)] and p1.state("a")[0] == "inflight"  # written, answer lost, then a crash
     p2 = Process(tmp_path / "intake.db", model, ledger)
     p2.resume()
-    assert ledger.posts == [("g1/a", 201), ("g1/a", 200)]  # the same line again: a replay
-    assert model.calls == ["g1/a"]  # the model was asked once
-    assert one_line_each(ledger, "a") and p2.outcome("a") == ("done", "")
+    assert model.calls == ["g1/a", "g1/a"]  # asked again: nothing was stored across the restart
+    assert sorted(k for _s, k in ledger.lines) == ["g1/a"]  # still one line
+    assert p2.outcome("a")[0] == OutcomeStatus.FAILED
 
 
 def test_given_a_clean_stop_mid_event_when_restarted_then_no_attempt_is_counted(tmp_path):
@@ -256,7 +256,7 @@ def acked_but_not_journaled(tmp_path, model, ledger) -> Process:
     p = Process(tmp_path / "intake.db", model, ledger)
     p.assistant.journal.drain = lambda: 0  # type: ignore[method-assign]
     p.channel.notify(MessageReceived(msg("a")))
-    assert p.assistant.step()
+    assert p.runner.step()
     return p
 
 

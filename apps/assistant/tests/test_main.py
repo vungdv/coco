@@ -23,7 +23,7 @@ def test_wiring(tmp_path):
     # the reader reports to the Zalo channel, which puts messages in the queue the Order Assistant takes from
     assert app.reader._mediator is app.channel and app.channel._consumer is app.runner
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
-    assert app.assistant.queue is app.queue and app.channel._queue is app.queue
+    assert app.runner.queue is app.queue and app.channel._queue is app.queue
     assert list(app.assistant.intents) == ["inbox.voice", "inbox.zalo"] and app.voice.channel._queue is app.queue
     assert app.assistant.intents["inbox.zalo"].status is app.status
     assert (tmp_path / "intake.db").exists()

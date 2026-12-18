@@ -38,9 +38,10 @@ from assistant.events import (
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import Journal, MemoryJournalStore
-from assistant.order_assistant import ModelRequest, OrderAssistant
+from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
+from assistant.order_assistant.state import WorkerState
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
@@ -100,9 +101,9 @@ def voice(model) -> VoiceIntent:
     return VoiceIntent(model, LaneStatus("voice"))
 
 
-def order_assistant(q, intents, ledger, **kwargs) -> OrderAssistant:
-    """The Order Assistant over `q`, with its journal in memory: `outcome` reads it."""
-    return OrderAssistant(q, intents, ledger, Journal(q, MemoryJournalStore()), **kwargs)
+def order_assistant(q, intents, ledger, **kwargs) -> Runner:
+    """The Runner over `q` and an Order Assistant with its journal in memory: `outcome` reads it."""
+    return Runner(q, OrderAssistant(intents, ledger, Journal(q, MemoryJournalStore()), **kwargs))
 
 
 def put(q, event: CloudEvent) -> None:
@@ -110,13 +111,13 @@ def put(q, event: CloudEvent) -> None:
     q.enqueue("inbox." + event.source.split("/")[2], event)
 
 
-def drain(assistant: OrderAssistant) -> None:
-    while assistant.step():
+def drain(runner: Runner) -> None:
+    while runner.step():
         pass
 
 
-def outcome(assistant: OrderAssistant, channel: str, key: str) -> Outcome:
-    return assistant.journal.store.rows[(channel, key)][0].outcome
+def outcome(runner: Runner, channel: str, key: str) -> Outcome:
+    return runner.assistant.journal.store.rows[(channel, key)][0].outcome
 
 
 RECORD = {"tool": "record_order", "qty": 2}
@@ -355,10 +356,15 @@ def test_given_a_stored_line_when_its_event_is_tried_again_then_it_is_sent_witho
     in the ledger."""
     q, model, ledger = InMemoryEventQueue(), Model(RECORD), Ledger(PublishFailed("g1/1", FailureKind.SYSTEMIC))
     put(q, zalo_message(is_self=True))
+    state = WorkerState()
     order_assistant(
-        q, [zalo(model, include_own_messages=True)], ledger, retry=RetryPolicy(base_seconds=0, max_seconds=0)
+        q,
+        [zalo(model, include_own_messages=True)],
+        ledger,
+        retry=RetryPolicy(base_seconds=0, max_seconds=0),
+        state=state,
     ).step()
-    a = order_assistant(q, [zalo(model)], ledger)  # restarted with own messages excluded
+    a = order_assistant(q, [zalo(model)], ledger, state=state)  # restarted with own messages excluded
     drain(a)
     assert len(model.asked) == 1 and ledger.sent[0] == ledger.sent[1]
     assert outcome(a, "zalo", "g1/1").status == OutcomeStatus.DONE

@@ -22,14 +22,14 @@ class StateError(RuntimeError):
     """An operation was asked of an event that is not the one in flight under that delivery (a bug in the caller)."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class Delivery:
-    """One event handed to a consumer. `ack` and `nack` need this very delivery: a later one of the same event has
-    another receipt, so a late answer from an earlier holder is refused."""
+    """One event handed to a consumer. `ack` and `nack` need this very object: a later delivery of the same event is
+    another object, so a late answer from an earlier holder is refused. How an adapter tells them apart is its own
+    business (a Kafka offset, a delivery tag), so a delivery compares by identity and carries no token."""
 
     queue: str
     event: CloudEvent
-    receipt: str
 
 
 class EventQueue(Protocol):

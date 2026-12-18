@@ -67,7 +67,7 @@ def migrated(tmp_path):
 
 def test_given_a_version_2_file_when_opened_then_it_is_at_the_current_version_and_the_old_table_is_gone(migrated):
     _, db = migrated
-    assert db.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert db.execute("PRAGMA user_version").fetchone()[0] == 6
     tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert "events" not in tables and "events_v2" not in tables and {"event", "journal"} <= tables
 

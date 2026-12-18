@@ -119,7 +119,7 @@ class Process:
         self.assistant = OrderAssistant(
             self.q, [ScriptedIntent(model, board)], Publisher(), Journal(self.q, self.store), max_attempts=max_attempts
         )
-        self.runner = Runner(self.assistant, tick_seconds=0.01)
+        self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q, self.runner)
         self.recovery = self.q.recover()
 

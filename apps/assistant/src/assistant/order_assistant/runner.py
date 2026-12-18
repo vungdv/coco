@@ -14,6 +14,7 @@ import threading
 from collections.abc import Callable, Iterable
 
 from assistant.events import Event, ReaderState
+from assistant.intake_queue import EventQueue
 from assistant.order_assistant.intent import Status
 from assistant.order_assistant.worker import OrderAssistant
 
@@ -23,6 +24,7 @@ log = logging.getLogger(__name__)
 class Runner:
     def __init__(
         self,
+        eventQueue: EventQueue,
         assistant: OrderAssistant,
         *,
         statuses: Iterable[Status] = (),

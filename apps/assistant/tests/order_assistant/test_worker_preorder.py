@@ -176,6 +176,7 @@ class Rig:
             clock=self.clock,
         )
         self.runner = Runner(
+            self.q,
             self.assistant,
             statuses=[self.board],
             on_reader=self.board.reader,

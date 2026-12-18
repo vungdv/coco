@@ -61,7 +61,7 @@ def build(
         max_attempts=config.pipeline.max_attempts,
         retry=retry,
     )
-    runner = Runner(assistant, statuses=[status, voice.status], on_reader=status.reader)
+    runner = Runner(queue, assistant, statuses=[status, voice.status], on_reader=status.reader)
     channel = ZaloChannel(queue, runner)
     reader = reader_factory(channel) if reader_factory else create_reader(channel, config.reader)
     poller = VoicePoller(voice_channel, set_state=voice.status.set, retry=retry, poll_seconds=config.voice.poll_seconds)

@@ -68,7 +68,7 @@ class VoiceRig:
             retry=RetryPolicy(),
             clock=clock,
         )
-        self.runner = Runner(self.assistant, statuses=[status], tick_seconds=0.01)
+        self.runner = Runner(self.queue, self.assistant, statuses=[status], tick_seconds=0.01)
         self._status, self._wait = status, wait
         self.poller = self._poller(wait=self._worker_turn)
         self._main: threading.Thread | None = None

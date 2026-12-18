@@ -23,7 +23,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 import assistant
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
-from assistant.contracts.voice_command import Command, DayOrder, to_event
+from assistant.contracts.voice_command import Command, DayOrder
 from assistant.contracts.zalo_message import to_event as zalo_event
 from assistant.events import (
     VN_TZ,
@@ -49,7 +49,7 @@ from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
 from assistant.shared.retry import RetryPolicy
 from tests.imports import resolved_imports
-from tests.order_assistant.voice_rig import VoiceRig
+from tests.order_assistant.voice_rig import VoiceRig, voice_event
 
 SENT = datetime(2026, 12, 14, 9, 0, tzinfo=VN_TZ)
 TRACE = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
@@ -90,7 +90,7 @@ def zalo_message(k="g1/1", text="mai 2 phần", *, is_self=False, sender_id="42"
 
 
 def voice_command(cid="c1", text="Lê Hương, 4 suất") -> CloudEvent:
-    return to_event(Command(cid, text, "2026-12-14", SENT, ORDERS), TRACE, time.time() + 60)
+    return voice_event(Command(cid, text, "2026-12-14", SENT, ORDERS), TRACE, time.time() + 60)
 
 
 def zalo(model, **kwargs) -> PreorderIntent:

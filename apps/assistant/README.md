@@ -39,7 +39,7 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 
 The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the shop's phone.** The login is kept in `data/browser-profile`, so you only do this once. The assistant then opens the group chat itself and reads the last `BACKFILL_TIME` (default `01:00`, one hour). Leave the window open; you can minimise it.
 
-Stop with **Ctrl+C**. Nothing is lost: every message read waits in `data/intake.db` until it is handled, and a message that was being processed is picked up again on the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others.
+Stop with **Ctrl+C**. Nothing is lost: every message read waits in the queue in Supabase until it is handled, and a message that was being processed is picked up again as soon as its lease ends (two minutes) at the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others. If the network is down, the tool waits and tries again; a message it could not publish before you stop it is read again at the next start (within `BACKFILL_TIME`).
 
 ### The status line
 
@@ -51,7 +51,7 @@ Each time something changes, the console prints a line like:
 
 - `reader` is what the Zalo side is doing (table below).
 - `pipeline` is whether orders can be saved (table below).
-- `queued` is the number of Zalo messages read but not yet handled, the one in progress included. It is read from `data/intake.db`, so after a restart it still counts what was waiting. Chef voice commands are not counted here; they have their own `voice=` state (Chef voice commands, below).
+- `queued` is the number of Zalo messages read but not yet handled, the one in progress included. It is read from the queue in Supabase, so after a restart it still counts what was waiting. Chef voice commands are not counted here; they have their own `voice=` state (Chef voice commands, below).
 
 ## 3. What it does with each message
 
@@ -64,7 +64,7 @@ Each time something changes, the console prints a line like:
 | A cancellation ("hủy đơn", "mai không lấy nữa") | The order goes to 0 and shows as cancelled. |
 | Words about the meal that change no portions ("nhớ để ít cơm nhé", "cho ít cay") | Saved as a note on the customer's order for that day. With no open order that day it is not saved: noted as `not_applied`. |
 | A change when the customer has no open order that day (nothing ordered, or already delivered) | Nothing changes. Noted in the audit log as `not_applied`, and a WARNING `order_not_applied` is logged. |
-| The same message read again (restart, backfill) | Nothing new: `data/intake.db` already holds its message key, and the backend recognises the key too. |
+| The same message read again (restart, backfill) | Nothing new: the queue keeps no keys, so the message is handled again, and the backend's key makes its line a replay. |
 | Chat, questions, thanks, "đã nhận 2 phần" | Ignored, and noted in the audit log. |
 | A past day ("hôm qua", "hôm kia", "tuần trước") | Ignored, noted. |
 | Two different days in one message ("mai 2 phần, kia 1 phần") | Ignored, noted. Ask the customer to send one message per order. |
@@ -97,13 +97,12 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
-| `QUEUE_DB_PATH` | `./data/intake.db` | Messages waiting to be handled (the queue keeps no keys: a message read again is handled again, and the Order API's key stops a second order line), and the journal of every outcome (the audit log is a view of it, section 6). Holds message text until each message is handled; keep it as private as `data/browser-profile`. |
-| `QUEUE_BACKEND` | `sqlite` | Where the queue lives: `sqlite` (the file above) or `supabase` (the Event Queue API, for the restaurant of `SUPABASE_API_KEY`; ADR-0026). The journal stays in the SQLite file in both cases. Switch a shop only after its SQLite queue is empty: nothing is copied. |
+| `JOURNAL_DB_PATH` | `./data/intake.db` | The journal of every outcome (the audit log is a view of it, section 6). It keeps no message text. Its older name, `QUEUE_DB_PATH`, still works. The queue itself is in Supabase, for the restaurant of `SUPABASE_API_KEY` (ADR-0026). |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
 Rarely changed: `SELECTORS_PATH`, `ZALO_URL`, `PW_SESSION`, `PW_PROFILE_DIR`, `BROWSER_MAX_RESTARTS`, `BACKFILL_MAX_STEPS`, `BACKFILL_SETTLE_SECONDS`, `PUBLISH_TIMEOUT_SECONDS`.
 
-Older versions kept two other files, named by `STATE_DB_PATH` (default `./data/acked.db`) and `AUDIT_DB_PATH` (default `./data/audit.db`). At each start the assistant copies them into `data/intake.db` if they exist, and only reads them (section 7).
+Older versions kept two other files, named by `STATE_DB_PATH` (default `./data/acked.db`) and `AUDIT_DB_PATH` (default `./data/audit.db`). At each start the assistant copies them into the journal file (`JOURNAL_DB_PATH`) if they exist, and only reads them (section 7).
 
 ## 5. Runbook
 
@@ -134,7 +133,7 @@ While a pipeline problem lasts, the queue waits on the oldest message, so orders
 
 ## 6. Finding a message that made no order
 
-Every message that was read but produced no order is in the audit log with its Zalo message key, the time it was written, the reason and a status. The audit log is the `audit` view of `data/intake.db`, and it includes the rows of the old `data/audit.db` for every message the older version had finished. A row is written a moment after the message is handled. The message text is not kept once a message is handled. Find the message in Zalo by its time.
+Every message that was read but produced no order is in the audit log with its Zalo message key, the time it was written, the reason and a status. The audit log is the `audit` view of the journal file (`data/intake.db`), and it includes the rows of the old `data/audit.db` for every message the older version had finished. A row is written a moment after the message is handled. The message text is not kept once a message is handled. Find the message in Zalo by its time.
 
 ```bash
 sqlite3 -header -column data/intake.db \
@@ -153,11 +152,11 @@ To add a missed order, create it in the Supabase app by hand.
 
 ## 7. Do not wipe `data/`
 
-`data/` holds the Zalo login (`browser-profile`) and `intake.db`: the messages waiting to be handled, the list of messages already handled, and the audit log. Older versions also left `acked.db` and `audit.db`; they are copied into `intake.db` at each start and are no longer written. Keep them as a backup, or delete them once `intake.db` exists.
+`data/` holds the Zalo login (`browser-profile`) and `intake.db`: the audit log, one row for each message already handled. The messages waiting to be handled are in Supabase, not here. Older versions also left `acked.db` and `audit.db`; they are copied into `intake.db` at each start and are no longer written. Keep them as a backup, or delete them once `intake.db` exists.
 
 **Do not delete `data/` or `intake.db`.** If you do, every message of the last `BACKFILL_TIME` is read and sent again. Orders that staff **deleted** in the app would come back, and you would have to scan the QR code again. Back the folder up instead, if needed.
 
-`intake.db` holds the text of each message until it is handled, like the Chrome profile holds the chat. The assistant creates it readable by your user account only. Do not copy it to a shared folder.
+`intake.db` keeps no message text, but it names every outcome. The assistant creates it readable by your user account only. Do not copy it to a shared folder. A file made by an older version also holds the queue's old tables; they are no longer used.
 
 ## 8. For developers
 
@@ -182,8 +181,8 @@ Every model call runs through Pydantic AI, pinned to one version in `pyproject.t
 
 One input's path through `src/assistant/`, in run order. The [Components](../../docs/specs/order-intake/2.design.md#components) diagram shows the same path.
 
-1. `zalo_reader/` reads the group chat in Zalo Web. `channels/voice/` claims spoken commands from the Voice Command API.
-2. `channels/zalo/` and `channels/voice/` enqueue each input in `intake_queue/` as a CloudEvent, in `inbox.zalo` and `inbox.voice`. `contracts/` holds the shape of each event, which the adapter writes and the intent reads.
+1. `zalo_reader/` reads the group chat in Zalo Web. Spoken commands do not come through the tool's own adapters: the app puts each in the queue (section 9).
+2. `channels/zalo/` enqueues each message in `intake_queue/` (the queue in Supabase) as a CloudEvent in `inbox.zalo`; the app enqueues each spoken command in `inbox.voice`. `contracts/` holds the shape of each event, which the adapter writes and the intent reads.
 3. `order_assistant/worker.py` dequeues one event at a time and picks its intent from the inbox it came from.
 4. The intent, `order_assistant/preorder/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
 5. `order_publisher/` sends that line to the Order API.
@@ -211,7 +210,7 @@ If step 1 shows `scope=search candidates=0`, open the search results in Chrome D
 
 The chef can hold the talk button in the kitchen app and say what to change. This tool reads those commands and applies them. Design: [voice-commands](../../docs/specs/voice-commands/2.design.md).
 
-**Voice is always on.** Deploy the app's Voice Command API first (`supabase/functions/voice-commands` in this repo), then start the tool. It uses the same `SUPABASE_URL`, `SUPABASE_API_KEY` and local model as the Zalo reading. Voice uses the local model unless you set `VOICE_LLM_PROVIDER=cloudflare` (section 4), even if Zalo messages are hosted. Hosted voice accuracy and speed are not measured yet: the voice accuracy test (`-m llm`) is fixed to the local model and cannot take a provider until a later slice. `scripts/check_voice.py` (below) only proves that one real command goes through, and it changes a real order. Only then turn on the button in the app (`VITE_VOICE=1`).
+**Voice is always on.** Deploy the app's migrations first (`send_voice_command` in this repo), then start the tool. It uses the same `SUPABASE_URL`, `SUPABASE_API_KEY` and local model as the Zalo reading. Voice uses the local model unless you set `VOICE_LLM_PROVIDER=cloudflare` (section 4), even if Zalo messages are hosted. Hosted voice accuracy and speed are not measured yet: the voice accuracy test (`-m llm`) is fixed to the local model and cannot take a provider until a later slice. `scripts/check_voice.py` (below) only proves that one real command goes through, and it changes a real order. Only then turn on the button in the app (`VITE_VOICE=1`).
 
 | The chef says | What happens |
 |---|---|
@@ -242,9 +241,9 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | The app shows "Chưa rõ đã ghi chưa — kiểm tra đơn" (`result_unknown`) | The command was sent to Supabase but no answer came back (Supabase slow or unreachable, or the assistant stopped at that moment). It may or may not have been saved: look at the customer's order on the board and say it again only if it did not change |
 | The app shows "Không thực hiện được lệnh" after about two minutes | The model or Supabase stayed down for the whole command; nothing was sent. Say it again once `[status] voice=` is back to normal |
 
-Each command the tool claims waits in `data/intake.db` (queue `inbox.voice`) until the app has its answer, so stopping with Ctrl+C or a crash loses none: the next start finishes it, or answers `result_unknown` if it had already been sent. The tool holds at most one voice command at a time, and a voice command goes before the next Zalo message; it may wait for the one Zalo message being handled. A command that cannot finish ends about 105 seconds after it was claimed, inside the app's 2-minute limit. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer.
+Each command waits in the queue in Supabase (`inbox.voice`) until the tool has handled it, so stopping with Ctrl+C or a crash loses none while the command is still within its time. The tool handles one command at a time, and a voice command goes before the next Zalo message; it may wait for the one Zalo message being handled. A command that cannot finish ends about 105 seconds after the chef sent it, and the app shows the answer from the chef's own reply queue. Commands that made no change are in the audit view with `channel = 'voice'` (section 6); their text is not kept once the app has the answer.
 
-**Updating:** this version answers "check the order" with the Voice Command API 1.1.0. Deploy `supabase/functions/voice-commands` first, then update this tool. With an older function the tool still works, but the board says "couldn't be applied" (`voice_result_unknown_refused` in the log) where it would say "check the order".
+**Updating:** update the tool on every shop before the migration that drops `voice_commands` runs: this version no longer reads that table, and a command left in it is lost (ADR-0026).
 
 Logs show the command id, action and outcome, never what was said or who it was about.
 

@@ -26,7 +26,7 @@ def test_defaults_match_the_spec(tmp_path):
     )
     assert c.zalo.max_days_ahead == 31 and c.publisher.supabase_url == "http://127.0.0.1:9"
     assert "VERY-SECRET" not in repr(c)
-    assert PipelineConfig().queue_db_path == Path("./data/intake.db")
+    assert PipelineConfig().journal_db_path == Path("./data/intake.db")
 
 
 def test_overrides(tmp_path):
@@ -111,12 +111,9 @@ def test_given_voice_hosted_without_credentials_then_start_fails_naming_it(tmp_p
         Config.from_env(env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **(CLOUDFLARE_ENV | {missing: ""})))
 
 
-def test_given_no_queue_backend_then_the_queue_is_the_sqlite_file(tmp_path):
-    """Risk: a shop that did not ask for Supabase starts using it, and its waiting messages are left behind."""
-    assert Config.from_env(env(tmp_path)).pipeline.queue_backend == "sqlite"
-
-
-def test_given_queue_backend_supabase_then_it_is_chosen_and_an_unknown_one_is_refused(tmp_path):
-    assert Config.from_env(env(tmp_path, QUEUE_BACKEND="Supabase")).pipeline.queue_backend == "supabase"
-    with pytest.raises(ValueError, match="QUEUE_BACKEND"):
-        Config.from_env(env(tmp_path, QUEUE_BACKEND="kafka"))
+def test_given_the_journal_path_is_named_then_it_is_used_and_the_older_name_still_works(tmp_path):
+    """Risk: a shop that sets the older QUEUE_DB_PATH silently starts a new, empty journal."""
+    assert Config.from_env(env(tmp_path, JOURNAL_DB_PATH="/j/new.db")).pipeline.journal_db_path == Path("/j/new.db")
+    older = env(tmp_path, QUEUE_DB_PATH="/j/old.db")
+    older.pop("JOURNAL_DB_PATH")
+    assert Config.from_env(older).pipeline.journal_db_path == Path("/j/old.db")

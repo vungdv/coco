@@ -10,15 +10,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from assistant.channels.voice import ApiError
 from assistant.contracts.outcome_status import OutcomeStatus
-from assistant.contracts.voice_command import Command, DayOrder, to_event
+from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
-from tests.order_assistant.voice_rig import VoiceRig
+from tests.order_assistant.voice_rig import VoiceRig, voice_event
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7),)
@@ -148,7 +147,7 @@ def test_given_a_command_taken_with_no_time_left_then_the_model_is_not_asked_and
     clock = Clock()
     q = InMemoryEventQueue()
     q.publish(
-        "inbox.voice", to_event(command(), "00-" + "a" * 32 + "-" + "b" * 16 + "-01", clock.t + 0.5)
+        "inbox.voice", voice_event(command(), "00-" + "a" * 32 + "-" + "b" * 16 + "-01", clock.t + 0.5)
     )  # e.g. found at a restart
     api, model, ledger = Api(), Model(clock, TOTAL), Ledger(clock)
     w, _ = lane(api, model, ledger, clock, queue=q)
@@ -236,17 +235,6 @@ def test_given_a_bug_while_handling_then_the_command_is_reported_failed_not_left
 
 
 # --- one command held at a time -------------------------------------------------------------------------------------
-
-
-def test_given_an_ack_that_keeps_failing_then_no_new_command_is_claimed_until_it_succeeds():
-    """Risk: commands pile up behind a lost ack, each with its lease running (3.5, 3.7)."""
-    clock = Clock()
-    down = ApiError(FailureKind.SYSTEMIC, 503, "unavailable")
-    api = Api(command(), command("c2"), finish=[down, down, down, True, True])
-    w, q = lane(api, Model(clock, TOTAL), Ledger(clock), clock)
-    assert w.run_once() and api.claims == 1
-    assert [f[0] for f in api.finished] == ["c1"] * 4 and q.depth("replies.voice") == 0
-    assert w.run_once() and api.claims == 2 and api.finished[-1][:2] == ("c2", "done")
 
 
 def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_goes_back_with_no_try_counted():

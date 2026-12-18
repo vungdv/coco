@@ -4,7 +4,6 @@ them here."""
 from __future__ import annotations
 
 JOURNAL = "journal"
-REPLIES_VOICE = "replies.voice"
 READER_STATE = "reader.state"  # the Zalo reader's states, for the runner
 
 

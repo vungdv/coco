@@ -22,6 +22,7 @@ import requests
 from assistant.app import App
 from assistant.config import Config
 from assistant.events import PipelineState
+from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build
 from assistant.shared.retry import RetryPolicy
 from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
@@ -91,6 +92,7 @@ class Run:
         self.url = REAL_URL if supabase is None else supabase.url
         self.key = REAL_KEY if supabase is None else API_KEY
         self.recorder = Recorder(requests.Session())
+        self.queue = InMemoryEventQueue()  # outlives each app, as the Supabase queue outlives a process
         if supabase is None:  # real project: make the rows recognisable
             self.chat = [(replace(m, sender=f"E2E {m.sender}" if m.sender else ""), e) for m, e in self.chat]
 
@@ -98,19 +100,22 @@ class Run:
         env = {
             "SUPABASE_URL": self.url,
             "SUPABASE_API_KEY": self.key,
-            "QUEUE_DB_PATH": str(self.tmp / "intake.db"),
+            "JOURNAL_DB_PATH": str(self.tmp / "intake.db"),
             "AUDIT_DB_PATH": str(self.tmp / "audit.db"),
             "STATE_DB_PATH": str(self.tmp / "acked.db"),
         }
         messages = [m for m, _ in self.chat]
-        app = build(Config.from_env(env), reader_factory=lambda channel: ReplayReader(channel, messages))
+        self.queue.restart()  # a new process: what the last one had in flight is ready again
+        app = build(
+            Config.from_env(env), queue=self.queue, reader_factory=lambda channel: ReplayReader(channel, messages)
+        )
         app.assistant.retry = RetryPolicy(base_seconds=0.2, max_seconds=1.0)
         app.status.repeat_seconds = 1.0
         app.publisher._http = self.recorder  # type: ignore[assignment]
         return app
 
     def closed(self) -> int:
-        """Messages the Order Assistant has ended and the journal has recorded, read from the queue file."""
+        """Messages the Order Assistant has ended and the journal has recorded, read from the journal file."""
         db = sqlite3.connect(self.tmp / "intake.db")
         try:
             return db.execute("SELECT COUNT(*) FROM journal").fetchone()[0]
@@ -167,15 +172,15 @@ class Run:
         # every message that made no line is in the audit view, without its text; every event is done
         db = sqlite3.connect(self.tmp / "intake.db")
         entries = db.execute("SELECT key, sent_at, reason, status FROM audit").fetchall()
-        states = {(q, st): n for q, st, n in db.execute("SELECT queue, state, COUNT(*) FROM event GROUP BY 1, 2")}
-        db.close()
         assert {k: status for k, _sent, _reason, status in entries} == self.audited()
         n = len(self.chat)  # each message ended exactly once, and its outcome was journaled exactly once
-        assert states == {("inbox.zalo", "done"): n, ("journal", "done"): n}
+        assert self.queue.depth("inbox.zalo") == 0 and self.queue.depth("journal") == 0
+        assert db.execute("SELECT COUNT(*) FROM journal").fetchone()[0] == n
         texts = [m.text for m, _ in self.chat]
         assert not any(t in str(e) for e in entries for t in texts)
+        db.close()
         raw = (self.tmp / "intake.db").read_bytes()
-        assert not any(t.encode() in raw for t in texts if len(t) > 6)  # erased on ack
+        assert not any(t.encode() in raw for t in texts if len(t) > 6)  # the journal keeps no text
         # message text never reached a log line
         logged = "\n".join(r.getMessage() for r in self.caplog.records)
         assert not any(t in logged for t in texts if len(t) > 6)

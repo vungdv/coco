@@ -1,7 +1,7 @@
-"""The worker against fakes (spec v3 VC-1 to VC-5, VC-7 to VC-10, VC-12), and the client's contract.
+"""The worker against fakes (spec v3 VC-1 to VC-5, VC-7 to VC-10, VC-12).
 
-Since ADR-0019 step 4 these drive the voice channel, the intake queue and the Order Assistant with the `voice` intent
-(`rig.VoiceRig`); the situations and what is expected are as before. The waits advance a fake clock, so retries run at
+These drive the event queue and the Order Assistant with the `voice` intent (`rig.VoiceRig`); the situations and what
+is expected are as before. The waits advance a fake clock, so retries run at
 once.
 """
 
@@ -10,7 +10,6 @@ from datetime import datetime
 
 import pytest
 
-from assistant.channels.voice import ApiError, VoiceCommandClient
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
 from assistant.order_assistant.status import LaneStatus
@@ -200,12 +199,6 @@ def test_given_the_api_key_refused_then_the_lane_shows_unauthorized_until_a_send
     assert [f[1] for f in source.finished] == ["done"]
 
 
-def test_given_the_report_is_refused_then_logged_and_dropped(caplog):
-    source = Source(command(), finish=False)
-    worker(source, TOTAL).run_once()
-    assert len(source.finished) == 1 and "voice_report_dropped" in caplog.text
-
-
 def test_given_any_command_then_logs_hold_no_text_or_names(caplog):
     caplog.set_level(logging.DEBUG)
     worker(Source(command("Hương huỷ đơn")), Parsed("Hương", "cancel")).run_once()
@@ -268,56 +261,3 @@ def test_given_adapter_failures_then_the_voice_intent_lets_them_through_for_the_
 def test_given_an_unusable_hosted_answer_then_it_is_rejected_like_a_local_one():  # 9.4
     with pytest.raises(ModelInvalid):
         read(FakeAnswerModel({"tool": "kitchen_command", "customer": "Lan", "op": "set"}))
-
-
-class Response:
-    def __init__(self, status, body=None):
-        self.status_code, self.body = status, body
-
-    def json(self):
-        if self.body is None:
-            raise ValueError("no body")
-        return self.body
-
-
-class Session:
-    def __init__(self, response):
-        self.response, self.calls = response, []
-
-    def request(self, method, url, **kw):
-        self.calls.append((method, url, kw))
-        return self.response
-
-
-def client(status, body=None):
-    session = Session(Response(status, body))
-    return VoiceCommandClient("http://x/", "k", session=session), session
-
-
-CLAIM = {
-    "command": {"id": "c1", "transcript": "t", "delivery_date": "2026-11-28",
-                "created_at": "2026-11-28T07:49:18.940089+00:00"},
-    "orders": [{"customer_id": "a", "customer_name": "A", "quantity": 1, "delivered": False}],
-}
-
-
-def test_client_claim_and_finish_contract():
-    c, session = client(200, CLAIM)
-    claimed = c.claim("tp")
-    assert claimed.id == "c1" and claimed.orders == (DayOrder("a", "A", 1),)
-    method, url, kw = session.calls[0]
-    assert (method, url) == ("POST", "http://x/functions/v1/voice-commands/claim")
-    assert kw["headers"] == {"x-api-key": "k", "traceparent": "tp"}
-    assert client(204)[0].claim("tp") is None
-    assert client(200, {})[0].finish("c1", "done", {}, "tp") is True
-    assert client(409, {})[0].finish("c1", "done", {}, "tp") is False
-
-
-@pytest.mark.parametrize(("status", "kind"), [(401, FailureKind.SYSTEMIC), (503, FailureKind.SYSTEMIC),
-                                              (200, FailureKind.SYSTEMIC), (422, FailureKind.PERMANENT)])
-def test_client_errors(status, kind):
-    c, _ = client(status)
-    with pytest.raises(ApiError) as e:
-        c.claim("tp") if status != 422 else c.finish("c1", "done", {}, "tp")
-    assert e.value.kind is kind
-

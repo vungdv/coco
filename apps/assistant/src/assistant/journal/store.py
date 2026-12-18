@@ -1,5 +1,6 @@
-"""Where the journal's rows live: the `journal` table of the queue's SQLite file (created by the queue's migration, so
-the file has one schema), and a list for tests."""
+"""Where the journal's rows live: the `journal` table of a local SQLite file, with the `audit` view over it (the
+operator's query), and a dict for tests. The store creates both when they are not there. A file the SQLite queue made
+before ADR-0026 already has them, and keeps its rows."""
 
 from __future__ import annotations
 
@@ -9,13 +10,37 @@ from pathlib import Path
 
 from assistant.contracts.outcome import Reported
 
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS journal (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  channel TEXT NOT NULL,
+  key TEXT NOT NULL,
+  sent_at TEXT,
+  status TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  order_id TEXT,
+  recorded_at REAL NOT NULL,
+  UNIQUE (channel, key)
+);
+CREATE VIEW IF NOT EXISTS audit AS
+  SELECT channel, key, sent_at, reason, status,
+         strftime('%Y-%m-%dT%H:%M:%S+00:00', recorded_at, 'unixepoch') AS recorded_at
+  FROM journal WHERE status <> 'done';
+"""
+
 
 class SqliteJournalStore:
-    """Its own connection to the queue's file, which the queue has already migrated."""
+    """A local SQLite file, private to its owner: the journal keeps no message text, but it names every outcome."""
 
     def __init__(self, path: str | Path) -> None:
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not path.exists():
+            path.touch(mode=0o600)
+        path.chmod(0o600)
         self._db = sqlite3.connect(str(path), isolation_level=None, check_same_thread=False, timeout=30)
         self._db.execute("PRAGMA synchronous = FULL")
+        self._db.executescript(_SCHEMA)
         self._lock = threading.Lock()
 
     def add(self, reported: Reported, recorded_at: float) -> bool:

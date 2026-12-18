@@ -16,7 +16,7 @@ from assistant.contracts.queues import READER_STATE
 from assistant.contracts.reader_state import READER_STATE_V1, to_state
 from assistant.contracts.zalo_message import MESSAGE_V1, conversation_key, to_event, to_message
 from assistant.events import VN_TZ, Message, MessageReceived, ReaderState, ReaderStatus
-from assistant.intake_queue import CloudEvent, QueueUnavailable, open_queue
+from assistant.intake_queue import CloudEvent, QueueUnavailable
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.journal import MemoryJournalStore, SqliteJournalStore
 
@@ -220,7 +220,6 @@ def test_given_the_old_stores_when_imported_then_each_acked_key_is_a_journal_row
     """Risk: moving to the journal loses the owner's audit log."""
     acked, audit = old_stores(tmp_path)
     path = tmp_path / "intake.db"
-    open_queue(path).shutdown()  # the file, migrated
     journal = SqliteJournalStore(path)
     assert load(None, journal, acked, audit) == 3  # "nokey" is not a Zalo message key
     rows = sqlite3.connect(path).execute("SELECT key, sent_at, reason, status, recorded_at FROM audit ORDER BY key")

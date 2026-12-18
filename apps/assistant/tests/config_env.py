@@ -11,7 +11,7 @@ def env(tmp_path: Path, **extra) -> dict[str, str]:
     paths = {
         "AUDIT_DB_PATH": str(tmp_path / "audit.db"),
         "STATE_DB_PATH": str(tmp_path / "acked.db"),
-        "QUEUE_DB_PATH": str(tmp_path / "intake.db"),
+        "JOURNAL_DB_PATH": str(tmp_path / "intake.db"),
     }
     return ENV | paths | extra
 

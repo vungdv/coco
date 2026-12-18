@@ -77,7 +77,7 @@ classDef outsideGroup fill:none,stroke:#999999,stroke-dasharray:5 5
 
 ## 5. Building block view
 
-The deployables and how they talk (C4 level 2, containers). People are stick figures, blue boxes are built in this repo; the dark blue box is the order book every writer goes through; grey dashed boxes run outside it. The dotted arrow is a Realtime event. The Message channel and the Assistant are two separate services, grouped together: the channel only carries customer messages from Zalo into the event queue, and the Assistant reads the queue, asks the language model, and writes orders. `apps/web` is served by GitHub Pages, `supabase/` runs on hosted Supabase, and `apps/zalo-reader` and `apps/assistant` run on the shop's computer.
+The deployables and how they talk (C4 level 2, containers). Blue boxes are built in this repo, the dark blue box is the order book every writer goes through, grey dashed boxes run outside it, and the dotted arrow is a Realtime event.
 
 ```mermaid
 usecase-beta
@@ -92,12 +92,12 @@ systemBoundary svcBox["Services (shop's computer)"]:::hereGroup
 *apps/assistant, Python: Order extraction, Voice command proccessing*`"]:::here
 end
 
-systemBoundary webBox["apps/web"]:::hereGroup
+systemBoundary webBox["apps/web (GitHub Pages)"]:::hereGroup
   web["`Staff web app
 *Vue 3*`"]:::here
 end
 
-systemBoundary supaBox["supabase/"]:::hereGroup
+systemBoundary supaBox["supabase/ (hosted Supabase)"]:::hereGroup
   orderapi["`Order API
 *functions/orders*`"]:::here
   queueapi["`Event Queue API

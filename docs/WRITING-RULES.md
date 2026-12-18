@@ -122,6 +122,7 @@ These rules apply to diagrams in every document: specs, architecture docs, ADRs 
 - **One question per diagram**: the sentence before the diagram says what it answers. Use a `usecase-beta` when there is a person in it (§8.1), a `flowchart` when there is none, and a `stateDiagram-v2` for a lifecycle. Any other kind of diagram needs a change to this section first.
 - **One highlight**: in a flowchart or a use case diagram, style only what the diagram is about, with class `key` (blue). Every other box, group, person and arrow gets no class, `classDef`, `style` or `linkStyle`, so it keeps the viewer's theme colours and reads in light and dark mode. Copy the `classDef` line from the legends below. State diagrams colour their states as their legend shows.
 - **Legend in the caption**: the sentence before the diagram also says in words what the colours mean (for example "the blue box is the part this diagram is about").
+- **Diagram first, then text**: use a diagram where it shows something better than text does. Use text only to add what the diagram cannot show, or does not show well.
 - **People look like people**: draw every human actor (customer, staff, owner, operator and so on) with `actor`, which Mermaid shows as a stick figure. Never draw a person as a box. Only people get a figure: an assistant, an integration and other systems are boxes, even when they act on their own. Use the same name for a role in every diagram, and draw each role once.
 - **Shapes**: in a flowchart, a database is a cylinder `[(…)]`, and browser events through `window` are a circle `((…))`. Everything else is a plain box `[…]`.
 - **Groups**: use a subgraph (a `systemBoundary` in a use case diagram) for boxes that belong together, such as the steps built in this repo, the systems outside it, or a shared module. Its title says what they share, and where they run if that is not this repo.
@@ -211,7 +212,7 @@ A [use case diagram](https://mermaid.ai/open-source/syntax/usecase.html) (`useca
 - **What people do**: ovals `("…")`, each a goal in the person's words, verb first ("Fix an order", not "Call the RPC"). Each oval is a user story. Use it in the introduction of a `1.requirements.md` that serves two or more kinds of people.
 - **How it works**: rectangles `["…"]`, each a step or a part of the system, for the product flow, the context and the components.
 
-In both, people stand outside every `systemBoundary`. The kind is still in beta in Mermaid, so the text or table beside the diagram also says what it shows.
+In both, people stand outside every `systemBoundary`. The kind is still in beta in Mermaid, and it cannot hold links. So put a short table beside it that names each oval, and each box built in this repo, and links its story or capability. Skip the table when the doc already has one that links them, such as the story map (§2.1).
 
 The syntax differs from a flowchart's:
 

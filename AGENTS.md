@@ -1,5 +1,7 @@
 # Architecture, Design & Code Principles
 
+> **Writing or changing any document?** Before you write or edit a spec, architecture doc, ADR, diagram or any other doc, read [docs/WRITING-RULES.md](docs/WRITING-RULES.md) and follow it. It sets the structure, requirement format, diagram style and plain-language rules for every doc in this repo.
+
 ## Principle 1: Simplicity via Standardization & Lower-Layer Alignment
 
 > **Core Tenet:** For every problem, align directly with standard, established lower-layer protocols and industry specifications rather than bespoke abstractions.

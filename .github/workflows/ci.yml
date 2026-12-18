@@ -16,6 +16,7 @@ jobs:
       web: ${{ steps.f.outputs.web }}
       supabase: ${{ steps.f.outputs.supabase }}
       assistant: ${{ steps.f.outputs.assistant }}
+      zalo-reader: ${{ steps.f.outputs.zalo-reader }}
     steps:
       - uses: actions/checkout@v4
       - id: f
@@ -24,7 +25,8 @@ jobs:
           filters: |
             web: ['apps/web/**', '.github/workflows/ci.yml']
             supabase: ['supabase/**', '.github/workflows/ci.yml']
-            assistant: ['apps/assistant/**', '.github/workflows/ci.yml']
+            assistant: ['apps/assistant/**', 'apps/zalo-reader/contracts/**', '.github/workflows/ci.yml']
+            zalo-reader: ['apps/zalo-reader/**', '.github/workflows/ci.yml']
 
   web:
     needs: changes
@@ -75,3 +77,17 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest # unit and contract tests; -m llm/e2e/browser need a local model or browser
+
+  zalo-reader:
+    needs: changes
+    if: needs.changes.outputs.zalo-reader == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/zalo-reader } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: '3.12' }
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run mypy
+      - run: uv run pytest # unit and contract tests; -m supabase needs a local Supabase, -m browser a browser

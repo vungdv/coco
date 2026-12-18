@@ -1,0 +1,46 @@
+"""What the reader produces: Zalo messages and its own state. Data only, no logic."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from enum import StrEnum
+
+# Vietnam has no daylight saving time, so a fixed offset is exact and needs no tz database.
+VN_TZ = timezone(timedelta(hours=7), name="Asia/Ho_Chi_Minh")
+
+
+class ReaderStatus(StrEnum):
+    READY = "READY"
+    LOGIN_REQUIRED = "LOGIN_REQUIRED"
+    CHAT_NOT_FOUND = "CHAT_NOT_FOUND"
+    NO_CHAT_OPEN = "NO_CHAT_OPEN"
+    SELECTOR_DRIFT = "SELECTOR_DRIFT"
+    BROWSER_FAILED = "BROWSER_FAILED"
+
+
+@dataclass(frozen=True)
+class Message:
+    """One Zalo text message. `key` is the Zalo message key, the idempotency key end to end."""
+
+    key: str
+    chat: str
+    sender: str  # display name; "" when only a numeric uid is known
+    is_self: bool
+    text: str = field(repr=False)  # never logged
+    sent_at: datetime  # tz-aware, Asia/Ho_Chi_Minh, always known
+    sender_id: str = ""  # Zalo user id of the sender: stable when the display name changes; "" when unknown or own
+
+
+@dataclass(frozen=True)
+class MessageReceived:
+    message: Message
+
+
+@dataclass(frozen=True)
+class ReaderState:
+    state: ReaderStatus
+    fatal: bool = False  # True when the reader gave up (browser restarts exhausted) and exits
+
+
+Event = MessageReceived | ReaderState

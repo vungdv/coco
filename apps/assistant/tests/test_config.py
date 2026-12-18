@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,7 @@ def test_defaults_match_the_spec(tmp_path):
         60.0,
         False,
     )
-    assert (c.reader.zalo_chat, c.reader.backfill_hours, c.reader.poll_interval_seconds) == ("", 1.0, 2.0)
+    assert (c.reader.zalo_chat, c.reader.backfill_time, c.reader.poll_interval_seconds) == ("", timedelta(hours=1), 2.0)
     assert (c.zalo.ollama_url, c.zalo.ollama_model, c.zalo.timeout_seconds) == (
         "http://localhost:11434",
         "qwen2.5:7b-instruct",

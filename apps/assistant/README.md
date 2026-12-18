@@ -37,7 +37,7 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 
 `start.sh` checks that `.env` and `playwright-cli` are ready, and that Ollama answers if any use of the model (Zalo messages, or voice when on) is routed to it, then runs `uv run assistant`.
 
-The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the shop's phone.** The login is kept in `data/browser-profile`, so you only do this once. The assistant then opens the group chat itself and reads the last `BACKFILL_HOURS` hours (default 1). Leave the window open; you can minimise it.
+The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the shop's phone.** The login is kept in `data/browser-profile`, so you only do this once. The assistant then opens the group chat itself and reads the last `BACKFILL_TIME` (default `01:00`, one hour). Leave the window open; you can minimise it.
 
 Stop with **Ctrl+C**. Nothing is lost: every message read waits in `data/intake.db` until it is handled, and a message that was being processed is picked up again on the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others.
 
@@ -85,7 +85,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 |---|---|---|
 | `SUPABASE_URL`, `SUPABASE_API_KEY` | required | Orders API. The key is never logged. |
 | `ZALO_CHAT` | empty | Title of the group chat to open. Empty = read the chat already open, which must be a group. |
-| `BACKFILL_HOURS` | `1` | Hours of history read when the chat is opened, counted back from now by each message's time. `0` = all of it. |
+| `BACKFILL_TIME` | `01:00` | How far back to read when the chat is opened, as a time span `HH:MM` (`01:00` = 1 hour, `36:00` = a day and a half), counted back from now by each message's time. `00:00` = all of it. A value that is not `HH:MM` stops the start. |
 | `POLL_INTERVAL_SECONDS` | `2` | How often the chat is read. |
 | `LLM_PROVIDER` | `ollama` | Where Zalo messages are understood: `ollama` (this computer) or `cloudflare` (hosted). Anything else, or a hosted choice without its account or token, stops the start and names the setting. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://localhost:11434`, `qwen2.5:7b-instruct` | Local model. |
@@ -154,7 +154,7 @@ To add a missed order, create it in the Supabase app by hand.
 
 `data/` holds the Zalo login (`browser-profile`) and `intake.db`: the messages waiting to be handled, the list of messages already handled, and the audit log. Older versions also left `acked.db` and `audit.db`; they are copied into `intake.db` at each start and are no longer written. Keep them as a backup, or delete them once `intake.db` exists.
 
-**Do not delete `data/` or `intake.db`.** If you do, every message of the last `BACKFILL_HOURS` hours is read and sent again. Orders that staff **deleted** in the app would come back, and you would have to scan the QR code again. Back the folder up instead, if needed.
+**Do not delete `data/` or `intake.db`.** If you do, every message of the last `BACKFILL_TIME` is read and sent again. Orders that staff **deleted** in the app would come back, and you would have to scan the QR code again. Back the folder up instead, if needed.
 
 `intake.db` holds the text of each message until it is handled, like the Chrome profile holds the chat. The assistant creates it readable by your user account only. Do not copy it to a shared folder.
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 
 from assistant.events import ReaderStatus
@@ -137,7 +139,7 @@ def test_conversation_change_reads_whole_history_then_only_visible():
         [raw("3_u1", 3000), raw("4_u1", 4000)],
         [raw("1_u1", 1000), raw("2_u1", 2000)],
     ]
-    a, d = make_backfill(windows, backfill_hours=0)
+    a, d = make_backfill(windows, backfill_time=timedelta(0))
     res = a.poll()
     assert [m.key for m in res.messages] == [f"g1/{n}_u1" for n in range(1, 7)]
     assert d.scrolls[-1] == "scroll:bottom"  # left at the newest message
@@ -150,7 +152,7 @@ def test_backfill_runs_once_per_chat_open():
     """Push design (changed from the spike): the event queue holds what was emitted, so the history is not
     scrolled again on every poll. The visible messages are still returned, and the queue drops those it knows."""
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
-    a, d = make_backfill(windows, backfill_hours=0)
+    a, d = make_backfill(windows, backfill_time=timedelta(0))
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]
     d.i = 0
     d.scrolls.clear()
@@ -159,7 +161,7 @@ def test_backfill_runs_once_per_chat_open():
 
 def test_opening_another_chat_backfills_it():
     windows = [[raw("2_u1", 2000)], [raw("1_u1", 1000)]]
-    a, d = make_backfill(windows, backfill_hours=0)
+    a, d = make_backfill(windows, backfill_time=timedelta(0))
     a.poll()
     d.conv, d.i = "g2", 0
     d.scrolls.clear()
@@ -176,7 +178,7 @@ def test_backfill_stops_at_the_hour_window():
         [raw("c", now - 2 * hour)],
         [raw("d", now - 3 * hour)],
     ]
-    a, d = make_backfill(windows, backfill_hours=1, clock=lambda: (BASE + now) / 1000)
+    a, d = make_backfill(windows, backfill_time=timedelta(hours=1), clock=lambda: (BASE + now) / 1000)
     assert [m.key for m in a.poll().messages] == ["g1/b", "g1/a"]  # c is older than 1 hour: dropped; d never loaded
     assert d.i == 2
 
@@ -242,11 +244,33 @@ def test_reader_script_builds_from_packaged_selectors():
     assert "readState" in script and "#messageViewContainer" in script
 
 
+@pytest.mark.parametrize(
+    ("value", "span"),
+    [
+        ("01:00", timedelta(hours=1)),
+        ("00:45", timedelta(minutes=45)),
+        ("36:30", timedelta(hours=36, minutes=30)),
+        ("00:00", timedelta(0)),
+        ("", timedelta(hours=1)),
+    ],
+)
+def test_given_backfill_time_as_hh_mm_then_it_is_that_time_span(value, span):
+    """Risk: `01:00` is read as a number of days or seconds."""
+    assert ReaderConfig.from_env({"BACKFILL_TIME": value}).backfill_time == span
+
+
+@pytest.mark.parametrize("value", ["1", "1h", "01:60", "-1:00", "1:2:3", "01:00:00"])
+def test_given_backfill_time_that_is_not_hh_mm_then_the_start_is_refused_naming_it(value):
+    """Risk: a typo silently becomes the default window, or the whole history."""
+    with pytest.raises(ValueError, match="BACKFILL_TIME"):
+        ReaderConfig.from_env({"BACKFILL_TIME": value})
+
+
 def test_config_from_env():
-    c = ReaderConfig.from_env({"ZALO_CHAT": "  Bếp Phương Bắc ", "BACKFILL_HOURS": "2", "POLL_INTERVAL_SECONDS": ""})
-    assert (c.zalo_chat, c.backfill_hours, c.poll_interval_seconds, c.selectors_path) == (
+    c = ReaderConfig.from_env({"ZALO_CHAT": "  Bếp Phương Bắc ", "BACKFILL_TIME": "02:30", "POLL_INTERVAL_SECONDS": ""})
+    assert (c.zalo_chat, c.backfill_time, c.poll_interval_seconds, c.selectors_path) == (
         "Bếp Phương Bắc",
-        2.0,
+        timedelta(hours=2, minutes=30),
         2.0,
         None,
     )

@@ -18,7 +18,7 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from pydantic import ValidationError
 
@@ -56,7 +56,7 @@ class ZaloWebAdapter:
         *,
         scroll_script: Callable[[int | None], str] | None = None,
         backfill_max_steps: int = 500,
-        backfill_hours: float = 1.0,  # only read this far back; 0 = the whole history
+        backfill_time: timedelta = timedelta(hours=1),  # only read this far back; 0 = the whole history
         clock: Callable[[], float] = time.time,
         settle_seconds: float = 0.6,
         sleep: Callable[[float], None] = time.sleep,
@@ -66,7 +66,7 @@ class ZaloWebAdapter:
         self.reader_script = reader_script
         self.scroll_script = scroll_script  # None disables backfill (only the visible messages are read)
         self.backfill_max_steps = backfill_max_steps
-        self.backfill_hours = backfill_hours
+        self.backfill_time = backfill_time
         self.clock = clock
         self.settle_seconds = settle_seconds
         self.sleep = sleep
@@ -119,9 +119,9 @@ class ZaloWebAdapter:
         due = self._rebackfill_at is not None and self.clock() >= self._rebackfill_at
         if self.scroll_script is not None and (conv.key != self._synced or due):
             log.info(
-                "history_read key=%s hours=%g reason=%s",
+                "history_read key=%s window=%s reason=%s",
                 conv.key,
-                self.backfill_hours,
+                self.backfill_time,
                 "time_unknown_retry" if conv.key == self._synced else "chat_opened",
             )
             try:
@@ -143,7 +143,7 @@ class ZaloWebAdapter:
         collected = {m.message_key: m for m in first.messages}
         senders = dict(first.senders)
         step_px = -max(int(first.client_height * 0.8), 200)
-        cutoff_ms = int((self.clock() - self.backfill_hours * 3600) * 1000) if self.backfill_hours > 0 else 0
+        cutoff_ms = int((self.clock() - self.backfill_time.total_seconds()) * 1000) if self.backfill_time else 0
         stalls = 0
         try:
             for _ in range(self.backfill_max_steps):

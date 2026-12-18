@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from assistant.events import VN_TZ
@@ -55,7 +55,7 @@ def adapter(windows=None, clock=None):
         driver,
         "js",
         scroll_script=lambda dy: "scroll:bottom" if dy is None else f"scroll:{dy}",
-        backfill_hours=72,
+        backfill_time=timedelta(hours=72),
         clock=clock,
         settle_seconds=0,
         sleep=lambda _: None,

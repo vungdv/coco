@@ -1,0 +1,58 @@
+[project]
+name = "zalo-reader"
+version = "0.1.0"
+description = "Read the shop's Zalo group in Zalo Web and publish each message to the Bếp Phương Bắc event queue"
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.6",
+    "requests>=2.31",
+    "python-dotenv>=1.0",
+    "opentelemetry-api>=1.28",
+]
+
+[project.scripts]
+zalo-reader = "zalo_reader.main:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-requests>=2.31",
+    "jsonschema>=4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zalo_reader"]
+artifacts = ["src/zalo_reader/*.js", "src/zalo_reader/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-m 'not browser and not supabase'"
+markers = [
+    "supabase: publishes to a local Supabase with the Event Queue API served; run with -m supabase",
+    "browser: runs scripts in a headless playwright-cli browser; run with -m browser",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+mypy_path = "src"
+check_untyped_defs = true
+warn_unused_ignores = true

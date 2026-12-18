@@ -1,0 +1,154 @@
+openapi: 3.1.0
+info:
+  title: Event Queue API
+  version: 1.0.0
+  description: >
+    The Assistant and the Zalo reader publish and consume CloudEvents (docs/specs/order-assistant/2.design-supabase-queue.md).
+    The key's restaurant is the only restaurant a call can reach. The queue never reads an event's `data`.
+servers:
+  - url: /functions/v1
+security:
+  - apiKey: []
+paths:
+  /event-queue/publish:
+    post:
+      operationId: publishEvent
+      summary: Store an event, ready, in a queue. The same event published twice is stored twice.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queue, event]
+              properties:
+                queue: { type: string, minLength: 1, maxLength: 100 }
+                event: { $ref: "#/components/schemas/CloudEvent" }
+      responses:
+        "201": { description: Stored. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /event-queue/consume:
+    post:
+      operationId: consumeEvent
+      summary: >
+        Take the oldest event of the first queue that has one, under a lease. While that queue's head is leased,
+        later queues are not served. A head whose lease ran out is handed out again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [queues]
+              properties:
+                queues:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  description: In priority order.
+                  items: { type: string, minLength: 1, maxLength: 100 }
+      responses:
+        "200":
+          description: The event and the lease to give back to ack or nack.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [seq, lease, event]
+                properties:
+                  seq: { type: integer, minimum: 1 }
+                  lease: { type: string, format: uuid }
+                  event: { $ref: "#/components/schemas/CloudEvent" }
+        "204": { description: Nothing to take. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /event-queue/ack:
+    post:
+      operationId: ackEvent
+      summary: Remove an event the caller holds.
+      requestBody: { $ref: "#/components/requestBodies/Lease" }
+      responses:
+        "204": { description: Removed. }
+        "409": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /event-queue/nack:
+    post:
+      operationId: nackEvent
+      summary: Give an event back, keeping its place, or with requeue false remove it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/Lease"
+                - type: object
+                  properties:
+                    requeue: { type: boolean, default: true }
+      responses:
+        "204": { description: Done. }
+        "409": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /event-queue/depth:
+    get:
+      operationId: queueDepth
+      summary: Events of one queue, ready or leased. For the status line; not part of the queue interface.
+      parameters:
+        - { name: queue, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
+      responses:
+        "200":
+          description: The count.
+          content:
+            application/json:
+              schema: { type: object, required: [depth], properties: { depth: { type: integer, minimum: 0 } } }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+components:
+  securitySchemes:
+    apiKey: { type: apiKey, in: header, name: x-api-key }
+  requestBodies:
+    Lease:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Lease" }
+  schemas:
+    Lease:
+      type: object
+      required: [seq, lease]
+      properties:
+        seq: { type: integer, minimum: 1 }
+        lease: { type: string, format: uuid }
+    CloudEvent:
+      type: object
+      description: A CloudEvents 1.0 event in structured JSON mode. Attributes not named here are kept as they came.
+      required: [id, source, type]
+      properties:
+        specversion: { type: string, const: "1.0" }
+        id: { type: string, minLength: 1 }
+        source: { type: string, minLength: 1 }
+        type: { type: string, minLength: 1 }
+        time: { type: string, format: date-time, description: With a time zone. }
+        subject: { type: string }
+        traceparent: { type: string, description: W3C Trace Context. }
+        replyto: { type: string, description: The queue that wants the answer. }
+        data: { description: Opaque to the queue. }
+      additionalProperties: true
+  responses:
+    Problem:
+      description: A problem, RFC 9457.
+      content:
+        application/problem+json:
+          schema: { type: object, required: [type, title, status] }

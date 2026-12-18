@@ -24,7 +24,6 @@ import assistant
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.voice_command import Command, DayOrder
-from assistant.contracts.zalo_message import to_event as zalo_event
 from assistant.events import (
     VN_TZ,
     FailureKind,
@@ -50,6 +49,7 @@ from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTim
 from assistant.shared.retry import RetryPolicy
 from tests.imports import resolved_imports
 from tests.order_assistant.voice_rig import VoiceRig, voice_event
+from tests.zalo_side import message_event as zalo_event
 
 SENT = datetime(2026, 12, 14, 9, 0, tzinfo=VN_TZ)
 TRACE = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"

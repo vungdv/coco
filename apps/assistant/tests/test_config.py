@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -18,7 +17,6 @@ def test_defaults_match_the_spec(tmp_path):
         60.0,
         False,
     )
-    assert (c.reader.zalo_chat, c.reader.backfill_time, c.reader.poll_interval_seconds) == ("", timedelta(hours=1), 2.0)
     assert (c.zalo.ollama_url, c.zalo.ollama_model, c.zalo.timeout_seconds) == (
         "http://localhost:11434",
         "qwen2.5:7b-instruct",
@@ -35,12 +33,11 @@ def test_overrides(tmp_path):
             tmp_path,
             MAX_ATTEMPTS="3",
             INCLUDE_OWN_MESSAGES="true",
-            ZALO_CHAT="Bếp",
             MAX_DAYS_AHEAD="14",
             RETRY_MAX_BACKOFF_SECONDS="30",
         )
     )
-    assert (c.pipeline.max_attempts, c.pipeline.include_own_messages, c.reader.zalo_chat) == (3, True, "Bếp")
+    assert (c.pipeline.max_attempts, c.pipeline.include_own_messages) == (3, True)
     assert (c.zalo.max_days_ahead, c.pipeline.retry_max_backoff_seconds) == (14, 30.0)
 
 

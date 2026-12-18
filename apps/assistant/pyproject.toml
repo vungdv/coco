@@ -31,7 +31,6 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/assistant"]
-artifacts = ["src/assistant/zalo_reader/*.js", "src/assistant/zalo_reader/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

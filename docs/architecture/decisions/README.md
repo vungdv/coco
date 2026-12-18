@@ -30,4 +30,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0024](0024-the-readers-state-travels-in-the-queue.md) | The reader's state travels in the queue | Accepted |
 | [0025](0025-a-delivery-carries-no-receipt.md) | A delivery carries no receipt | Accepted |
 | [0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md) | The event queue lives in Supabase, and voice commands use it | Accepted |
-| [0027](0027-the-zalo-reader-runs-as-its-own-app.md) | The Zalo reader runs as its own app | Proposed |
+| [0027](0027-the-zalo-reader-runs-as-its-own-app.md) | The Zalo reader runs as its own app | Accepted |

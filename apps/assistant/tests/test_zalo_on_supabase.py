@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import pytest
 
-from assistant.channels.zalo import ZaloChannel
 from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.events import FailureKind, MessageReceived, Order, OrderPublished, PublishFailed
@@ -19,6 +18,7 @@ from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.status import PipelineStatus
 from tests.test_restart import Crash, Ledger, Model, ScriptedIntent, msg
+from tests.zalo_side import ZaloChannel
 
 pytestmark = pytest.mark.supabase
 

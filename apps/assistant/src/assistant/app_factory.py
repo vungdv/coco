@@ -6,21 +6,19 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from assistant.app import App
-from assistant.channels.zalo import CHANNEL as ZALO_CHANNEL
-from assistant.channels.zalo import ZaloChannel, import_legacy_stores
 from assistant.config import Config
 from assistant.contracts.queues import inbox
+from assistant.contracts.zalo_message import CHANNEL as ZALO_CHANNEL
 from assistant.intake_queue import DepthQueue, SupabaseEventQueue
 from assistant.journal import Journal, SqliteJournalStore
+from assistant.journal.legacy import import_legacy_stores
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_publisher import SupabaseOrderPublisher
-from assistant.ports import Mediator, MessageSource
 from assistant.shared.model_adapter import create_model_runtime
 from assistant.shared.retry import RetryPolicy
-from assistant.zalo_reader import create_reader
 
 
 def build(
@@ -28,16 +26,14 @@ def build(
     *,
     on_status: Callable[[str], None] | None = None,
     queue: DepthQueue | None = None,
-    reader_factory: Callable[[Mediator], MessageSource] | None = None,
 ) -> App:
-    """Create the event queue, the journal, the two channels, the intents and the Order Assistant, and wire them.
-    `reader_factory` replaces the Zalo Reader (for example with a Reader that replays recorded messages); it gets the
-    Zalo channel as its mediator."""
+    """Create the event queue, the journal, the intents and the Order Assistant, and wire them. The Zalo reader is
+    another app (`apps/zalo-reader`): it reaches the Assistant only through the queue (ADR-0027)."""
     p = config.publisher
     if queue is None:  # the restaurant of the key; a test brings its own
         queue = SupabaseEventQueue(p.supabase_url, p.api_key, timeout=p.timeout_seconds)
     store = SqliteJournalStore(config.pipeline.journal_db_path)
-    import_legacy_stores(store, config.reader.state_db_path, config.pipeline.audit_db_path)
+    import_legacy_stores(store, config.pipeline.state_db_path, config.pipeline.audit_db_path)
     retry = RetryPolicy(max_seconds=config.pipeline.retry_max_backoff_seconds)  # every outbound call's
     publisher = SupabaseOrderPublisher(config.publisher)
 
@@ -58,6 +54,4 @@ def build(
         retry=retry,
     )
     runner = Runner(queue, assistant, statuses=[status, voice.status], on_reader=status.reader)
-    channel = ZaloChannel(queue)
-    reader = reader_factory(channel) if reader_factory else create_reader(channel, config.reader)
-    return App(runner, assistant, status, reader, publisher, queue, channel)
+    return App(runner, assistant, status, publisher, queue)

@@ -38,6 +38,7 @@ class App:
                 self.reader.start()
                 self.runner.run()
             finally:
+                self.channel.stop()  # a publish waiting for the queue ends, so the reader can stop
                 self.reader.stop()
                 self.voice.stop()  # after the runner: an answer that is due still goes out
         finally:

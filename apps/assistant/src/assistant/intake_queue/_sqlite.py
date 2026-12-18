@@ -22,11 +22,11 @@ from pathlib import Path
 
 from assistant.intake_queue._event import CloudEvent
 from assistant.intake_queue._port import Delivery, StateError
-from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3, _v4, _v5
+from assistant.intake_queue._schema import _V1, _V2, SCHEMA_VERSION, _v3, _v4, _v5, _v6
 
 __all__ = ["SCHEMA_VERSION", "SchemaVersionError", "SqliteEventQueue"]
 
-_COLUMNS = "seq, source, id, type, time, subject, traceparent, replyto, data, extensions, deliveries"
+_COLUMNS = "seq, source, id, type, time, subject, traceparent, replyto, data, extensions"
 _MIGRATION_RETENTION_SECONDS = 7 * 86400  # version 3 kept done events this long; version 4 drops them anyway
 
 
@@ -54,7 +54,8 @@ class SqliteEventQueue:
         except BaseException:
             self._db.close()
             raise
-        self._cond = threading.Condition()  # its re-entrant lock guards the connection
+        self._cond = threading.Condition()  # its re-entrant lock guards the connection and `_out`
+        self._out: dict[Delivery, int] = {}  # the deliveries in flight in this process, each with its event's seq
         self.recovered = self._db.execute("UPDATE event SET inflight = 0 WHERE inflight = 1").rowcount
 
     def _migrate(self, where: str) -> None:
@@ -73,8 +74,10 @@ class SqliteEventQueue:
                         _v3(self._db, time.time(), _MIGRATION_RETENTION_SECONDS)
                     elif target == 4:
                         _v4(self._db)
-                    else:
+                    elif target == 5:
                         _v5(self._db)
+                    else:
+                        _v6(self._db)
                     self._db.execute(f"PRAGMA user_version = {target}")
                     self._db.execute("COMMIT")
                 else:
@@ -99,9 +102,8 @@ class SqliteEventQueue:
             if notify:
                 self._cond.notify_all()
 
-    @staticmethod
-    def _delivery(queue: str, row: tuple) -> Delivery:
-        seq, source, id_, type_, time_, subject, traceparent, replyto, data, extensions, deliveries = row
+    def _delivery(self, queue: str, row: tuple) -> Delivery:
+        seq, source, id_, type_, time_, subject, traceparent, replyto, data, extensions = row
         event = CloudEvent(
             id=id_,
             source=source,
@@ -113,15 +115,15 @@ class SqliteEventQueue:
             data=json.loads(data) if data is not None else None,
             extensions=json.loads(extensions) if extensions is not None else {},
         )
-        return Delivery(queue, event, f"{seq}.{deliveries}")
+        delivery = Delivery(queue, event)
+        self._out[delivery] = seq
+        return delivery
 
-    def _held(self, db: sqlite3.Connection, d: Delivery) -> int:
+    def _held(self, d: Delivery) -> int:
         """The seq of the event this delivery holds, or StateError when it no longer holds it."""
-        seq, _, deliveries = d.receipt.partition(".")
-        row = db.execute("SELECT inflight, deliveries FROM event WHERE seq = ?", (int(seq),)).fetchone()
-        if row is None or not row[0] or str(row[1]) != deliveries:
+        if (seq := self._out.get(d)) is None:
             raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
-        return int(seq)
+        return seq
 
     # --- port -------------------------------------------------------------------------------------------------------
 
@@ -165,21 +167,23 @@ class SqliteEventQueue:
                     continue
                 if row[-1]:
                     return None  # an earlier queue's event is being handled: later queues wait
-                db.execute("UPDATE event SET inflight = 1, deliveries = deliveries + 1 WHERE seq = ?", (row[0],))
-                return self._delivery(queue, (*row[:-2], row[-2] + 1))
+                db.execute("UPDATE event SET inflight = 1 WHERE seq = ?", (row[0],))
+                return self._delivery(queue, row[:-1])
         return None
 
     def ack(self, delivery: Delivery) -> None:
         with self._tx() as db:
-            db.execute("DELETE FROM event WHERE seq = ?", (self._held(db, delivery),))
+            db.execute("DELETE FROM event WHERE seq = ?", (self._held(delivery),))
+            del self._out[delivery]
 
     def nack(self, delivery: Delivery, *, requeue: bool = True) -> None:
         with self._tx() as db:
-            seq = self._held(db, delivery)
+            seq = self._held(delivery)
             if requeue:
                 db.execute("UPDATE event SET inflight = 0 WHERE seq = ?", (seq,))
             else:
                 db.execute("DELETE FROM event WHERE seq = ?", (seq,))
+            del self._out[delivery]
 
     def shutdown(self) -> None:
         with self._cond:

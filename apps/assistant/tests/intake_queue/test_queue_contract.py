@@ -91,7 +91,6 @@ def test_given_a_new_event_when_published_then_it_is_delivered_whole(q):
     q.publish("a", sent)
     d = q.consume(["a"])
     assert d is not None and d.queue == "a" and d.event == sent
-    assert isinstance(d.receipt, str)
 
 
 def test_given_the_same_event_published_twice_then_it_is_delivered_twice(q):
@@ -117,7 +116,7 @@ def test_given_an_event_in_flight_when_the_process_restarts_then_it_is_delivered
     first = rig.q.consume(["a"])
     q = rig.restart()
     again = q.consume(["a"])
-    assert again is not None and again.event.id == "m1" and again.receipt != first.receipt
+    assert again is not None and again.event.id == "m1" and again is not first
     with pytest.raises(StateError):  # the old holder's late answer is refused
         q.ack(first)
 
@@ -210,13 +209,13 @@ def test_given_a_nack_without_requeue_then_the_event_is_dropped(q):
     assert q.consume(["a"]) is None
 
 
-def test_given_a_requeue_then_the_next_delivery_has_another_receipt(q):
+def test_given_a_requeue_then_an_earlier_holders_late_answer_is_refused(q):
     """Risk: an earlier holder's late ack is taken for the new holder's."""
     q.publish("a", ev("1"))
     first = q.consume(["a"])
     q.nack(first)
     second = q.consume(["a"])
-    assert second.receipt != first.receipt
+    assert second is not first
     for late in (q.ack, q.nack):
         with pytest.raises(StateError):
             late(first)
@@ -302,7 +301,7 @@ def test_given_a_new_file_then_it_is_stamped_with_the_schema_version_once(tmp_pa
     open_queue(tmp_path / "q.db").shutdown()
     open_queue(tmp_path / "q.db").shutdown()
     db = sqlite3.connect(tmp_path / "q.db")
-    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 5
+    assert db.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 6
 
 
 def test_given_a_file_from_a_newer_version_then_it_is_refused_untouched(tmp_path):

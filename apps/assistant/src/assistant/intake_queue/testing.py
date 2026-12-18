@@ -19,13 +19,13 @@ class _Row:
     queue: str
     event: CloudEvent
     inflight: bool = False
-    deliveries: int = 0
 
 
 class InMemoryEventQueue:
     def __init__(self) -> None:
         self._rows: list[_Row] = []
         self._seq = 0
+        self._out: dict[Delivery, _Row] = {}  # the deliveries in flight, each with its row
         self._cond = threading.Condition()
 
     def publish(self, queue: str, event: CloudEvent) -> None:
@@ -44,18 +44,19 @@ class InMemoryEventQueue:
                         continue
                     if head.inflight:
                         break  # an earlier queue's event is being handled: later queues wait
-                    head.inflight, head.deliveries = True, head.deliveries + 1
-                    return Delivery(q, copy.deepcopy(head.event), f"{head.seq}.{head.deliveries}")
+                    head.inflight = True
+                    delivery = Delivery(q, copy.deepcopy(head.event))
+                    self._out[delivery] = head
+                    return delivery
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return None
                 self._cond.wait(remaining)
 
     def _held(self, d: Delivery) -> _Row:
-        for row in self._rows:
-            if f"{row.seq}.{row.deliveries}" == d.receipt and row.inflight:
-                return row
-        raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
+        if (row := self._out.pop(d, None)) is None:
+            raise StateError(f"event {d.queue} {d.event.id} is not in flight under this delivery")
+        return row
 
     def ack(self, delivery: Delivery) -> None:
         with self._cond:
@@ -92,6 +93,7 @@ class InMemoryEventQueue:
             cut = [r for r in self._rows if r.inflight]
             for r in cut:
                 r.inflight = False
+            self._out.clear()
             self._cond.notify_all()
             return len(cut)
 

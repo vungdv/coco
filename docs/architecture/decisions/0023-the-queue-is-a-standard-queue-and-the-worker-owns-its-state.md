@@ -1,6 +1,6 @@
 # ADR-0023: The queue is a standard queue, and the worker owns its state
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0025](0025-a-delivery-carries-no-receipt.md)
 - Date: 2026-12-18
 - Amends: [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md) (retention, open question 2), [ADR-0021](0021-intake-queue-is-a-generic-event-queue.md) (the queue's interface and rules, listed [below](#decisions-this-overrides))
 

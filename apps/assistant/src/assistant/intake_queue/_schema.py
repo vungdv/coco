@@ -174,4 +174,12 @@ def _v5(db: sqlite3.Connection) -> None:
     db.execute(_V5)
 
 
-SCHEMA_VERSION = 5
+# Version 6: a delivery is told from a later one by the adapter, in memory, so the counter behind the receipt goes.
+_V6 = "ALTER TABLE event DROP COLUMN deliveries;"
+
+
+def _v6(db: sqlite3.Connection) -> None:
+    db.execute(_V6)
+
+
+SCHEMA_VERSION = 6

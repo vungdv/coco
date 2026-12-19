@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import socket
+import struct
 import threading
+import time
 
 import pytest
 import requests
@@ -105,6 +108,48 @@ def test_given_head_or_an_unknown_path_then_http_rules_hold():
     head, unknown = get(health, "/livez", "HEAD"), get(health, "/")
     assert head.status_code == 200 and head.content == b""
     assert unknown.status_code == 404 and unknown.headers["content-type"] == "application/problem+json"
+
+
+def logged(caplog, event: str) -> logging.LogRecord | None:
+    """The first record of `event`, which a server thread may log a moment later."""
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        if record := next((r for r in list(caplog.records) if event in r.getMessage()), None):
+            return record
+        time.sleep(0.01)
+    return None
+
+
+def test_given_a_monitor_that_gave_up_then_it_is_a_debug_line_and_no_traceback(caplog, capsys):
+    """Risk: during an outage, each probe of a monitor with a short timeout prints 20 lines past the log."""
+    asked, gone = threading.Event(), threading.Event()
+
+    def slow():
+        asked.set()
+        gone.wait(5)
+        return FINE
+
+    with caplog.at_level(logging.DEBUG), HealthServer(Health(Loop(), slow, max_silence=130), 0) as server:
+        with socket.create_connection(("127.0.0.1", server.port)) as monitor:
+            monitor.sendall(b"GET /readyz HTTP/1.0\r\n\r\n")
+            assert asked.wait(5)
+            monitor.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # close at once
+        gone.set()
+        assert (record := logged(caplog, "health_client_gone")) and record.levelname == "DEBUG"
+    assert capsys.readouterr().err == ""
+
+
+def test_given_a_bug_in_a_request_then_it_is_logged_and_not_printed(caplog, capsys):
+    """Risk: a traceback goes straight to stderr, past the filter that removes secrets."""
+
+    def bug():
+        raise RuntimeError("bug")
+
+    with HealthServer(Health(Loop(), bug, max_silence=130), 0) as server:
+        with pytest.raises(requests.ConnectionError):
+            requests.get(f"http://127.0.0.1:{server.port}/readyz", timeout=5)
+        assert (record := logged(caplog, "health_request_failed")) and record.exc_info
+    assert capsys.readouterr().err == ""
 
 
 # --- the runner's side ------------------------------------------------------------------------------------------------

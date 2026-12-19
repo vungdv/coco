@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -68,7 +69,7 @@ class HealthServer:
         class Handler(_Handler):
             checks = routes
 
-        self._server = ThreadingHTTPServer((HOST, port), Handler)
+        self._server = _Server((HOST, port), Handler)
         self.port = self._server.server_port
 
     def __enter__(self) -> HealthServer:
@@ -79,6 +80,15 @@ class HealthServer:
     def __exit__(self, *_: object) -> None:
         self._server.shutdown()
         self._server.server_close()
+
+
+class _Server(ThreadingHTTPServer):
+    def handle_error(self, request: object, client_address: object) -> None:
+        """To the log, which removes secrets, and not straight to stderr. A monitor that gave up is no error."""
+        if isinstance(sys.exception(), ConnectionError):
+            log.debug("health_client_gone")
+        else:
+            log.exception("health_request_failed")
 
 
 class _Handler(BaseHTTPRequestHandler):

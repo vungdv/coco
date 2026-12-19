@@ -194,7 +194,6 @@ class Rig:
             statuses=[self.board],
             on_reader=self.board.reader,
             tick_seconds=0.01,
-            stop_timeout_seconds=0.05,
             sleep=self._wait,
         )
         self.channel = ZaloChannel(self.q)
@@ -686,21 +685,65 @@ def test_given_a_running_assistant_then_a_new_message_is_handled_at_once(rig):
     assert not t.is_alive() and rig.pub.calls == ["a"]
 
 
-def test_given_a_clean_stop_mid_event_then_it_goes_back_to_the_queue_with_no_attempt(rig):
-    """Risk: stopping the Assistant loses the message in flight, uses up its attempts, or the late answer of the
-    interrupted try is still written."""
+def test_given_a_clean_stop_mid_event_then_the_try_finishes_and_no_other_event_is_taken(rig):
+    """Risk: a stop loses the message in flight or pays for its model call twice, or the Assistant goes on to the next
+    message (order-intake 1.3)."""
     entered, release = blocked_call(rig)
-    t = rig.run_in_thread()
     rig.channel.notify(MessageReceived(msg("a")))
+    rig.channel.notify(MessageReceived(msg("b")))
+    t = rig.run_in_thread()
     assert entered.wait(2)
     rig.runner.stop()
+    release.set()
     t.join(2)
     assert not t.is_alive()
-    assert rig.closed == [] and rig.rec("a").state == "ready" and rig.rec("a").attempts == 0
-    release.set()
-    rig.runner.worker_thread.join(2)
-    assert not rig.runner.worker_thread.is_alive() and rig.pub.calls == []
-    assert rig.rec("a").state == "ready"
+    assert rig.closed == ["a"] and rig.pub.calls == ["a"]
+    assert rig.rec("b").state == "ready" and rig.rec("b").attempts == 0
+
+
+def test_given_a_stop_mid_event_when_the_try_fails_then_the_message_goes_back_without_a_wait(rig):
+    """Risk: a stop waits out a minute of backoff after the try, or leaves the message in flight (order-intake 1.3)."""
+    rig.ext.script["a"] = [lambda: (rig.runner.stop(), FailureKind.SYSTEMIC)[1]]
+    rig.runner._sleep = rig.runner._wait  # the real wait
+    rig.channel.notify(MessageReceived(msg("a")))
+    started = time.monotonic()
+    rig.runner.run()
+    assert time.monotonic() - started < 1
+    assert rig.rec("a").state == "ready" and rig.rec("a").attempts == 0 and rig.closed == []
+
+
+def test_given_a_days_old_states_wait_then_a_message_is_handled_within_one_turn(rig):
+    """Risk: the states that piled up while the Assistant was off hold the first orders up (ADR-0028)."""
+    for _ in range(50):
+        rig.channel.notify(ReaderState(ReaderStatus.READY), at=datetime.now(VN_TZ) - timedelta(hours=5))
+    rig.channel.notify(MessageReceived(msg("a")))
+    rig.runner.turn()
+    assert rig.closed == ["a"] and 0 < rig.q.depth("reader.state") < 50
+
+
+def test_given_older_states_still_wait_then_the_status_does_not_say_not_running_yet(rig):
+    """Risk: the status says "not running" while a fresh state is still behind older ones (preorder 8.6)."""
+    for _ in range(12):
+        rig.channel.notify(ReaderState(ReaderStatus.READY), at=datetime.now(VN_TZ) - timedelta(hours=5))
+    rig.channel.notify(ReaderState(ReaderStatus.READY))
+    rig.clock.t += 200
+    rig.runner.turn()
+    assert rig.board.reader_state is None
+    rig.runner.turn()
+    assert rig.board.reader_state is ReaderStatus.READY and not any("NOT_RUNNING" in line for line in rig.status)
+
+
+def test_given_slow_tries_in_a_row_then_the_reader_is_never_shown_as_not_running(rig):
+    """Risk: one thread reads the states too seldom while every try is slow, and a working reader looks stopped."""
+    rig.ext.script["a"] = [FailureKind.SYSTEMIC] * 8
+    rig.channel.notify(MessageReceived(msg("a")))
+    for _ in range(8):  # each turn takes up to the longest backoff, and the reader speaks every minute
+        rig.channel.notify(ReaderState(ReaderStatus.READY))
+        rig.channel.notify(ReaderState(ReaderStatus.READY))
+        rig.clock.t += 50  # a model call and a POST that both run into their timeout
+        rig.runner.turn()
+    assert max(rig.delays) == 60 and rig.q.depth("reader.state") == 0
+    assert not any("NOT_RUNNING" in line for line in rig.status)
 
 
 def test_given_a_stop_while_a_retry_waits_then_it_returns_at_once_and_the_event_stays_queued(rig):

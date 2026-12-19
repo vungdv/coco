@@ -36,7 +36,7 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 
 `start.sh` checks that `.env` is ready, and that Ollama answers if any use of the model (Zalo messages, or voice when on) is routed to it, then runs `uv run assistant`.
 
-Stop with **Ctrl+C**. Nothing is lost: every message read waits in the queue in Supabase until it is handled, and a message that was being processed is picked up again as soon as its lease ends (two minutes) at the next start. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others. If the network is down, the tool waits and tries again; a message the reader could not publish is read again when the reader starts again (see its manual).
+Stop with **Ctrl+C**. The message being processed is finished first, which usually takes a few seconds and at most about a minute. To stop at once, press Ctrl+C again: that message is then picked up at the next start, as soon as its lease ends (two minutes). Nothing is lost: every message read waits in the queue in Supabase until it is handled. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others. If the network is down, the tool waits and tries again; a message the reader could not publish is read again when the reader starts again (see its manual).
 
 ### The status line
 

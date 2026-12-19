@@ -3,8 +3,9 @@
     uv run assistant
 
 Configuration comes from the environment and `.env` (spec §2.7), read by `config.py`. `logs.py` sets up logging and
-`app.py` runs what `app_factory.build` wires. Ctrl+C (SIGINT) or SIGTERM stops cleanly: the message in flight goes
-back to the intake queue with no attempt counted, and is handled again on the next start.
+`app.py` runs what `app_factory.build` wires. Ctrl+C (SIGINT) or SIGTERM stops cleanly: the try in progress finishes
+first, and a message that waits for its retry goes back to the intake queue with no attempt counted. A second one ends
+the process at once; its message is ready again when its lease ends.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ import logging
 import os
 import signal
 import sys
+from collections.abc import Callable
 from typing import TextIO
 
 from dotenv import find_dotenv, load_dotenv
@@ -21,7 +23,7 @@ from assistant.app_factory import build
 from assistant.config import Config
 from assistant.logs import setup_logging
 
-__all__ = ["build", "log_startup", "main", "status_printer"]
+__all__ = ["build", "log_startup", "main", "status_printer", "stop_on_signal"]
 
 log = logging.getLogger("assistant")
 
@@ -44,6 +46,19 @@ def log_startup(config: Config) -> None:
     log.info("voice provider=%s model=%s", config.voice.provider, config.voice.model)  # 9.8: provider and model only
 
 
+def stop_on_signal(stop: Callable[[], None]) -> None:
+    """The first Ctrl+C or SIGTERM asks for a clean stop. The next one ends the process: a try may take a while."""
+
+    def on_signal(signum: int, _frame: object) -> None:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        log.info("stopping (signal %d) after the try in progress; again to stop now", signum)
+        stop()
+
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+
+
 def main() -> None:
     load_dotenv(find_dotenv(usecwd=True))  # .env of the working directory, like the ./data paths
     try:
@@ -59,12 +74,7 @@ def main() -> None:
         print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
         raise SystemExit(2) from exc
 
-    def stop(signum: int, _frame: object) -> None:
-        log.info("stopping (signal %d)", signum)
-        app.runner.stop()
-
-    signal.signal(signal.SIGINT, stop)
-    signal.signal(signal.SIGTERM, stop)
+    stop_on_signal(app.runner.stop)
     app.run()
     log.info("stopped")
 

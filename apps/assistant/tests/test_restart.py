@@ -207,24 +207,22 @@ def test_given_a_post_whose_answer_never_came_when_restarted_then_the_model_is_a
     assert p2.outcome("a")[0] == OutcomeStatus.FAILED
 
 
-def test_given_a_clean_stop_mid_event_when_restarted_then_it_is_handled_once(disk):
-    """Risk: stopping the Assistant leaves its event in flight, or the late try writes a line (1.3)."""
+def test_given_a_clean_stop_mid_event_when_restarted_then_it_was_handled_once(disk):
+    """Risk: stopping the Assistant leaves its event in flight, so the next start handles it a second time (1.3)."""
     import threading
 
     model, ledger = Model(), Ledger()
     entered, release = threading.Event(), threading.Event()
     p1 = Process(disk, model, ledger)
     p1.assistant.intents[MESSAGE_V1].ask = lambda *_, **__: (entered.set(), release.wait(5), 2)[-1]
-    p1.runner.stop_timeout_seconds = 0.05
     running = threading.Thread(target=p1.runner.run)
     running.start()
     p1.channel.notify(MessageReceived(msg("a")))
     assert entered.wait(2)
     p1.runner.stop()
-    running.join(2)
     release.set()
-    p1.runner.worker_thread.join(2)
-    assert not running.is_alive() and not p1.runner.worker_thread.is_alive() and ledger.posts == []
+    running.join(2)
+    assert not running.is_alive() and ledger.posts == [("g1/a", 201)]
     p1.q.shutdown()
     p2 = Process(disk, model, ledger)
     assert p2.recovery == 0

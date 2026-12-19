@@ -8,6 +8,7 @@ fake clock that every wait and slow call advances. Each test names the situation
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime
 
 from assistant.contracts.outcome_status import OutcomeStatus
@@ -237,10 +238,8 @@ def test_given_a_bug_while_handling_then_the_command_is_reported_failed_not_left
 # --- one command held at a time -------------------------------------------------------------------------------------
 
 
-def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_goes_back_with_no_try_counted():
-    """Risk: stopping during a model call leaves the command `processing`, so the next start counts a try (1.3)."""
-    import threading
-
+def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_is_finished_first():
+    """Risk: a stop drops the command being tried, and the chef has no answer until the next start (1.3)."""
     clock = Clock()
     release, entered = threading.Event(), threading.Event()
 
@@ -250,17 +249,15 @@ def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_goes_back_
             release.wait(5)
             return TOTAL
 
-    api, ledger = Api(command()), Ledger(clock)
-    q = InMemoryEventQueue()
-    w = VoiceRig(api, Slow(clock), ledger, queue=q, clock=clock)
+    ledger, q = Ledger(clock), InMemoryEventQueue()
+    w = VoiceRig(Api(command()), Slow(clock), ledger, queue=q, clock=clock)
     w.start()
     assert entered.wait(5)
-    w.stop(timeout=0.05)
-    assert q.depth("inbox.voice") == 1 and not q.inflight("inbox.voice")  # back in the queue, ready
-    assert w.assistant.state._attempts == {}  # no try counted
+    w.runner.stop()
     release.set()
-    w.worker_thread.join(5)
-    assert not w.worker_thread.is_alive() and ledger.sent == [] and api.finished == []  # the late try was refused
+    w.stop()
+    assert not w.running and len(ledger.sent) == 1
+    assert q.depth("inbox.voice") == 0 and len(w.journal.rows) == 1
 
 
 def test_given_a_clean_stop_while_a_command_waits_for_its_retry_then_it_stays_queued_with_no_try_counted():

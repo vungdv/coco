@@ -6,7 +6,7 @@ result, traceparent)`, which takes the answer. The rig plays what `send_voice_co
 publishes a command as the event the database makes) and what the browser does with an answer (it reads the outcome
 from the reply queue and hands it to `finish`), so a test says what the chef said and reads what the chef was told.
 In one thread, the Order Assistant's turn is `run_once`, and a fake clock can stand for every wait. `start` and `stop`
-run the production runner thread. Test support only.
+run the production runner's loop. Test support only.
 """
 
 from __future__ import annotations
@@ -167,7 +167,7 @@ class VoiceRig:
         if self._wait(seconds):
             self._stopped = True
 
-    # --- the production threads ---------------------------------------------------------------------------------------
+    # --- the production loop ------------------------------------------------------------------------------------------
 
     def start(self) -> None:
         self.send()
@@ -181,14 +181,12 @@ class VoiceRig:
             if not self.read_answer():
                 self._board_stop.wait(0.01)
 
-    def stop(self, timeout: float = 5.0) -> None:
-        self.runner.stop_timeout_seconds = timeout
+    def stop(self) -> None:
         self.runner.stop()
         if self._main:
-            self._main.join(timeout + 5)
+            self._main.join(5)
         self._board_stop.set()
 
     @property
-    def worker_thread(self) -> threading.Thread:
-        assert self.runner.worker_thread is not None
-        return self.runner.worker_thread
+    def running(self) -> bool:
+        return self._main is not None and self._main.is_alive()

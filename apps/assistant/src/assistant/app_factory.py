@@ -53,5 +53,5 @@ def build(
         max_attempts=config.pipeline.max_attempts,
         retry=retry,
     )
-    runner = Runner(queue, assistant, statuses=[status, voice.status], on_reader=status.reader)
+    runner = Runner(queue, assistant, statuses=[status, voice.status])
     return App(runner, assistant, status, publisher, queue)

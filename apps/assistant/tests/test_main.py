@@ -54,7 +54,7 @@ def test_starts_and_stops_cleanly(tmp_path):
     app.runner.stop()
     t.join(5)
     assert not t.is_alive()
-    assert lines and lines[0].startswith("reader=STARTING pipeline=OK")
+    assert lines and lines[0].startswith("pipeline=OK")
 
 
 def test_given_a_slow_try_when_stopped_twice_then_the_second_signal_ends_the_process():

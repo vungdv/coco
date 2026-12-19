@@ -21,7 +21,6 @@ from assistant.events import (
     VN_TZ,
     FailureKind,
     Message,
-    MessageReceived,
     Order,
     OrderPublished,
     PublishFailed,
@@ -135,7 +134,7 @@ class Process:
 
     def read(self, *messages: Message) -> None:
         for m in messages:
-            self.channel.notify(MessageReceived(m))
+            self.channel.notify(m)
         self.resume()
 
     def resume(self) -> None:
@@ -217,7 +216,7 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_it_was_handled_once(di
     p1.assistant.intents[MESSAGE_V1].ask = lambda *_, **__: (entered.set(), release.wait(5), 2)[-1]
     running = threading.Thread(target=p1.runner.run)
     running.start()
-    p1.channel.notify(MessageReceived(msg("a")))
+    p1.channel.notify(msg("a"))
     assert entered.wait(2)
     p1.runner.stop()
     release.set()
@@ -271,7 +270,7 @@ def acked_but_not_journaled(disk, model, ledger) -> Process:
     """A process that handled message "a" and died after the ack, before the journal wrote its row."""
     p = Process(disk, model, ledger)
     p.assistant.journal.drain = lambda: 0  # type: ignore[method-assign]
-    p.channel.notify(MessageReceived(msg("a")))
+    p.channel.notify(msg("a"))
     assert p.runner.step()
     return p
 

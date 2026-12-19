@@ -8,7 +8,7 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from assistant.events import Message, MessageReceived, ReaderState, ReaderStatus
+from assistant.events import Message
 from tests.zalo_side import ZaloChannel
 
 CHAT = Path(__file__).resolve().parents[1] / "fixtures" / "e2e_chat.jsonl"
@@ -38,9 +38,8 @@ class ReplayReader:
         self.mediator, self.messages = mediator, messages
 
     def start(self) -> None:
-        self.mediator.notify(ReaderState(ReaderStatus.READY))
         for m in self.messages:
-            self.mediator.notify(MessageReceived(m))
+            self.mediator.notify(m)
 
     def stop(self) -> None:
         pass

@@ -48,8 +48,8 @@ class SupabaseEventQueue:
     def _call(
         self, method: str, path: str, body: dict | None = None, params: dict | None = None, *, attempts: int = 1
     ) -> requests.Response:
-        """`attempts` > 1 asks again, after a growing pause, when the connection broke before any answer came (a pooled
-        connection the server closed while idle). Only a call that is safe to repeat asks for it."""
+        """`attempts` > 1 asks again, after a growing pause, when the connection broke or timed out before any answer came (a
+        pooled connection the server closed while idle, a slow Edge Function). Only a call that is safe to repeat asks for it."""
         for attempt in range(1, attempts + 1):
             try:
                 r = self._http.request(
@@ -61,7 +61,7 @@ class SupabaseEventQueue:
                     headers={"x-api-key": self._key},
                 )
                 break
-            except requests.ConnectionError as e:
+            except (requests.ConnectionError, requests.Timeout) as e:
                 if attempt < attempts and not self._stop.wait(CONNECTION_RETRY_SECONDS * attempt):
                     continue
                 raise QueueUnavailable(f"event queue {path}: {type(e).__name__}") from e

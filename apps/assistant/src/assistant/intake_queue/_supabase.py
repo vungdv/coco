@@ -21,6 +21,8 @@ import requests
 from assistant.intake_queue._event import CloudEvent
 from assistant.intake_queue._port import QueueUnavailable, StateError
 
+CONNECTION_RETRY_SECONDS = 0.5  # the pause before the first new ask after a broken connection; it grows by this much
+CONSUME_ATTEMPTS = 3  # a consume lost on the way is safe to ask again: an event it took is back when its lease ends
 POLL_INTERVAL_SECONDS = 1.0  # how long an idle consume waits before it asks again
 
 
@@ -43,18 +45,28 @@ class SupabaseEventQueue:
         self._out: dict[int, tuple[CloudEvent, int, str]] = {}  # in flight, by object identity: (event, seq, lease)
         self._stop = threading.Event()
 
-    def _call(self, method: str, path: str, body: dict | None = None, params: dict | None = None) -> requests.Response:
-        try:
-            r = self._http.request(
-                method,
-                f"{self._url}/{path}",
-                json=body,
-                params=params,
-                timeout=self._timeout,
-                headers={"x-api-key": self._key},
-            )
-        except requests.RequestException as e:
-            raise QueueUnavailable(f"event queue {path}: {type(e).__name__}") from e
+    def _call(
+        self, method: str, path: str, body: dict | None = None, params: dict | None = None, *, attempts: int = 1
+    ) -> requests.Response:
+        """`attempts` > 1 asks again, after a growing pause, when the connection broke before any answer came (a pooled
+        connection the server closed while idle). Only a call that is safe to repeat asks for it."""
+        for attempt in range(1, attempts + 1):
+            try:
+                r = self._http.request(
+                    method,
+                    f"{self._url}/{path}",
+                    json=body,
+                    params=params,
+                    timeout=self._timeout,
+                    headers={"x-api-key": self._key},
+                )
+                break
+            except requests.ConnectionError as e:
+                if attempt < attempts and not self._stop.wait(CONNECTION_RETRY_SECONDS * attempt):
+                    continue
+                raise QueueUnavailable(f"event queue {path}: {type(e).__name__}") from e
+            except requests.RequestException as e:
+                raise QueueUnavailable(f"event queue {path}: {type(e).__name__}") from e
         if r.status_code in (401, 403, 404, 408, 429) or r.status_code >= 500:
             raise QueueUnavailable(f"event queue {path}: HTTP {r.status_code}")
         return r
@@ -85,7 +97,7 @@ class SupabaseEventQueue:
             return None
         deadline = time.monotonic() + wait
         while True:
-            r = self._call("POST", "consume", {"queues": list(queues)})
+            r = self._call("POST", "consume", {"queues": list(queues)}, attempts=CONSUME_ATTEMPTS)
             if r.status_code == 200:
                 got = r.json()
                 event = CloudEvent.from_dict(got["event"])

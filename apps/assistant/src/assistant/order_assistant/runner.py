@@ -36,6 +36,23 @@ class Runner:
         self.outage_policy = RetryPolicy()  # the wait while the queue is unreachable: 2 s doubling, at most 60 s
         self._outages = 0  # turns in a row that the queue was unreachable
         self._stopping = False
+        self._running = False
+        self._last_beat = time.monotonic()
+
+    # --- for the health check, which asks from another thread (ADR-0033) ----------------------------------------------
+
+    @property
+    def taking_events(self) -> bool:
+        return self._running and not self._stopping
+
+    def silent_seconds(self) -> float:
+        """Since the loop last made progress. A wait is progress: an idle or held queue is not a hang."""
+        return time.monotonic() - self._last_beat
+
+    def _beat(self) -> None:
+        self._last_beat = time.monotonic()
+
+    # --- the loop -----------------------------------------------------------------------------------------------------
 
     def stop(self) -> None:
         """Ask `run` to return: within a tick, or after the try in progress. Safe from a signal handler."""
@@ -45,11 +62,13 @@ class Runner:
         """Take turns until `stop()`. An error that escapes a try is raised: an unclean exit, so its event stays in
         flight and is delivered again when its lease ends."""
         clean = False
+        self._running = True
         try:
             while not self._stopping:
                 self.turn()
             clean = True
         finally:
+            self._running = False
             log.info("order_assistant_stopped clean=%s", clean)
 
     def turn(self) -> None:
@@ -57,6 +76,7 @@ class Runner:
 
         An unreachable queue is waited out, not fatal: the next turn asks again. A call lost on the way is safe to
         repeat, as an event that was taken is ready again when its lease ends. A bad key still raises."""
+        self._beat()
         try:
             self.step(wait=self.tick_seconds)
         except QueueUnreachable as e:
@@ -74,7 +94,9 @@ class Runner:
         d = self.queue.consume(self.assistant.queues, wait=wait)
         if d is None:
             return False
+        self._beat()
         result = self.assistant.process(d)
+        self._beat()
         try:
             if isinstance(result, Retry):
                 self._sleep(result.delay)  # the retry policy's backoff: the event stays in flight meanwhile
@@ -84,6 +106,7 @@ class Runner:
             else:
                 for queue, event in result.publish:  # before the ack: a crash between the two sends the outcome twice
                     self.queue.publish(queue, event)
+                    self._beat()
                 self.queue.ack(d)
                 self.assistant.forget(result)
         except StateError:  # no longer ours: its lease ended during the try, and it was handed out again
@@ -94,4 +117,5 @@ class Runner:
         """Sleep in ticks, so that a stop ends the wait."""
         end = time.monotonic() + seconds
         while not self._stopping and (left := end - time.monotonic()) > 0:
+            self._beat()
             time.sleep(min(left, self.tick_seconds))

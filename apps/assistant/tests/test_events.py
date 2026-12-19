@@ -76,6 +76,6 @@ def test_given_a_line_stored_before_opens_order_existed_when_read_then_it_does_n
     ],
 )
 def test_given_a_refused_send_when_its_state_is_taken_then_only_401_and_403_say_the_key_is_wrong(status, state):
-    """Risk: the status line tells the owner to fix the API key when the API is only down, or to wait when the key
-    was revoked (preorder 8.1, voice-commands "Configuration")."""
+    """Risk: the log tells the owner to fix the API key when the API is only down, or to wait when the key
+    was revoked (preorder 8.3, voice-commands "Configuration")."""
     assert PipelineState.for_publisher(status) is state

@@ -1,0 +1,177 @@
+"""Liveness and readiness (ADR-0033, preorder 8.8-8.10), asked over HTTP as a monitor does."""
+
+from __future__ import annotations
+
+import socket
+import threading
+
+import pytest
+import requests
+
+from assistant.app_factory import build
+from assistant.config import Config
+from assistant.health import Health, HealthServer
+from assistant.intake_queue import QueueUnreachable
+from assistant.intake_queue.testing import InMemoryEventQueue
+from tests.config_env import env
+
+FINE = {"event_queue": None, "order_api": None}
+
+
+class Loop:
+    taking_events = True
+    silent = 0.0
+
+    def silent_seconds(self) -> float:
+        return self.silent
+
+
+def get(health: Health, path: str, method: str = "GET") -> requests.Response:
+    with HealthServer(health, 0) as server:
+        return requests.request(method, f"http://127.0.0.1:{server.port}{path}", timeout=5)
+
+
+def test_given_a_working_assistant_then_it_is_alive_and_ready():
+    health = Health(Loop(), lambda: FINE, max_silence=130)
+    live, ready = get(health, "/livez"), get(health, "/readyz")
+    assert (live.status_code, live.json()) == (200, {"status": "pass", "checks": {"runner": [{"status": "pass"}]}})
+    assert ready.status_code == 200 and list(ready.json()["checks"]) == ["runner", "event_queue", "order_api"]
+    assert ready.headers["content-type"] == "application/health+json" and ready.headers["cache-control"] == "no-store"
+
+
+def test_given_a_dependency_is_down_then_it_is_not_ready_but_still_alive():
+    """Risk: a supervisor restarts the Assistant again and again during an outage, which a restart does not end."""
+    health = Health(Loop(), lambda: FINE | {"order_api": "HTTP 503"}, max_silence=130)
+    ready = get(health, "/readyz")
+    assert ready.status_code == 503 and ready.json()["status"] == "fail"
+    assert ready.json()["checks"]["order_api"] == [{"status": "fail", "output": "HTTP 503"}]
+    assert ready.json()["checks"]["event_queue"] == [{"status": "pass"}]
+    assert get(health, "/livez").status_code == 200
+
+
+def test_given_a_loop_that_hangs_then_it_is_neither_alive_nor_ready():
+    loop = Loop()
+    loop.silent = 131
+    health = Health(loop, lambda: FINE, max_silence=130)
+    live = get(health, "/livez")
+    assert live.status_code == 503 and live.json()["checks"]["runner"][0]["output"] == "no progress for 131s"
+    assert get(health, "/readyz").status_code == 503
+
+
+def test_given_a_loop_that_starts_or_stops_then_it_is_alive_but_not_ready():
+    loop = Loop()
+    loop.taking_events = False
+    health = Health(loop, lambda: FINE, max_silence=130)
+    assert get(health, "/livez").status_code == 200
+    assert get(health, "/readyz").json()["checks"]["runner"] == [{"status": "fail", "output": "not taking events"}]
+
+
+def test_given_many_probes_then_the_dependencies_are_asked_once(monkeypatch):
+    """Risk: a monitor that asks every second loads Supabase and the model provider; or an old answer is kept."""
+    asked = []
+    health = Health(Loop(), lambda: asked.append(1) or FINE, max_silence=130)
+    threads = [threading.Thread(target=health.ready) for _ in range(5)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(asked) == 1
+    monkeypatch.setattr("assistant.health.CACHE_SECONDS", -1)
+    health.ready()
+    assert len(asked) == 2
+
+
+def test_given_a_slow_dependency_check_then_livez_still_answers():
+    """Risk: an outage that makes `/readyz` slow also fails `/livez`, so the Assistant is restarted."""
+    asked, release = threading.Event(), threading.Event()
+
+    def slow():
+        asked.set()
+        release.wait(5)
+        return FINE
+
+    with HealthServer(Health(Loop(), slow, max_silence=130), 0) as server:
+        url = f"http://127.0.0.1:{server.port}"
+        t = threading.Thread(target=requests.get, args=(f"{url}/readyz",), kwargs={"timeout": 10})
+        t.start()
+        assert asked.wait(5)
+        assert requests.get(f"{url}/livez", timeout=2).status_code == 200
+        release.set()
+        t.join()
+
+
+def test_given_head_or_an_unknown_path_then_http_rules_hold():
+    health = Health(Loop(), lambda: FINE, max_silence=130)
+    head, unknown = get(health, "/livez", "HEAD"), get(health, "/")
+    assert head.status_code == 200 and head.content == b""
+    assert unknown.status_code == 404 and unknown.headers["content-type"] == "application/problem+json"
+
+
+# --- the runner's side ------------------------------------------------------------------------------------------------
+
+
+class Down(InMemoryEventQueue):
+    def consume(self, queues, *, wait=0):
+        raise QueueUnreachable("down")
+
+
+def test_given_the_app_runs_then_it_takes_events_until_it_is_stopped():
+    app = build(Config.from_env(env()), queue=InMemoryEventQueue())
+    seen = []
+    step = app.runner.step
+
+    def look(wait=0):
+        seen.append(app.runner.taking_events)
+        app.runner.stop()
+        seen.append(app.runner.taking_events)
+        return step(wait=0)
+
+    app.runner.step = look
+    assert not app.runner.taking_events
+    app.run()
+    assert seen == [True, False] and not app.runner.taking_events
+
+
+def test_given_a_long_wait_for_the_queue_then_the_loop_is_not_silent(monkeypatch):
+    """Risk: a wait of up to 60 s during an outage, or for a retry, looks like a hang."""
+    now = [0.0]
+    silences = []
+    monkeypatch.setattr("assistant.order_assistant.runner.time.monotonic", lambda: now[0])
+    app = build(Config.from_env(env()), queue=Down())
+
+    def sleep(seconds):
+        now[0] += seconds
+        silences.append(app.runner.silent_seconds())
+
+    monkeypatch.setattr("assistant.order_assistant.runner.time.sleep", sleep)
+    for _ in range(6):
+        app.runner.turn()
+    assert now[0] > 100 and max(silences) <= app.runner.tick_seconds
+
+
+def test_given_longer_timeouts_then_a_slow_try_is_still_not_a_hang():
+    """Risk: the owner raises a timeout, and a slow model call then counts as a hang."""
+    assert build(Config.from_env(env())).health.max_silence == 130  # 2 * (20 + 30) + 30
+    assert build(Config.from_env(env(VOICE_LLM_TIMEOUT_SECONDS="100"))).health.max_silence == 290
+
+
+@pytest.mark.parametrize("port", ["http", "-1", "65536"])
+def test_given_a_bad_port_then_the_start_refuses_and_names_the_setting(port):
+    with pytest.raises(ValueError, match="HEALTH_PORT"):
+        Config.from_env(env(HEALTH_PORT=port))
+
+
+def test_given_the_port_is_taken_then_the_start_refuses_and_names_the_setting(monkeypatch, capsys):
+    """Risk: a second Assistant starts next to the first, or a raw traceback hides why the start failed."""
+    import assistant.main as main_module
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        config = Config.from_env(env(HEALTH_PORT=str(taken.getsockname()[1])))
+        monkeypatch.setattr(main_module, "load_dotenv", lambda *a, **k: None)
+        monkeypatch.setattr(main_module, "setup_logging", lambda *a, **k: None)
+        monkeypatch.setattr(main_module.Config, "from_env", classmethod(lambda cls: config))
+        with pytest.raises(SystemExit) as e:
+            main_module.main()
+    assert e.value.code == 2 and "HEALTH_PORT" in capsys.readouterr().err

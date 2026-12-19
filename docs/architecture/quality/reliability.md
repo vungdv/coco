@@ -12,7 +12,7 @@ Baseline: service level indicators (SLIs) and objectives (SLOs) with an error bu
 | Event Queue API: share of requests answered without a 5xx | 99 % | 1 % | `event_queue_api` log lines |
 | Zalo intake: share of order messages saved, or logged with the reason they were not, within 10 minutes of being written, while the Assistant runs | 99 % | 1 % | the Assistant's `event_settled` log lines, if the log was kept ([R-11](../risks.md)), and Order API logs |
 
-No alert is wired to these yet (risks TD-5): the owner checks the Assistant's status line, and Supabase's logs on demand.
+No alert is wired to these yet (risks TD-5): the owner checks the Assistant's log, and Supabase's logs on demand.
 
 ## Scenarios
 

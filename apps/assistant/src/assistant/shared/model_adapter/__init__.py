@@ -8,6 +8,7 @@ import os
 os.environ.setdefault("PYDANTIC_AI_NO_VERSION_CHECK", "1")
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
+from assistant.shared.model_adapter.check import check_model  # noqa: E402
 from assistant.shared.model_adapter.errors import (  # noqa: E402
     ModelError,
     ModelInvalid,
@@ -40,6 +41,7 @@ __all__ = [
     "ModelSettings",
     "ModelTimeout",
     "ModelUnavailable",
+    "check_model",
     "check_provider",
     "create_model_runtime",
 ]

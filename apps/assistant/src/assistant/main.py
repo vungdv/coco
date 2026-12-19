@@ -2,10 +2,12 @@
 
     uv run assistant
 
-Configuration comes from the environment and `.env` (spec §2.7), read by `config.py`. `logs.py` sets up logging and
-`app.py` runs what `app_factory.build` wires. Ctrl+C (SIGINT) or SIGTERM stops cleanly: the try in progress finishes
-first, and a message that waits for its retry goes back to the intake queue with no attempt counted. A second one ends
-the process at once; its message is ready again when its lease ends.
+Configuration comes from the environment and `.env` (spec §2.7), read by `config.py`. `logs.py` sets up logging,
+`app_factory.build` logs what it wired, `dependencies.py` logs whether the other systems answer, `health.py`
+serves `/livez` and `/readyz`, and `app.py` runs it.
+Ctrl+C (SIGINT) or SIGTERM stops cleanly: the try in progress finishes first, and a message that waits for its retry
+goes back to the intake queue with no attempt counted. A second one ends the process at once; its message is ready
+again when its lease ends.
 """
 
 from __future__ import annotations
@@ -15,35 +17,18 @@ import os
 import signal
 import sys
 from collections.abc import Callable
-from typing import TextIO
 
 from dotenv import find_dotenv, load_dotenv
 
 from assistant.app_factory import build
 from assistant.config import Config
+from assistant.dependencies import log_dependencies
+from assistant.health import HealthServer
 from assistant.logs import setup_logging
 
-__all__ = ["build", "log_startup", "main", "status_printer", "stop_on_signal"]
+__all__ = ["build", "main", "stop_on_signal"]
 
 log = logging.getLogger("assistant")
-
-
-def status_printer(stream: TextIO | None = None):
-    def show(line: str) -> None:
-        print(f"[status] {line}", file=stream or sys.stdout, flush=True)
-
-    return show
-
-
-def log_startup(config: Config) -> None:
-    log.info(
-        "starting provider=%s model=%s max_attempts=%d include_own=%s",
-        config.zalo.provider,
-        config.zalo.model,
-        config.pipeline.max_attempts,
-        config.pipeline.include_own_messages,
-    )
-    log.info("voice provider=%s model=%s", config.voice.provider, config.voice.model)  # 9.8: provider and model only
 
 
 def stop_on_signal(stop: Callable[[], None]) -> None:
@@ -67,15 +52,25 @@ def main() -> None:
         print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
-    log_startup(config)
     try:
-        app = build(config, on_status=status_printer())
+        app = build(config)
     except ValueError as exc:  # a setting only the model runtime can check, such as OLLAMA_URL
         print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
         raise SystemExit(2) from exc
 
+    try:
+        server = HealthServer(app.health, config.health_port)
+    except OSError as exc:
+        print(
+            f"configuration error: HEALTH_PORT {config.health_port}: {exc.strerror}; is another Assistant running?",
+            file=sys.stderr,
+        )
+        raise SystemExit(2) from exc
+
     stop_on_signal(app.runner.stop)
-    app.run()
+    with server:
+        log_dependencies(config)
+        app.run()
     log.info("stopped")
 
 

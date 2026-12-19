@@ -39,7 +39,7 @@ class ModelRequest[A: BaseModel]:
 
 
 class Status(Protocol):
-    """Where an intent's state shows on the console (order-intake 2.design.md "Failures and the status line")."""
+    """Where an intent's state is kept (order-intake 2.design.md "Failures and the pipeline state")."""
 
     def set(self, state: str) -> None: ...
 

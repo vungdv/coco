@@ -38,20 +38,51 @@ You need a Mac or Linux machine that stays on while the shop takes orders.
 
 Stop with **Ctrl+C**. The message being processed is finished first, which usually takes a few seconds and at most about a minute. To stop at once, press Ctrl+C again: that message is then picked up at the next start, as soon as its lease ends (two minutes). Nothing is lost: every message read waits in the queue in Supabase until it is handled. If the computer crashes or loses power instead, the message in flight counts as one try (`MAX_ATTEMPTS`); a message that crashes the assistant on every start is given up after the last try, so it cannot block the others. If the network is down, the tool waits and tries again; a message the reader could not publish is read again when the reader starts again (see its manual).
 
-### The status line
+### What the start shows
 
-At the start, and each time one of them changes, the console prints a line like:
+The first lines of the log say what the assistant runs with, and whether each system it needs answers (each line starts with the time):
 
 ```
-[status] zalo=OK
-[status] voice=OK
+INFO assistant wired queue=SupabaseEventQueue publisher=SupabaseOrderPublisher supabase_url=https://….supabase.co max_attempts=5 retry_max_backoff=60s
+INFO assistant wired intent=voice provider=ollama model=qwen2.5:7b-instruct
+INFO assistant wired intent=zalo provider=ollama model=qwen2.5:7b-instruct include_own=False max_days_ahead=31
+INFO assistant dependency name=event_queue status=ok
+INFO assistant dependency name=order_api status=ok
+INFO assistant dependency name=model:ollama/qwen2.5:7b-instruct status=ok
 ```
 
-- `zalo` is whether Zalo messages can become orders, and `voice` whether spoken commands can. Section 5 explains [the states](#pipeline-states).
-- `OK` at the start means that no problem has been seen yet. A problem shows when the next message or command meets it.
-- A state that is not `OK` is also logged once as an error, `pipeline_state`, that says how to fix it.
+A system that does not answer shows as an `ERROR` with `status=failed`. The assistant goes on all the same, and messages wait until it is fixed. One case ends it: when the event queue answers 401, 403 or 404, it cannot take messages at all, so it stops with an error right after.
 
-This line says nothing about the Zalo reader. If no new messages arrive, check the reader's own log: [its manual](../zalo-reader/README.md) explains its states.
+| Line | What to do |
+|---|---|
+| `event_queue … HTTP 401` | Wrong or revoked `SUPABASE_API_KEY`: see `PUBLISHER_UNAUTHORIZED` in [section 5](#pipeline-states). |
+| `event_queue` or `order_api … HTTP 404` | The function is not deployed, or `SUPABASE_URL` is wrong. |
+| `event_queue` or `order_api`, anything else | Check the internet connection and the Supabase status page. |
+| `model:ollama/… model missing` | `ollama pull` that model. |
+| `model:ollama/… ConnectionError` | Start Ollama. |
+| `model:cloudflare/… HTTP 401` or `403` | Check `CLOUDFLARE_ACCOUNT_ID`, and that `CLOUDFLARE_API_TOKEN` may read and run Workers AI. |
+
+After the start, a problem shows as one `pipeline_state` error when a message or command meets it, with how to fix it, and again when it is over ([section 5](#pipeline-states)).
+
+### Is it alive, is it ready?
+
+While the assistant runs, you or a monitoring program can ask it, on the same computer:
+
+```bash
+curl -i http://127.0.0.1:8081/livez
+curl -i http://127.0.0.1:8081/readyz
+```
+
+| Question | `200` | `503` | No answer |
+|---|---|---|---|
+| `/livez`: is it alive? | It is working, or waiting for messages. | It hangs. Restart it. | It is not running. |
+| `/readyz`: is it ready? | It takes messages, and Supabase and the models answer. | The answer names what fails. Fix that with the table above; a restart does not help, except after a change in `.env`. | It is not running. |
+
+Give a monitor a timeout of 15 seconds for `/readyz`, and let only `/livez` trigger a restart. If the start says `HEALTH_PORT 8081: Address already in use`, another assistant is already running, or another program uses the port: then set another `HEALTH_PORT` in `.env`.
+
+### The Zalo reader is separate
+
+The log says nothing about the Zalo reader. If no new messages arrive, check the reader's own log: [its manual](../zalo-reader/README.md) explains its states.
 
 ## 3. What it does with each message
 
@@ -94,15 +125,18 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `RETRY_MAX_BACKOFF_SECONDS` | `60` | Longest wait between retries. |
 | `MAX_DAYS_AHEAD` | `31` | Furthest order date accepted. |
 | `INCLUDE_OWN_MESSAGES` | `false` | Process messages from the logged-in (shop) account. |
+| `HEALTH_PORT` | `8081` | Port of the [health check](#is-it-alive-is-it-ready), on this computer only. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
 Rarely changed: `PUBLISH_TIMEOUT_SECONDS`. The reader's settings (`ZALO_CHAT`, `BACKFILL_TIME`, the browser) are in [its manual](../zalo-reader/README.md).
 
 ## 5. Runbook
 
-Problems show in the status line and the log. **Nothing is lost while a problem lasts**: messages wait and are processed when it is fixed. Message text and the API key are never written to the log.
+Problems show in the log. **Nothing is lost while a problem lasts**: messages wait and are processed when it is fixed. Message text and the API key are never written to the log.
 
 ### Pipeline states
+
+The log names the state in `pipeline_state channel=… state=…`: `zalo` for Zalo messages, `voice` for spoken commands.
 
 | State | Meaning | What to do |
 |---|---|---|
@@ -234,12 +268,12 @@ SUPABASE_URL=... SUPABASE_ANON_KEY=... STAFF_EMAIL=... STAFF_PASSWORD=... \
 | Sign | Meaning |
 |---|---|
 | The app shows "Trợ lý chưa nhận" | This tool is not running |
-| `[status] voice=EXTRACTOR_UNAVAILABLE` | Voice's model cannot be reached: with `VOICE_LLM_PROVIDER=ollama` (the default) Ollama is stopped or the model is missing; with `cloudflare`, see the hosted row above |
-| `[status] voice=PUBLISHER_UNAUTHORIZED` | Wrong or revoked `SUPABASE_API_KEY` |
-| `[status] voice=PUBLISHER_UNAVAILABLE` | Supabase unreachable, or the function is not deployed |
+| `pipeline_state channel=voice state=EXTRACTOR_UNAVAILABLE` in the log | Voice's model cannot be reached: with `VOICE_LLM_PROVIDER=ollama` (the default) Ollama is stopped or the model is missing; with `cloudflare`, see the hosted row above |
+| `pipeline_state channel=voice state=PUBLISHER_UNAUTHORIZED` in the log | Wrong or revoked `SUPABASE_API_KEY` |
+| `pipeline_state channel=voice state=PUBLISHER_UNAVAILABLE` in the log | Supabase unreachable, or the function is not deployed |
 
 | The app shows "Chưa rõ đã ghi chưa — kiểm tra đơn" (`result_unknown`) | The command was sent to Supabase but no answer came back (Supabase slow or unreachable, or the assistant stopped at that moment). It may or may not have been saved: look at the customer's order on the board and say it again only if it did not change |
-| The app shows "Không thực hiện được lệnh" after about two minutes | The model or Supabase stayed down for the whole command; nothing was sent. Say it again once `[status] voice=` is back to normal |
+| The app shows "Không thực hiện được lệnh" after about two minutes | The model or Supabase stayed down for the whole command; nothing was sent. Say it again once the log shows `pipeline_state channel=voice state=OK` |
 
 Each command waits in the queue in Supabase (`inbox.voice`) until the tool has handled it, so stopping with Ctrl+C or a crash loses none while the command is still within its time. The tool handles one command at a time, and a voice command goes before the next Zalo message; it may wait for the one Zalo message being handled. A command that cannot finish ends about 105 seconds after the chef sent it, and the app shows the answer from the chef's own reply queue. Commands that made no change are in the log with `channel=voice` (section 6); their text is not kept once the app has the answer.
 

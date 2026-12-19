@@ -81,15 +81,13 @@ class VoiceRig:
         publisher,
         *,
         max_attempts: int = 5,
-        on_status=None,
         wait=None,
         queue=None,
         clock=time.time,
     ) -> None:
         self.queue = queue if queue is not None else InMemoryEventQueue()
         self.source, self._clock = source, clock
-        status = IntentStatus("voice", on_status)
-        intent = VoiceIntent(ScriptedModel(model), status)
+        intent = VoiceIntent(ScriptedModel(model), IntentStatus("voice"))
         self.ended = Ended([intent])
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
             [intent],

@@ -78,7 +78,7 @@ curl -i http://127.0.0.1:8081/readyz
 | `/livez`: is it alive? | It is working, or waiting for messages. | It hangs. Restart it. | It is not running. |
 | `/readyz`: is it ready? | It takes messages, and Supabase and the models answer. | The answer names what fails. Fix that with the table above; a restart does not help, except after a change in `.env`. | It is not running. |
 
-Give a monitor a timeout of 15 seconds for `/readyz`, and let only `/livez` trigger a restart. If the start says `HEALTH_PORT 8081: Address already in use`, another assistant is already running, or another program uses the port: then set another `HEALTH_PORT` in `.env`.
+Give a monitor a timeout of 15 seconds for `/readyz`, and let only `/livez` trigger a restart. If the start says `HEALTH_PORT 8081: Address already in use`, another assistant is already running, or another program uses the port on `127.0.0.1`: then set another `HEALTH_PORT` in `.env`. On a Mac, the start does not notice a program that uses the port on all addresses, as many development servers do. The assistant then answers on `127.0.0.1` in its place, so set another port here too.
 
 ### The Zalo reader is separate
 

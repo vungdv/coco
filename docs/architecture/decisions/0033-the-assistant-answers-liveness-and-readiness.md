@@ -34,13 +34,14 @@ Option 2.
 - **Readiness informs, and steers nothing.** No traffic is sent to a worker, so there is none to hold back. When a system is down, the runner waits and retries as before.
 - **The server has its own threads, which only read.** Events are still handled on the main thread alone.
 - **It listens on this computer only**, on `HEALTH_PORT`. The answer holds no secret and no customer data.
-- **A port that is taken stops the start**, and the message names the setting.
+- **A port that is taken on this address stops the start**, and the message names the setting.
 
 ## Consequences
 
 - Good: a hang can be told from an outage, and a monitor can alert on either ([TD-5](../risks.md)).
 - Good: a second Assistant started by mistake on the same computer stops at once.
 - Bad: the longest honest step is an estimate. A connection to Supabase may take 5 seconds for each address of its host, but no timeout limits the name lookup. A very slow lookup, or a host with very many silent addresses, can still look like a hang ([numbers](../../specs/order-intake/2.design.md#health-check)).
+- Bad: on macOS, the start does not notice a program that uses the port on all addresses.
 - Bad: nothing asks yet. Until a monitor or supervisor is set up, the owner asks by hand.
 - Bad: `/readyz` does not see a hosted model's wrong name (ADR-0032). The `pipeline_state` log line does.
 - Bad: to run in a container, the address must become a setting, because the probe comes from outside.

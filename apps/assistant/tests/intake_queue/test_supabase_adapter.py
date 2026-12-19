@@ -13,7 +13,7 @@ import time
 import pytest
 import requests
 
-from assistant.intake_queue import CloudEvent, QueueUnavailable, StateError, SupabaseEventQueue
+from assistant.intake_queue import CloudEvent, QueueUnavailable, QueueUnreachable, StateError, SupabaseEventQueue
 
 URL = "https://x.supabase.co"
 LEASE = "11111111-2222-3333-4444-555555555555"
@@ -138,34 +138,21 @@ def test_given_a_network_error_then_the_queue_is_unavailable_and_the_key_is_not_
     assert "secret-key" not in str(e.value)
 
 
-def test_given_a_pooled_connection_the_server_closed_when_consuming_then_it_asks_again(monkeypatch):
-    """Risk: one dropped idle connection (RemoteDisconnected) ends the whole Assistant."""
-    monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
-    q, s = queue(requests.ConnectionError("closed"), requests.ConnectionError("closed"), taken())
-    assert q.consume(["a"]) is not None and len(s.calls) == 3
-
-
-def test_given_a_read_timeout_when_consuming_then_it_asks_again(monkeypatch):
-    """Risk: one slow Edge Function answer (read timeout) ends the whole Assistant."""
-    monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
-    q, s = queue(requests.ReadTimeout("slow"), taken())
-    assert q.consume(["a"]) is not None and len(s.calls) == 2
-
-
-def test_given_a_connection_that_stays_broken_when_consuming_then_the_queue_is_unavailable(monkeypatch):
-    monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
-    q, s = queue(*[requests.ConnectionError("closed")] * 3)
-    with pytest.raises(QueueUnavailable):
+@pytest.mark.parametrize("failure", [requests.ConnectionError("closed"), requests.ReadTimeout("slow"), Resp(503)])
+def test_given_a_failure_that_may_pass_then_the_queue_is_unreachable(failure):
+    """Risk: a dropped connection or a slow answer is taken for a bad key, so the caller cannot tell when to wait."""
+    q, _ = queue(failure)
+    with pytest.raises(QueueUnreachable):
         q.consume(["a"])
-    assert len(s.calls) == 3
 
 
-def test_given_a_publish_whose_connection_broke_then_it_is_not_asked_again():
-    """Risk: a publish that did arrive is sent twice."""
-    q, s = queue(requests.ConnectionError("closed"), Resp(201))
-    with pytest.raises(QueueUnavailable):
-        q.publish("a", CloudEvent.from_dict(WIRE))
-    assert len(s.calls) == 1
+@pytest.mark.parametrize("status", [401, 403, 404])
+def test_given_a_key_the_api_refuses_then_it_is_unavailable_and_not_unreachable(status):
+    """Risk: a bad key is waited on for ever."""
+    q, _ = queue(Resp(status))
+    with pytest.raises(QueueUnavailable) as e:
+        q.consume(["a"])
+    assert not isinstance(e.value, QueueUnreachable)
 
 
 def test_given_a_request_the_api_refuses_then_value_error_and_not_unavailable():

@@ -1,4 +1,5 @@
-"""Thin wrapper over `playwright-cli`: headless by default (headed on request), persistent session, bounded timeouts, restart counting.
+"""Thin wrapper over `playwright-cli`: headless by default (headed on request), persistent session, bounded
+timeouts, restart counting.
 
 Ported from the zalo-adater spike.
 

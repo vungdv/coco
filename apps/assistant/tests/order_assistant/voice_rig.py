@@ -100,7 +100,7 @@ class VoiceRig:
             clock=clock,
         )
         self.runner = Runner(
-            self.queue, self.assistant, statuses=[status], tick_seconds=0.01, sleep=self._retry_wait if wait else None
+            self.queue, self.assistant, tick_seconds=0.01, sleep=self._retry_wait if wait else None
         )  # the retry's wait is the clock's
         self._wait = wait
         self._stopped = False

@@ -110,7 +110,6 @@ class Run:
         app = build(Config.from_env(env), queue=self.queue)
         ReplayReader(ZaloChannel(self.queue), messages).start()  # the reader app, started on its own
         app.assistant.retry = RetryPolicy(base_seconds=0.2, max_seconds=1.0)
-        app.status.repeat_seconds = 1.0
         app.publisher._http = self.recorder  # type: ignore[assignment]
         return app
 

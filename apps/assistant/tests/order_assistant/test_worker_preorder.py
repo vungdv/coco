@@ -175,7 +175,7 @@ class Rig:
         self.journal = MemoryJournalStore()
         self.delays: list[float] = []
         self.status: list[str] = []
-        self.board = PipelineStatus(lambda: self.queued, self.status.append, clock=self.clock)
+        self.board = PipelineStatus(lambda: self.queued, self.status.append)
         self.ext = ScriptedIntent(self.board, include_own_messages=include_own_messages)
         self.pub = FakePublisher()
         self.assistant = OrderAssistant(
@@ -188,7 +188,6 @@ class Rig:
         self.runner = Runner(
             self.q,
             self.assistant,
-            statuses=[self.board],
             tick_seconds=0.01,
             sleep=self._wait,
         )
@@ -459,20 +458,6 @@ def test_revoked_key_shows_unauthorized_closes_nothing_and_recovers_AC25(rig, st
     assert rig.ext.calls == ["a", "b"]
 
 
-def test_unauthorized_state_is_repeated_every_60s(rig, caplog):
-    """Risk: a lasting failure scrolls away and the owner never sees it (preorder 8.4)."""
-    rig.pub.default = 401
-    rig.receive(msg("a"))
-    caplog.clear()
-    with caplog.at_level(logging.ERROR):
-        rig.clock.t += 30
-        rig.board.tick()
-        assert not caplog.records
-        rig.clock.t += 31
-        rig.board.tick()
-    assert "still" in caplog.records[0].getMessage()
-
-
 def test_given_a_bug_while_reading_then_it_counts_a_try_and_the_message_is_not_lost(rig):
     """Risk: a crash on one message stops the Assistant or drops the order (preorder 6.4)."""
 
@@ -650,23 +635,6 @@ def test_given_a_stop_while_a_retry_waits_then_it_returns_at_once_and_the_event_
     rig.runner.stop()
     rig.runner.run()
     assert rig.rec("a").state == "ready" and rig.ext.calls == ["a"]
-
-
-def test_given_a_state_that_is_not_ok_while_running_then_it_is_logged_again_and_again(rig, caplog):
-    """Risk: the runner stops repeating a lasting failure, and it scrolls off the console (preorder 8.4)."""
-    rig.board.repeat_seconds = 0
-    rig.board.set(PipelineState.PUBLISHER_UNAUTHORIZED)
-    caplog.set_level(logging.ERROR)
-    t = rig.run_in_thread()
-    repeated = threading.Event()
-    for _ in range(200):
-        if sum("still" in r.getMessage() for r in caplog.records) >= 2:
-            repeated.set()
-            break
-        threading.Event().wait(0.01)
-    rig.runner.stop()
-    t.join(2)
-    assert repeated.is_set() and not t.is_alive()
 
 
 def test_given_an_error_no_intent_handles_then_run_raises_it_and_the_event_stays_processing(rig):

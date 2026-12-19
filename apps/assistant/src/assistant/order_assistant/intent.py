@@ -42,7 +42,6 @@ class Status(Protocol):
     """Where an intent's state shows on the console (order-intake 2.design.md "Failures and the status line")."""
 
     def set(self, state: str) -> None: ...
-    def tick(self) -> None: ...
 
 
 class OrderIntent[Case, Answer: BaseModel](Protocol):

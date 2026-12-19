@@ -20,23 +20,22 @@ from assistant.shared.model_adapter import ModelRuntime
 from tests.config_env import CLOUDFLARE_ENV, env
 
 
-def test_wiring(tmp_path):
-    app = build(Config.from_env(env(tmp_path)))
+def test_wiring():
+    app = build(Config.from_env(env()))
     # the Zalo reader is another app (ADR-0027): the Assistant holds none, and reads its messages from the queue
     assert not hasattr(app, "reader") and not hasattr(app, "channel")
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
     assert app.runner.queue is app.queue
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]
     assert app.assistant.intents[MESSAGE_V1].status is app.status
-    assert (tmp_path / "intake.db").exists()
     app.queue.shutdown()
 
 
-def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_status(tmp_path):
+def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_status():
     """Risk: one voice part is left out of the wiring, so commands are claimed but never handled, handled but never
     answered, or their state never reaches the console (ADR-0020 `VoiceWiring.on()`)."""
     lines: list[str] = []
-    app = build(Config.from_env(env(tmp_path)), on_status=lines.append)
+    app = build(Config.from_env(env()), on_status=lines.append)
     voice = app.assistant.intents[COMMAND_V1]
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]  # voice first (ADR-0019 rule 4)
     voice.status.set("OK")
@@ -44,10 +43,10 @@ def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_s
     app.queue.shutdown()
 
 
-def test_starts_and_stops_cleanly(tmp_path):
+def test_starts_and_stops_cleanly():
     lines: list[str] = []
     app = build(
-        Config.from_env(env(tmp_path)),
+        Config.from_env(env()),
         on_status=lines.append,
         queue=InMemoryEventQueue(),
     )
@@ -91,8 +90,8 @@ def test_missing_config_exits_with_a_message(tmp_path):
     assert r.returncode == 2 and "SUPABASE_URL" in r.stderr
 
 
-def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tmp_path, caplog):  # 9.11, 9.10
-    config = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
+def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(caplog):  # 9.11, 9.10
+    config = Config.from_env(env(**CLOUDFLARE_ENV))
     with caplog.at_level(logging.INFO):
         log_startup(config)
     line = caplog.text
@@ -100,8 +99,8 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(tm
     assert "cf-TOKEN-1234" not in line and "acct-1" not in line
 
 
-def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client(tmp_path):  # 9.1
-    app = build(Config.from_env(env(tmp_path, **CLOUDFLARE_ENV)))
+def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client():  # 9.1
+    app = build(Config.from_env(env(**CLOUDFLARE_ENV)))
     assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
 
 
@@ -117,8 +116,8 @@ def route(runtime: object) -> str:
     return "ollama"
 
 
-def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses(tmp_path):  # 9.2
-    c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV))
+def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_uses():  # 9.2
+    c = Config.from_env(env(**CLOUDFLARE_ENV))
     assert (c.zalo.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
     app = build(c)
     assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
@@ -126,16 +125,16 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     app.queue.shutdown()
 
 
-def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client(tmp_path):  # 9.1
-    c = Config.from_env(env(tmp_path, **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare"))
+def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client():  # 9.1
+    c = Config.from_env(env(**CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare"))
     app = build(c)
     assert route(app.assistant.intents[MESSAGE_V1].model) == "ollama"
     assert route(app.assistant.intents[COMMAND_V1].model) == "cloudflare"
     app.queue.shutdown()
 
 
-def test_given_voice_hosted_then_startup_log_shows_voice_provider_and_model_only(tmp_path, caplog):  # voice 9.8
-    c = Config.from_env(env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **CLOUDFLARE_ENV))
+def test_given_voice_hosted_then_startup_log_shows_voice_provider_and_model_only(caplog):  # voice 9.8
+    c = Config.from_env(env(VOICE_LLM_PROVIDER="cloudflare", **CLOUDFLARE_ENV))
     with caplog.at_level(logging.INFO):
         log_startup(c)
     assert f"voice provider=cloudflare model={c.voice.model}" in caplog.text
@@ -163,7 +162,7 @@ def test_given_a_setting_only_the_model_runtime_can_check_then_the_start_stops_w
     assert "configuration error: OLLAMA_URL is not a valid address" in capsys.readouterr().err
 
 
-def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tmp_path):
+def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it():
     """Risk: a setting is read but never handed on, or the voice channel's state never reaches the console."""
     settings = {
         "INCLUDE_OWN_MESSAGES": "true",
@@ -172,7 +171,7 @@ def test_given_settings_with_voice_on_then_each_reaches_the_part_that_uses_it(tm
     }
     lines: list[str] = []
     app = build(
-        Config.from_env(env(tmp_path, **settings)),
+        Config.from_env(env(**settings)),
         on_status=lines.append,
     )
     zalo, voice = app.assistant.intents[MESSAGE_V1], app.assistant.intents[COMMAND_V1]

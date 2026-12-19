@@ -33,7 +33,7 @@ class Valid:
 
 @dataclass(frozen=True)
 class Rejected:
-    reason: str  # a fixed phrase, never message text: it goes to the audit log
+    reason: str  # a fixed phrase, never message text: it goes to the log
 
 
 def _as_int(raw: object) -> int | None:

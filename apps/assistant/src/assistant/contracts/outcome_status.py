@@ -1,4 +1,4 @@
-"""How an input ends. The value is the text stored in intake.db and shown in the audit view."""
+"""How an input ends. The value is the text in the log and in the outcome event."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ from enum import StrEnum
 
 
 class OutcomeStatus(StrEnum):
-    """How an event was settled (order-intake 2.design.md "Outcomes"). The value is the text stored in intake.db and
-    shown in the audit view; every status but `done` is in the audit view."""
+    """How an event was settled (order-intake 2.design.md "Outcomes"). The value is the text in
+    the `event_settled` log line and in the outcome event the board reads."""
 
     DONE = "done"  # a line was saved
     SKIPPED = "skipped"

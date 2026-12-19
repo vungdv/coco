@@ -70,9 +70,7 @@ class Runner:
             self._outages = 0
 
     def step(self, wait: float = 0) -> bool:
-        """Write the outcomes that wait, then take the event that is due, waiting up to `wait` seconds for one, and try
-        it once. False when none is due."""
-        self.assistant.journal.drain()
+        """Take the event that is due, waiting up to `wait` seconds for one, and try it once. False when none is due."""
         d = self.queue.consume(self.assistant.queues, wait=wait)
         if d is None:
             return False
@@ -90,7 +88,6 @@ class Runner:
                 self.assistant.forget(result)
         except StateError:  # no longer ours: its lease ended during the try, and it was handed out again
             log.error("event_ack_refused type=%s key=%s trace_id=%s", d.type, d.id, trace_id(d.traceparent))
-        self.assistant.journal.drain()
         return True
 
     def _wait(self, seconds: float) -> None:

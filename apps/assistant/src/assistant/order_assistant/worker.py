@@ -3,9 +3,10 @@
 
 One event at a time: the Runner hands it an event, it picks the intent from the queue the event came from, runs the
 intent's steps, stores the line in its own state, sends it, and returns how the event ends: `Settled` (the Runner acks
-it, publishing the outcome to the `journal` and to the event's `replyto`) or `Retry` (the Runner nacks it). It never
-touches the queue. It owns the event's trace, the decision log line, the one retry policy and the limit on tries. It
-reads no source and answers none, and it knows no channel by name.
+it, publishing the outcome to the event's `replyto` when it has one) or `Retry` (the Runner nacks it). It never touches
+the queue. It owns the event's trace, the decision log line, the one retry policy and the limit on tries. It reads no
+source and answers none, and it knows no channel by name. The decision log line is the only record of an input that made
+no order (ADR-0030).
 
 Guarantees: an event is acked only after its line is stored in the ledger or the reason it made none is known; a later
 try re-sends the checkpointed line without the model; only a per-message failure counts a try; a systemic failure is
@@ -23,10 +24,9 @@ from typing import Any
 
 from assistant.contracts import outcome as outcome_event
 from assistant.contracts.outcome import Outcome
-from assistant.contracts.queues import JOURNAL, inbox
+from assistant.contracts.queues import inbox
 from assistant.events import FailureKind, Order, PublishFailed, PublishResult
 from assistant.intake_queue import CloudEvent
-from assistant.journal import Journal
 from assistant.order_assistant.intent import AnyIntent, RetryableFailure
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.state import WorkerState, key_of
@@ -86,7 +86,6 @@ class OrderAssistant:
         self,
         intents: Iterable[AnyIntent],
         publisher: LinePublisher,
-        journal: Journal,
         *,
         max_attempts: int = 5,
         retry: RetryPolicy | None = None,
@@ -95,7 +94,7 @@ class OrderAssistant:
     ) -> None:
         """`intents` are in priority order: an earlier intent's inbox is served first. A channel with no intent here
         has its inbox left untouched, so its events wait for a start that has the intent."""
-        self.publisher, self.journal = publisher, journal
+        self.publisher = publisher
         intents = list(intents)
         self.intents = {i.event_type: i for i in intents}  # routed on the event's `type`, not on its queue
         self._queues = [inbox(i.name) for i in intents]
@@ -251,11 +250,8 @@ class OrderAssistant:
         self._settle(t, t.intent.given_up(t.sent, reason), attempts)
 
     def _settle(self, t: _Try, outcome: Outcome, attempts: int | None = None) -> None:
-        """One ack ends the input and stores its outcome for the journal and for whoever asked for the answer."""
-        event = outcome_event.to_event(t.d, t.intent.name, outcome)
-        publish = [(JOURNAL, event)]
-        if t.d.replyto:
-            publish.append((t.d.replyto, event))
+        """One ack ends the input. Its outcome is published only to whoever asked for the answer."""
+        publish = [(t.d.replyto, outcome_event.to_event(t.d, t.intent.name, outcome))] if t.d.replyto else []
         t.result = Settled(outcome, publish, t.attempts if attempts is None else attempts, t)
 
     def _record(self, t: _Try, outcome: Outcome, attempts: int) -> None:

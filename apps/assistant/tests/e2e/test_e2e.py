@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import os
-import sqlite3
 import threading
 import time
 from dataclasses import replace
@@ -26,6 +25,7 @@ from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build
 from assistant.shared.retry import RetryPolicy
 from tests.e2e.harness import FakeSupabase, ReplayReader, load_chat
+from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
 
 pytestmark = pytest.mark.e2e
@@ -86,14 +86,15 @@ class Recorder:
 
 
 class Run:
-    def __init__(self, tmp_path, supabase, caplog):
-        self.tmp, self.caplog = tmp_path, caplog
+    def __init__(self, supabase, caplog):
+        self.caplog = caplog
         self.prefix = f"e2e-{int(time.time())}/" if supabase is None else ""
         self.chat = load_chat(self.prefix)
         self.url = REAL_URL if supabase is None else supabase.url
         self.key = REAL_KEY if supabase is None else API_KEY
         self.recorder = Recorder(requests.Session())
         self.queue = InMemoryEventQueue()  # outlives each app, as the Supabase queue outlives a process
+        self.ended: list[Ended] = []  # one per app: what became of each message
         if supabase is None:  # real project: make the rows recognisable
             self.chat = [(replace(m, sender=f"E2E {m.sender}" if m.sender else ""), e) for m, e in self.chat]
 
@@ -101,25 +102,27 @@ class Run:
         env = {
             "SUPABASE_URL": self.url,
             "SUPABASE_API_KEY": self.key,
-            "JOURNAL_DB_PATH": str(self.tmp / "intake.db"),
-            "AUDIT_DB_PATH": str(self.tmp / "audit.db"),
-            "STATE_DB_PATH": str(self.tmp / "acked.db"),
         }
         messages = [m for m, _ in self.chat]
         self.queue.restart()  # a new process: what the last one had in flight is ready again
         app = build(Config.from_env(env), queue=self.queue)
+        self.ended.append(Ended(app.assistant.intents.values()))
         ReplayReader(ZaloChannel(self.queue), messages).start()  # the reader app, started on its own
         app.assistant.retry = RetryPolicy(base_seconds=0.2, max_seconds=1.0)
         app.publisher._http = self.recorder  # type: ignore[assignment]
         return app
 
     def closed(self) -> int:
-        """Messages the Order Assistant has ended and the journal has recorded, read from the journal file."""
-        db = sqlite3.connect(self.tmp / "intake.db")
-        try:
-            return db.execute("SELECT COUNT(*) FROM journal").fetchone()[0]
-        finally:
-            db.close()
+        """How many messages of the chat the Order Assistant has ended, in any app so far."""
+        return len(self.statuses())
+
+    def statuses(self) -> dict[str, str]:
+        """How each message first ended: one read again after a restart is handled again (ADR-0023)."""
+        first: dict[str, str] = {}
+        for ended in self.ended:
+            for _, key, outcome in list(ended.all):
+                first.setdefault(key, outcome.status)
+        return first
 
     def wait_closed(self, n: int, timeout: float) -> bool:
         deadline = time.time() + timeout
@@ -140,8 +143,8 @@ class Run:
     def orders(self) -> dict[str, dict]:
         return {m.key: e["order"] for m, e in self.chat if "order" in e}
 
-    def audited(self) -> dict[str, str]:
-        return {m.key: e["audit"] for m, e in self.chat if "audit" in e}
+    def no_order(self) -> dict[str, str]:
+        return {m.key: e["no_order"] for m, e in self.chat if "no_order" in e}
 
     def check_final(self, supabase) -> None:
         # one line per customer message, stored once (201) and only ever replayed after (200): no duplicates
@@ -168,18 +171,12 @@ class Run:
                 assert line["message"] == next(m.text for m, _ in self.chat if m.key == key)
             # what the kitchen sees: one order per customer and day, with its running total (spec v2 §6)
             assert supabase.totals() == EXPECTED_TOTALS
-        # every message that made no line is in the audit view, without its text; every event is done
-        db = sqlite3.connect(self.tmp / "intake.db")
-        entries = db.execute("SELECT key, sent_at, reason, status FROM audit").fetchall()
-        assert {k: status for k, _sent, _reason, status in entries} == self.audited()
-        n = len(self.chat)  # each message ended exactly once, and its outcome was journaled exactly once
-        assert self.queue.depth("inbox.zalo") == 0 and self.queue.depth("journal") == 0
-        assert db.execute("SELECT COUNT(*) FROM journal").fetchone()[0] == n
+        # every message ended, and those that made no line say so; nothing is left in the queue
+        statuses = self.statuses()
+        assert set(statuses) == {m.key for m, _ in self.chat}
+        assert {k: status for k, status in statuses.items() if status != "done"} == self.no_order()
+        assert self.queue.depth("inbox.zalo") == 0
         texts = [m.text for m, _ in self.chat]
-        assert not any(t in str(e) for e in entries for t in texts)
-        db.close()
-        raw = (self.tmp / "intake.db").read_bytes()
-        assert not any(t.encode() in raw for t in texts if len(t) > 6)  # the journal keeps no text
         # message text never reached a log line
         logged = "\n".join(r.getMessage() for r in self.caplog.records)
         assert not any(t in logged for t in texts if len(t) > 6)
@@ -187,9 +184,9 @@ class Run:
 
 
 @pytest.fixture
-def run(tmp_path, supabase, caplog):
+def run(supabase, caplog):
     caplog.set_level(logging.INFO)
-    return Run(tmp_path, supabase, caplog)
+    return Run(supabase, caplog)
 
 
 def test_one_line_per_order_message_none_for_chat_AC1_to_AC23_AZ2_to_AZ10(run, supabase):

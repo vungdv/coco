@@ -22,7 +22,7 @@ Each capability against each characteristic: the requirements that constrain it,
 |---|---|---|---|---|---|---|---|---|
 | Performance | Q-PERF-3, Q-PERF-7 | Q-PERF-1–4, Q-PERF-7 | Q-PERF-6 | Q-PERF-6 | Q-PERF-5 | n/a: minutes of delay are acceptable for a pre-order; covered by the intake SLO | the other capabilities' targets, with the restaurant filter | n/a: minutes of delay are acceptable for a pre-order; voice's lease is slice 2 |
 | Compatibility | Q-CMP-2 | Q-CMP-1 | Q-CMP-1 | Q-CMP-1 | Q-CMP-1, Q-CMP-2 | Q-CMP-2 | Q-CMP-2 | n/a: a local file, no interface |
-| Interaction | n/a: no user interface | Q-INT-1–6 | Q-INT-2, Q-INT-5, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-7 | n/a: no screen beyond the board's "no access" | n/a: the status line and the audit view are preorder's |
+| Interaction | n/a: no user interface | Q-INT-1–6 | Q-INT-2, Q-INT-5, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-2, Q-INT-7 | Q-INT-7 | n/a: no screen beyond the board's "no access" | n/a: the status line is preorder's |
 | Reliability | Q-REL-2, Q-REL-6 | Q-REL-6 | Q-REL-2 | Q-REL-2 | Q-REL-2, Q-REL-3, Q-REL-4, Q-REL-5 | Q-REL-1–4 | Q-REL-2, per restaurant | Q-REL-1–4 |
 | Security | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-5, Q-SEC-8 | Q-SEC-1, Q-SEC-3, Q-SEC-8 | Q-SEC-1, Q-SEC-5, Q-SEC-7, Q-SEC-8 | Q-SEC-1, Q-SEC-7, Q-SEC-8 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7, Q-SEC-8, Q-SEC-9 | Q-SEC-2, Q-SEC-4, Q-SEC-6, Q-SEC-7, Q-SEC-9 | Q-SEC-1, Q-SEC-2, Q-SEC-4, Q-SEC-8 | Q-SEC-4, Q-SEC-7, Q-SEC-10 |
 | Maintainability | Q-MNT-1–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-2–4 | Q-MNT-1–4 | Q-MNT-1–4 | Q-MNT-2–4 | Q-MNT-1–4 |

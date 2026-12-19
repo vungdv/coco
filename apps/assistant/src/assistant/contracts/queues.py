@@ -3,8 +3,6 @@ them here."""
 
 from __future__ import annotations
 
-JOURNAL = "journal"
-
 
 def inbox(channel: str) -> str:
     """Where a channel's adapter enqueues its inputs and the Order Assistant dequeues them."""

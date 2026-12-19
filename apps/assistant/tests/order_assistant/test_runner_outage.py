@@ -10,25 +10,24 @@ import pytest
 
 from assistant.intake_queue import CloudEvent, QueueUnavailable, QueueUnreachable
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.worker import Dropped
 from assistant.shared.retry import RetryPolicy
 
 
 class Flaky(InMemoryEventQueue):
-    """A queue whose calls of one `method` (on one queue, when given) fail as scripted, then work."""
+    """A queue whose calls of one `method` fail as scripted, then work."""
 
-    def __init__(self, *failures: Exception, method: str = "consume", queue: str | None = None) -> None:
+    def __init__(self, *failures: Exception, method: str = "consume") -> None:
         super().__init__()
-        self.failures, self.method, self.only = list(failures), method, queue
+        self.failures, self.method = list(failures), method
 
-    def _fail(self, method: str, queues=()) -> None:
-        if self.failures and method == self.method and (self.only is None or self.only in queues):
+    def _fail(self, method: str) -> None:
+        if self.failures and method == self.method:
             raise self.failures.pop(0)
 
     def consume(self, queues, *, wait=0):
-        self._fail("consume", queues)
+        self._fail("consume")
         return super().consume(queues, wait=0)
 
     def ack(self, event):
@@ -37,16 +36,14 @@ class Flaky(InMemoryEventQueue):
 
 
 def runner(queue, waits: list[float] | None = None) -> Runner:
-    assistant = OrderAssistant([], publisher=None, journal=Journal(queue, MemoryJournalStore()))  # type: ignore[arg-type]
+    assistant = OrderAssistant([], publisher=None)  # type: ignore[arg-type]
     return Runner(queue, assistant, tick_seconds=0.01, sleep=None if waits is None else waits.append)
 
 
-@pytest.mark.parametrize("queue", ["journal", "inbox.zalo"])
-def test_given_any_queue_is_unreachable_when_a_turn_is_taken_then_it_waits_and_asks_again(queue, caplog):
-    """Risk: one timeout or dropped connection ends the whole Assistant, whichever call of the turn it hits."""
+def test_given_the_queue_is_unreachable_when_a_turn_is_taken_then_it_waits_and_asks_again(caplog):
+    """Risk: one timeout or dropped connection ends the whole Assistant."""
     waits: list[float] = []
-    r = runner(Flaky(*[QueueUnreachable("slow")] * 5, queue=queue), waits)
-    r.assistant._queues = ["inbox.zalo"]
+    r = runner(Flaky(*[QueueUnreachable("slow")] * 5), waits)
     with caplog.at_level(logging.INFO):
         for _ in range(6):
             r.turn()

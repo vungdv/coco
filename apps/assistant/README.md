@@ -108,7 +108,7 @@ Problems show in the status line and the log. **Nothing is lost while a problem 
 | State | Meaning | What to do |
 |---|---|---|
 | `OK` | Orders are being saved. | Nothing. |
-| `PUBLISHER_UNAUTHORIZED` | Supabase rejected the API key (401/403). Repeated in the log every 60 s. | Create a new key in the Supabase app, put it in `.env` as `SUPABASE_API_KEY`, then restart (Ctrl+C, `./start.sh`). Waiting messages are then saved, with no duplicates. |
+| `PUBLISHER_UNAUTHORIZED` | Supabase rejected the API key (401/403). | Create a new key in the Supabase app, put it in `.env` as `SUPABASE_API_KEY`, then restart (Ctrl+C, `./start.sh`). Waiting messages are then saved, with no duplicates. |
 | `PUBLISHER_UNAVAILABLE` | Supabase cannot be reached, or is overloaded (timeouts, 429, 5xx). | Check the internet connection and the Supabase status page. It retries by itself. |
 | `EXTRACTOR_UNAVAILABLE` (local, `LLM_PROVIDER=ollama`) | Ollama is not running, or the model is not installed. | Start Ollama (`ollama serve` or the Ollama app). If the log says `model missing`, run `ollama pull qwen2.5:7b-instruct`. |
 | `EXTRACTOR_UNAVAILABLE` (hosted, `LLM_PROVIDER=cloudflare`) | Cloudflare cannot be reached, refused the token (401/403), is out of quota or rate limiting (429), or is down (502/503/504); a model name Cloudflare does not know shows as `model missing`. | Check the internet connection and the Cloudflare status page; check `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_MODEL` in `.env`, then restart. Waiting messages are then processed. |

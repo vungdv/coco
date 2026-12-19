@@ -1,20 +1,19 @@
 """Runs the Order Assistant on the calling thread, one turn after another (order-intake 2.design.md "One thread and
 stop", ADR-0028).
 
-It is the only consumer of the queue. A turn repeats the status and tries one inbox event: it hands the event to the
-worker, and ends it with an `ack` or a `nack` as the worker says. An idle turn waits in `consume` for an event, so no
-channel wakes it. It knows nothing of the apps that publish the events (ADR-0029). A stop is heard between turns and
-ends a wait early; a try in progress finishes first.
+It is the only consumer of the queue. A turn tries one inbox event: it hands the event to the worker, and ends it with
+an `ack` or a `nack` as the worker says. An idle turn waits in `consume` for an event, so no channel wakes it. It knows
+nothing of the apps that publish the events (ADR-0029). A stop is heard between turns and ends a wait early; a try in
+progress finishes first.
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 
 from assistant.intake_queue import EventQueue, QueueUnreachable, StateError
-from assistant.order_assistant.intent import Status
 from assistant.order_assistant.worker import Dropped, OrderAssistant, Retry
 from assistant.shared.retry import RetryPolicy
 from assistant.shared.trace_context import trace_id
@@ -28,12 +27,11 @@ class Runner:
         event_queue: EventQueue,
         assistant: OrderAssistant,
         *,
-        statuses: Iterable[Status] = (),
         tick_seconds: float = 1.0,
         sleep: Callable[[float], None] | None = None,
     ) -> None:
         self.queue, self.assistant = event_queue, assistant
-        self.statuses, self.tick_seconds = tuple(statuses), tick_seconds
+        self.tick_seconds = tick_seconds
         self._sleep = sleep or self._wait
         self.outage_policy = RetryPolicy()  # the wait while the queue is unreachable: 2 s doubling, at most 60 s
         self._outages = 0  # turns in a row that the queue was unreachable
@@ -55,13 +53,11 @@ class Runner:
             log.info("order_assistant_stopped clean=%s", clean)
 
     def turn(self) -> None:
-        """Repeat the status and try one event.
+        """Try one event.
 
         An unreachable queue is waited out, not fatal: the next turn asks again. A call lost on the way is safe to
         repeat, as an event that was taken is ready again when its lease ends. A bad key still raises."""
         try:
-            for status in self.statuses:
-                status.tick()
             self.step(wait=self.tick_seconds)
         except QueueUnreachable as e:
             self._outages += 1

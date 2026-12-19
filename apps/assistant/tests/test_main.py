@@ -35,10 +35,12 @@ def test_wiring(tmp_path):
 def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_status(tmp_path):
     """Risk: one voice part is left out of the wiring, so commands are claimed but never handled, handled but never
     answered, or their state never reaches the console (ADR-0020 `VoiceWiring.on()`)."""
-    app = build(Config.from_env(env(tmp_path)))
+    lines: list[str] = []
+    app = build(Config.from_env(env(tmp_path)), on_status=lines.append)
     voice = app.assistant.intents[COMMAND_V1]
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]  # voice first (ADR-0019 rule 4)
-    assert app.runner.statuses == (app.status, voice.status)
+    voice.status.set("OK")
+    assert lines == ["voice=OK"]
     app.queue.shutdown()
 
 

@@ -1,4 +1,4 @@
-"""What the Order Assistant shows on the console and repeats in the log (order-intake 2.design.md "Failures and the
+"""What the Order Assistant shows on the console and in the log (order-intake 2.design.md "Failures and the
 status line"):
 
     [status] pipeline=<state> queued=<n>     whether orders can be saved, and the Zalo messages waiting
@@ -8,7 +8,6 @@ status line"):
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable
 
 from assistant.events import PipelineState
@@ -24,21 +23,16 @@ _ACTION = {
 
 
 class PipelineStatus:
-    """The pipeline state and the Zalo messages waiting. A state that is not OK is logged as an error when it changes,
-    and again every `repeat_seconds` while it lasts (preorder 8.1, 8.3, 8.4)."""
+    """The pipeline state and the Zalo messages waiting. A state that is not OK is logged as an error when it changes
+    (preorder 8.1, 8.3, 8.4)."""
 
     def __init__(
         self,
         queued: Callable[[], int],
         on_status: Callable[[str], None] | None = None,
-        *,
-        clock: Callable[[], float] = time.monotonic,
-        repeat_seconds: float = 60.0,
     ) -> None:
-        self._queued, self._on_status, self._clock = queued, on_status, clock
-        self.repeat_seconds = repeat_seconds
+        self._queued, self._on_status = queued, on_status
         self.state = PipelineState.OK
-        self._logged_at = 0.0
 
     @property
     def queued(self) -> int:
@@ -49,22 +43,11 @@ class PipelineStatus:
         if state == self.state:
             return
         previous, self.state = self.state, state
-        self._logged_at = self._clock()
         if state is PipelineState.OK:
             log.warning("pipeline_state state=OK (recovered from %s)", previous.value)
         else:
             log.error("pipeline_state state=%s: %s", state.value, _ACTION[state])
         self.emit()
-
-    def tick(self) -> None:
-        if self.state is PipelineState.OK:
-            return
-        now = self._clock()
-        if now - self._logged_at >= self.repeat_seconds:
-            self._logged_at = now
-            log.error(
-                "pipeline_state state=%s still (retrying without limit): %s", self.state.value, _ACTION[self.state]
-            )
 
     def emit(self) -> None:
         if self._on_status is not None:
@@ -83,6 +66,3 @@ class LaneStatus:
             self.state = str(state)
             if self._on_status:
                 self._on_status(f"{self.name}={state}")
-
-    def tick(self) -> None:
-        pass

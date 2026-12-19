@@ -24,6 +24,14 @@ def env_bool(value: str | None, default: bool) -> bool:
     raise ValueError(f"not a boolean: {value!r}")
 
 
+def env_port(name: str, value: str | None, default: int) -> int:
+    if value is None or value.strip() == "":
+        return default
+    if not value.strip().isdecimal() or int(value) > 65535:
+        raise ValueError(f"{name} must be a port number, got {value!r}")
+    return int(value)
+
+
 @dataclass(frozen=True)
 class PipelineConfig:
     max_attempts: int = 5
@@ -50,14 +58,17 @@ class Config:
     zalo: PreorderConfig
     publisher: PublisherConfig = field(repr=False)
     voice: VoiceConfig = field(default_factory=VoiceConfig)
+    health_port: int = 8081  # `/livez` and `/readyz`, on this computer only (ADR-0033)
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
+        e = os.environ if env is None else env
         config = cls(
             PipelineConfig.from_env(env),
             PreorderConfig.from_env(env),
             PublisherConfig.from_env(env),
             VoiceConfig.from_env(env),
+            env_port("HEALTH_PORT", e.get("HEALTH_PORT"), cls.health_port),
         )
         return config
 

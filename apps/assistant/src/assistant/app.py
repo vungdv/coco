@@ -2,30 +2,24 @@
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Sequence
 from dataclasses import dataclass
 
+from assistant.health import Health
 from assistant.intake_queue import EventQueue
 from assistant.order_assistant import OrderAssistant, Runner
-from assistant.order_assistant.status import IntentStatus
 from assistant.ports import LinePublisher
-
-log = logging.getLogger("assistant")  # the name the log lines have always shown
 
 
 @dataclass
 class App:
     runner: Runner
     assistant: OrderAssistant
-    statuses: Sequence[IntentStatus]
     publisher: LinePublisher
     queue: EventQueue
+    health: Health
 
     def run(self) -> None:
         try:
-            for status in self.statuses:
-                status.emit()
             self.runner.run()
         finally:
             self.queue.shutdown()

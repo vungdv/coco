@@ -123,6 +123,16 @@ def _problem_error(resp: requests.Response) -> str | None:
     return error if error in _ERROR_CODE else None
 
 
+def check_order_api(config: PublisherConfig, timeout: float) -> str | None:
+    """What is wrong, or None when the Order API is deployed and answers. A `GET` can never write an order: the API
+    refuses it with 405, before it reads the key."""
+    try:
+        status = requests.get(f"{config.supabase_url}/functions/v1/orders", timeout=timeout).status_code
+    except requests.RequestException as exc:
+        return type(exc).__name__
+    return None if status == 405 else f"HTTP {status}"
+
+
 class SupabaseOrderPublisher:
     def __init__(self, config: PublisherConfig, *, session: requests.Session | None = None) -> None:
         self._cfg = config

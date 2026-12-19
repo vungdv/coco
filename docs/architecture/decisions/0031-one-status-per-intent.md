@@ -1,6 +1,6 @@
 # ADR-0031: One status per intent, and the status line does not ask the queue
 
-- Status: Accepted
+- Status: Accepted; its status line is superseded by [ADR-0032](0032-the-start-logs-what-was-wired-and-what-answers.md)
 - Date: 2026-12-19
 - Amends: [ADR-0029](0029-the-assistant-does-not-follow-the-zalo-reader.md) (the status line is `[status] pipeline=<state> queued=<n>`)
 

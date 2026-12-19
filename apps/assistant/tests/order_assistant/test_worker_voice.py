@@ -6,6 +6,7 @@ once.
 """
 
 import logging
+import re
 from datetime import datetime
 
 import pytest
@@ -80,17 +81,21 @@ class Clock:
         return False  # not asked to stop
 
 
-def worker(source, answer, publisher=None, states=None):
+def worker(source, answer, publisher=None):
     clock = Clock()
     return VoiceRig(
         source,
         Model(*answer if isinstance(answer, list) else [answer]),
         publisher or Publisher(),
         max_attempts=3,
-        on_status=states.append if states is not None else None,
         wait=clock.sleep,
         clock=clock,
     )
+
+
+def pipeline_states(caplog) -> list[str]:
+    """The states of the voice intent in the log, in order."""
+    return re.findall(r"pipeline_state channel=voice state=(\w+)", caplog.text)
 
 
 TOTAL = Parsed("Lê Hương", "total", 4)
@@ -168,11 +173,11 @@ def test_given_a_reduce_with_nothing_open_then_no_open_order():
     assert source.finished[0][1:3] == ("failed", {"error": "no_open_order"})
 
 
-def test_given_ollama_down_then_the_command_is_held_and_no_other_is_claimed():
-    source, states = Source(command(), command(cid="c2")), []
-    worker(source, [ModelUnavailable("down"), ModelUnavailable("down"), TOTAL], states=states).run_once()
+def test_given_ollama_down_then_the_command_is_held_and_no_other_is_claimed(caplog):
+    source = Source(command(), command(cid="c2"))
+    worker(source, [ModelUnavailable("down"), ModelUnavailable("down"), TOTAL]).run_once()
     assert source.claims == 1 and source.finished[0][:2] == ("c1", "done")
-    assert "voice=EXTRACTOR_UNAVAILABLE" in states and states[-1] == "voice=OK"
+    assert pipeline_states(caplog) == ["EXTRACTOR_UNAVAILABLE", "OK"]
 
 
 def test_given_the_model_keeps_timing_out_then_the_command_fails_and_the_next_one_runs():
@@ -191,12 +196,12 @@ def test_given_supabase_unavailable_then_retried_and_nothing_reported_until_stor
     assert len(publisher.sent) == 3 and [f[1] for f in source.finished] == ["done"]
 
 
-def test_given_the_api_key_refused_then_the_status_shows_unauthorized_until_a_send_is_stored(caplog):
-    """Risk: a voice failure is only on the console, so the log does not say how to fix it (preorder 8.4)."""
+def test_given_the_api_key_refused_then_the_log_shows_unauthorized_until_a_send_is_stored(caplog):
+    """Risk: the log does not say that a voice command failed, or how to fix it (preorder 8.4)."""
     refused = PublishFailed("c1", FailureKind.SYSTEMIC, 401, "unauthorized")
-    source, states = Source(command()), []
-    worker(source, TOTAL, Publisher(refused), states=states).run_once()
-    assert states == ["voice=PUBLISHER_UNAUTHORIZED", "voice=OK"]
+    source = Source(command())
+    worker(source, TOTAL, Publisher(refused)).run_once()
+    assert pipeline_states(caplog) == ["PUBLISHER_UNAUTHORIZED", "OK"]
     [error] = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert "channel=voice state=PUBLISHER_UNAUTHORIZED" in error and "fix SUPABASE_API_KEY" in error
     assert [f[1] for f in source.finished] == ["done"]

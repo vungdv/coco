@@ -9,6 +9,7 @@ ended in, and `no_order` are the outcomes that made no order (order-intake 2.1).
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -173,8 +174,7 @@ class Rig:
         publish = self.q.publish
         self.q.publish = lambda queue, event: (self.published.setdefault(event.id, event), publish(queue, event))[1]
         self.delays: list[float] = []
-        self.status: list[str] = []
-        self.board = IntentStatus("zalo", self.status.append)
+        self.board = IntentStatus("zalo")
         self.ext = ScriptedIntent(self.board, include_own_messages=include_own_messages)
         self.ended = Ended([self.ext])
         self.pub = FakePublisher()
@@ -474,7 +474,6 @@ def test_revoked_key_shows_unauthorized_closes_nothing_and_recovers_AC25(rig, st
     assert rig.board.state is PipelineState.PUBLISHER_UNAUTHORIZED
     assert rig.closed == [] and rig.no_order == []
     assert any("PUBLISHER_UNAUTHORIZED" in r.getMessage() for r in caplog.records)
-    assert any(s == "zalo=PUBLISHER_UNAUTHORIZED" for s in rig.status)
     rig.pub.default = 201  # key fixed
     rig.fire()
     assert rig.closed == ["a", "b"] and rig.board.state is PipelineState.OK
@@ -571,13 +570,14 @@ def test_given_an_event_that_is_not_a_zalo_message_then_it_is_settled_failed(rig
     assert rig.no_order == [("x", "invalid event", "failed")]
 
 
-def test_given_an_outage_then_the_status_line_shows_it_once_and_shows_the_recovery(rig):
-    """Risk: the owner does not see a failure, or sees it again at every retry (preorder 8.1)."""
+def test_given_an_outage_then_the_log_shows_it_once_and_shows_the_recovery(rig, caplog):
+    """Risk: the owner does not see a failure, or sees it again at every retry (preorder 8.4)."""
     rig.pub.script["a"] = [503, 503, 201]
     rig.receive(msg("a"))
     rig.fire()
     rig.fire()
-    assert rig.status == ["zalo=PUBLISHER_UNAVAILABLE", "zalo=OK"]
+    states = re.findall(r"pipeline_state channel=zalo state=(\w+)", caplog.text)
+    assert states == ["PUBLISHER_UNAVAILABLE", "OK"]
 
 
 def test_given_a_message_arriving_during_a_model_call_then_it_waits_its_turn(rig):

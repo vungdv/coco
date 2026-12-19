@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import signal
 import subprocess
 import sys
 import threading
@@ -54,6 +55,26 @@ def test_starts_and_stops_cleanly(tmp_path):
     t.join(5)
     assert not t.is_alive()
     assert lines and lines[0].startswith("reader=STARTING pipeline=OK")
+
+
+def test_given_a_slow_try_when_stopped_twice_then_the_second_signal_ends_the_process():
+    """Risk: the first Ctrl+C waits for a slow model call, and nothing but `kill -9` gets the terminal back."""
+    script = (
+        "import time\n"
+        "from assistant.main import stop_on_signal\n"
+        "stop_on_signal(lambda: print('asked', flush=True))\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(30)\n"  # the try: it does not look at the stop
+    )
+    p = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout is not None and p.stdout.readline() == "ready\n"
+        p.send_signal(signal.SIGINT)
+        assert p.stdout.readline() == "asked\n" and p.poll() is None
+        p.send_signal(signal.SIGINT)
+        assert p.wait(5) == -signal.SIGINT
+    finally:
+        p.kill()
 
 
 def test_missing_config_exits_with_a_message(tmp_path):

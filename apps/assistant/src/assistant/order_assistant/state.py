@@ -6,7 +6,6 @@ In memory: it does not survive a restart, so a restarted worker asks the model a
 
 from __future__ import annotations
 
-import threading
 from typing import Any
 
 from assistant.intake_queue import CloudEvent
@@ -22,26 +21,20 @@ class WorkerState:
     def __init__(self) -> None:
         self._lines: dict[Key, Any] = {}
         self._attempts: dict[Key, int] = {}
-        self._lock = threading.Lock()  # the runner's thread writes, tests and a stop read
 
     def load(self, key: Key) -> Any | None:
-        with self._lock:
-            return self._lines.get(key)
+        return self._lines.get(key)
 
     def save(self, key: Key, line: Any) -> None:
-        with self._lock:
-            self._lines[key] = line
+        self._lines[key] = line
 
     def delete(self, key: Key) -> None:
-        with self._lock:
-            self._lines.pop(key, None)
-            self._attempts.pop(key, None)
+        self._lines.pop(key, None)
+        self._attempts.pop(key, None)
 
     def attempts(self, key: Key) -> int:
         """The tries counted for the event so far."""
-        with self._lock:
-            return self._attempts.get(key, 0)
+        return self._attempts.get(key, 0)
 
     def set_attempts(self, key: Key, n: int) -> None:
-        with self._lock:
-            self._attempts[key] = n
+        self._attempts[key] = n

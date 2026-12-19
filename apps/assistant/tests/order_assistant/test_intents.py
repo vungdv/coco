@@ -323,8 +323,8 @@ def test_given_an_event_then_its_model_span_belongs_to_the_events_trace(event):
     assert spans and {format(s.context.trace_id, "032x") for s in spans} == {"a" * 32}
 
 
-def test_given_the_production_threads_then_a_claimed_command_is_handled_and_acked():
-    """Risk: with claim and handling on two threads, nothing wakes the other, and the board stays on "working"."""
+def test_given_the_production_loop_then_a_command_is_handled_and_acked():
+    """Risk: nothing wakes an idle Assistant, and the board stays on "working"."""
     acked = threading.Event()
 
     class Api:
@@ -349,7 +349,7 @@ def test_given_the_production_threads_then_a_claimed_command_is_handled_and_acke
         assert acked.wait(2) and Api.finished == [("c1", "done")]
     finally:
         rig.stop()
-    assert not rig.worker_thread.is_alive()
+    assert not rig.running
 
 
 @pytest.mark.parametrize(

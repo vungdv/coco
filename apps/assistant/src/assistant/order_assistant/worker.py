@@ -25,11 +25,11 @@ from assistant.contracts import outcome as outcome_event
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.queues import JOURNAL, inbox
 from assistant.events import FailureKind, Order, PublishFailed, PublishResult
-from assistant.intake_queue import CloudEvent, StateError
+from assistant.intake_queue import CloudEvent
 from assistant.journal import Journal
 from assistant.order_assistant.intent import AnyIntent, RetryableFailure
 from assistant.order_assistant.reading import read_line
-from assistant.order_assistant.state import Key, WorkerState, key_of
+from assistant.order_assistant.state import WorkerState, key_of
 from assistant.order_line import order_from_line, order_to_line
 from assistant.ports import LinePublisher
 from assistant.shared.model_adapter import ModelError
@@ -103,7 +103,6 @@ class OrderAssistant:
         self.retry = retry or RetryPolicy()
         self._clock = clock
         self.state = state or WorkerState()
-        self._released: set[Key] = set()  # events the Runner put back while their try still runs
         self._systemic: dict[str, int] = {}  # systemic failures in a row, per channel: they count no try
 
     @property
@@ -128,18 +127,10 @@ class OrderAssistant:
             attempts=self.state.attempts(key_of(d)),
             sent=self.state.load(key_of(d)) is not None,
         )
-        self._released.discard(key_of(d))
-        try:
-            with traced(d.traceparent):
-                self._handle(t)
-        finally:
-            self._released.discard(key_of(d))
+        with traced(d.traceparent):
+            self._handle(t)
         assert t.result is not None  # every path of `_handle` ends the try
         return t.result
-
-    def release(self, d: CloudEvent) -> None:
-        """The Runner put the event back while its try still runs: that try may not send a line any more."""
-        self._released.add(key_of(d))
 
     def forget(self, result: Settled) -> None:
         """The Runner acked the event: drop its state and log the decision."""
@@ -161,8 +152,6 @@ class OrderAssistant:
             return
         try:
             self._run(t)
-        except StateError:
-            raise
         except Exception as error:
             self._apply(t, self._crashed(t, "worker", error))
 
@@ -202,8 +191,6 @@ class OrderAssistant:
         left = self._left(t)
         if left is not None and left < MIN_CALL_SECONDS:
             return t.intent.expired(t.case, t.sent, "deadline")
-        if key_of(t.d) in self._released:
-            raise StateError("the event was put back: its late try sends nothing")
         self.state.save(key_of(t.d), order_to_line(order))
         t.sent, t.order = True, order
         try:

@@ -9,7 +9,6 @@ status line"). The status line keeps the form it had before ADR-0019:
 from __future__ import annotations
 
 import logging
-import threading
 import time
 from collections.abc import Callable
 
@@ -27,7 +26,7 @@ _ACTION = {
 
 class PipelineStatus:
     """The reader state, the pipeline state and the Zalo messages waiting. A state that is not OK is logged as an error
-    when it changes, and again every `repeat_seconds` while it lasts (preorder 8.1-8.4). Safe from any thread."""
+    when it changes, and again every `repeat_seconds` while it lasts (preorder 8.1-8.4)."""
 
     def __init__(
         self,
@@ -44,7 +43,6 @@ class PipelineStatus:
         self.reader_state: ReaderStatus | None = None
         self._logged_at = 0.0
         self._reader_seen = clock()  # the last fresh state, or the start
-        self._lock = threading.RLock()
 
     @property
     def queued(self) -> int:
@@ -52,42 +50,39 @@ class PipelineStatus:
 
     def reader(self, event: ReaderState) -> None:
         """A state the reader published, recent enough to show."""
-        with self._lock:
-            self._reader_seen = self._clock()
-            if event.state != self.reader_state:
-                self.reader_state = event.state
-                level = logging.INFO if event.state is ReaderStatus.READY else logging.WARNING
-                log.log(level, "reader_state state=%s", event.state.value)
-                self.emit()
-
-    def set(self, state: str) -> None:
-        with self._lock:
-            state = PipelineState(state)
-            if state == self.state:
-                return
-            previous, self.state = self.state, state
-            self._logged_at = self._clock()
-            if state is PipelineState.OK:
-                log.warning("pipeline_state state=OK (recovered from %s)", previous.value)
-            else:
-                log.error("pipeline_state state=%s: %s", state.value, _ACTION[state])
+        self._reader_seen = self._clock()
+        if event.state != self.reader_state:
+            self.reader_state = event.state
+            level = logging.INFO if event.state is ReaderStatus.READY else logging.WARNING
+            log.log(level, "reader_state state=%s", event.state.value)
             self.emit()
 
+    def set(self, state: str) -> None:
+        state = PipelineState(state)
+        if state == self.state:
+            return
+        previous, self.state = self.state, state
+        self._logged_at = self._clock()
+        if state is PipelineState.OK:
+            log.warning("pipeline_state state=OK (recovered from %s)", previous.value)
+        else:
+            log.error("pipeline_state state=%s: %s", state.value, _ACTION[state])
+        self.emit()
+
     def tick(self) -> None:
-        with self._lock:
-            now = self._clock()
-            silent = now - self._reader_seen > self.reader_fresh_seconds
-            if silent and self.reader_state is not ReaderStatus.NOT_RUNNING:
-                self.reader_state = ReaderStatus.NOT_RUNNING
-                log.warning("reader_state state=NOT_RUNNING")
-                self.emit()
-            if self.state is PipelineState.OK:
-                return
-            if now - self._logged_at >= self.repeat_seconds:
-                self._logged_at = now
-                log.error(
-                    "pipeline_state state=%s still (retrying without limit): %s", self.state.value, _ACTION[self.state]
-                )
+        now = self._clock()
+        silent = now - self._reader_seen > self.reader_fresh_seconds
+        if silent and self.reader_state is not ReaderStatus.NOT_RUNNING:
+            self.reader_state = ReaderStatus.NOT_RUNNING
+            log.warning("reader_state state=NOT_RUNNING")
+            self.emit()
+        if self.state is PipelineState.OK:
+            return
+        if now - self._logged_at >= self.repeat_seconds:
+            self._logged_at = now
+            log.error(
+                "pipeline_state state=%s still (retrying without limit): %s", self.state.value, _ACTION[self.state]
+            )
 
     def emit(self) -> None:
         if self._on_status is not None:
@@ -101,14 +96,12 @@ class LaneStatus:
     def __init__(self, name: str, on_status: Callable[[str], None] | None = None) -> None:
         self.name, self._on_status = name, on_status
         self.state = ""
-        self._lock = threading.Lock()
 
     def set(self, state: str) -> None:
-        with self._lock:
-            if state != self.state:
-                self.state = str(state)
-                if self._on_status:
-                    self._on_status(f"{self.name}={state}")
+        if state != self.state:
+            self.state = str(state)
+            if self._on_status:
+                self._on_status(f"{self.name}={state}")
 
     def tick(self) -> None:
         pass

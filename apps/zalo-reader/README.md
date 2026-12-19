@@ -32,7 +32,7 @@ The first time, a Chrome window opens on Zalo Web. **Scan the QR code with the s
 
 Stop with **Ctrl+C**. A message it could not publish is read again at the next start (within `BACKFILL_TIME`); the Assistant's idempotency key makes a message read twice one order line. If Supabase is down, the reader waits and tries again.
 
-The reader publishes its state when it changes, and again every minute. The Assistant shows the newest one on its status line (`reader=`). If that line shows `NOT_RUNNING`, this program is stopped or cannot reach Supabase.
+The reader publishes its state when it changes, and again every minute. Look for the state in this program's log (`reader_state_put state=...`); the Assistant does not show it. Section 4 says what each state means.
 
 ## 3. Configuration
 
@@ -80,7 +80,7 @@ uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
 ```
 
-The events the reader publishes are a published contract: `intake.zalo.message.v1` and `intake.zalo.reader-state.v1`, as JSON Schemas with examples in [contracts/](contracts/). The reader's tests check every event it builds against them; the Assistant's tests read the same files. Neither app imports the other.
+The events the reader publishes are a published contract: `intake.zalo.message.v1` and `intake.zalo.reader-state.v1`, as JSON Schemas with examples in [contracts/](contracts/). The reader's tests check every event it builds against them; the Assistant's tests read the message's. Neither app imports the other.
 
 Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop, repeated states, exit when the browser is lost), `chat.py` and `adapter.py` (open the group, read and backfill it), `browser.py` (`playwright-cli`), `channel.py` (publishes with retry) and `queue.py` (the Event Queue API), `wire.py` (the two events).
 

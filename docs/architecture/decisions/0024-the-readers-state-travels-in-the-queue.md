@@ -1,6 +1,6 @@
 # ADR-0024: The reader's state travels in the queue
 
-- Status: Accepted
+- Status: Accepted; the Assistant's side is superseded by [ADR-0029](0029-the-assistant-does-not-follow-the-zalo-reader.md)
 - Date: 2026-12-18
 - Amends: [ADR-0019](0019-order-assistant-reads-an-internal-message-queue.md) (the channels' link to the runner), [ADR-0021](0021-intake-queue-is-a-generic-event-queue.md) (what the queue carries)
 

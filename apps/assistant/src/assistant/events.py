@@ -20,16 +20,6 @@ class FailureKind(StrEnum):
     PERMANENT = "PERMANENT"  # will never pass (400/405/422, unusable model output): never retried
 
 
-class ReaderStatus(StrEnum):
-    READY = "READY"
-    LOGIN_REQUIRED = "LOGIN_REQUIRED"
-    CHAT_NOT_FOUND = "CHAT_NOT_FOUND"
-    NO_CHAT_OPEN = "NO_CHAT_OPEN"
-    SELECTOR_DRIFT = "SELECTOR_DRIFT"
-    BROWSER_FAILED = "BROWSER_FAILED"
-    NOT_RUNNING = "NOT_RUNNING"  # no state in the last 3 minutes: the Assistant's word, never published by the reader
-
-
 class Op(StrEnum):
     """What a message does to the customer's order for that day (spec v2 §2, backend spec v2 §2)."""
 
@@ -87,23 +77,6 @@ class Order:
     # None keeps `no_open_order`. Only ADD or NOTE.
     on_no_open_order: Op | None = None
     unclear: str = ""  # a note the message was not clear enough for: the reason, a fixed phrase, never text (2.6)
-
-
-# --- Zalo reader -> Zalo channel ------------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class MessageReceived:
-    message: Message
-
-
-@dataclass(frozen=True)
-class ReaderState:
-    state: ReaderStatus
-    fatal: bool = False  # True when the reader gave up (browser restarts exhausted) and exited
-
-
-Event = MessageReceived | ReaderState
 
 
 # --- Order API client -> Order Assistant ----------------------------------------------------------------------------

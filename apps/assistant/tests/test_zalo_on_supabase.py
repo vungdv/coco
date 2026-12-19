@@ -12,7 +12,7 @@ import pytest
 
 from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
-from assistant.events import FailureKind, MessageReceived, Order, OrderPublished, PublishFailed
+from assistant.events import FailureKind, Order, OrderPublished, PublishFailed
 from assistant.intake_queue import SupabaseEventQueue
 from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
@@ -43,7 +43,7 @@ class Process:
 
     def read(self, *messages) -> None:
         for m in messages:
-            self.channel.notify(MessageReceived(m))
+            self.channel.notify(m)
         self.resume()
 
     def resume(self) -> None:

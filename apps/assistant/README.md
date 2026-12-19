@@ -43,12 +43,13 @@ Stop with **Ctrl+C**. The message being processed is finished first, which usual
 Each time something changes, the console prints a line like:
 
 ```
-[status] reader=READY pipeline=OK queued=0
+[status] pipeline=OK queued=0
 ```
 
-- `reader` is what the Zalo side is doing (table below).
 - `pipeline` is whether orders can be saved (table below).
 - `queued` is the number of Zalo messages read but not yet handled, the one in progress included. It is read from the queue in Supabase, so after a restart it still counts what was waiting. Chef voice commands are not counted here; they have their own `voice=` state (Chef voice commands, below).
+
+This line says nothing about the Zalo reader. If no new messages arrive, check the reader's own log: [its manual](../zalo-reader/README.md) explains its states.
 
 ## 3. What it does with each message
 
@@ -101,14 +102,6 @@ Older versions kept two other files, named by `STATE_DB_PATH` (default `./data/a
 ## 5. Runbook
 
 Problems show in the status line and the log. **Nothing is lost while a problem lasts**: messages wait and are processed when it is fixed. Message text and the API key are never written to the log.
-
-### Reader state
-
-The Zalo reader is another app ([apps/zalo-reader](../zalo-reader/README.md)). It publishes its state every minute, and `reader=` shows the newest one at most 3 minutes old. Its states, and what to do about each, are in its manual. This app adds one:
-
-| State | Meaning | What to do |
-|---|---|---|
-| `NOT_RUNNING` | No state for 3 minutes, or since this app started: the reader is stopped, or cannot reach Supabase. A stopped reader does **not** stop this app: messages already waiting are still handled. | Start the reader: `apps/zalo-reader/start.sh`. Look at this line often: it is the only sign. |
 
 ### Pipeline states
 

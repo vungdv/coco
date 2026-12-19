@@ -1,6 +1,6 @@
 # ADR-0028: The Assistant runs on one thread
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0029](0029-the-assistant-does-not-follow-the-zalo-reader.md)
 - Date: 2026-12-19
 - Amends: [ADR-0024](0024-the-readers-state-travels-in-the-queue.md) (the runner's main thread consumes `reader.state` while a second thread handles events)
 

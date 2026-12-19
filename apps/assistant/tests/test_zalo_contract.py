@@ -1,6 +1,6 @@
-"""The Zalo reader's events against their published JSON Schemas (ADR-0027, order-intake 2.design.md "Envelope").
+"""The Zalo message event against its published JSON Schema (ADR-0027, order-intake 2.design.md "Envelope").
 
-The schemas and examples are owned by the producer, `apps/zalo-reader/contracts/`. Neither app imports the other:
+The schema and its examples are owned by the producer, `apps/zalo-reader/contracts/`. Neither app imports the other:
 the Assistant's side of the contract is that every event it builds is valid and every example it reads is understood."""
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from assistant.contracts import reader_state, zalo_message
-from assistant.events import VN_TZ, Message, ReaderState, ReaderStatus
+from assistant.contracts import zalo_message
+from assistant.events import VN_TZ, Message
 from assistant.intake_queue import CloudEvent
-from tests.zalo_side import message_event, state_event
+from tests.zalo_side import message_event
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "zalo-reader" / "contracts"
 NOW = datetime(2026, 12, 13, 9, 30, tzinfo=VN_TZ)
@@ -33,7 +33,6 @@ def example(name: str) -> dict:
 
 
 MESSAGE = validator("intake.zalo.message.v1")
-STATE = validator("intake.zalo.reader-state.v1")
 
 
 def msg(**kw) -> Message:
@@ -65,31 +64,11 @@ def test_given_a_message_example_then_it_is_valid_and_the_assistant_reads_it(nam
     assert m.sender_id == raw.get("subject", "zalo:")[len("zalo:") :]
 
 
-@pytest.mark.parametrize("status", [s for s in ReaderStatus if s is not ReaderStatus.NOT_RUNNING])
-def test_given_any_reader_state_then_the_event_it_builds_is_valid_by_the_schema(status):
-    """Risk: a state the reader can be in is missing from the schema's list."""
-    STATE.validate(state_event(ReaderState(status, fatal=False), TP).to_dict())
-
-
-@pytest.mark.parametrize(
-    "name, state, fatal",
-    [
-        ("reader-state-ready", ReaderStatus.READY, False),
-        ("reader-state-browser-failed", ReaderStatus.BROWSER_FAILED, True),
-    ],
-)
-def test_given_a_state_example_then_it_is_valid_and_the_assistant_reads_it(name, state, fatal):
-    raw = example(name)
-    STATE.validate(raw)
-    assert reader_state.to_state(CloudEvent.from_dict(raw)) == ReaderState(state, fatal=fatal)
-
-
 def test_given_an_event_that_breaks_the_contract_then_the_schema_rejects_it():
     """Risk: a schema that accepts everything protects nothing."""
     bad = example("message") | {"type": "intake.zalo.message.v2"}
     assert not MESSAGE.is_valid(bad)
     assert not MESSAGE.is_valid({k: v for k, v in example("message").items() if k != "time"})
-    assert not STATE.is_valid(example("reader-state-ready") | {"data": {"state": "SLEEPING", "fatal": False}})
 
 
 def test_given_an_event_when_unwrapped_then_the_same_message_comes_back_without_the_title():
@@ -115,14 +94,3 @@ def test_given_an_event_when_unwrapped_then_the_same_message_comes_back_without_
 def test_given_an_event_that_is_not_a_zalo_message_then_unwrapping_refuses_it(event):
     with pytest.raises(ValueError):
         zalo_message.to_message(event)
-
-
-@pytest.mark.parametrize(
-    "data",
-    [None, {"state": "NOPE", "fatal": False}, {"state": "READY"}, {"state": "NOT_RUNNING", "fatal": False}],
-)
-def test_given_an_event_that_is_not_a_reader_state_then_unwrapping_refuses_it(data):
-    """Risk: NOT_RUNNING is the Assistant's own word; a reader that published it would hide a real state."""
-    e = CloudEvent(id="1", source="/s", type=reader_state.READER_STATE_V1, time=NOW, data=data)
-    with pytest.raises(ValueError):
-        reader_state.to_state(e)

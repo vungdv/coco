@@ -1,9 +1,8 @@
 """What the Order Assistant shows on the console and repeats in the log (order-intake 2.design.md "Failures and the
-status line"). The status line keeps the form it had before ADR-0019:
+status line"):
 
-    [status] reader=<state> pipeline=<state> queued=<n>     the Zalo side; reader is NOT_RUNNING when the Zalo reader
-                                                            app has published no state for a while (preorder 8.6)
-    [status] voice=<state>                                  the voice side, on each change
+    [status] pipeline=<state> queued=<n>     whether orders can be saved, and the Zalo messages waiting
+    [status] voice=<state>                   the voice side, on each change
 """
 
 from __future__ import annotations
@@ -12,7 +11,7 @@ import logging
 import time
 from collections.abc import Callable
 
-from assistant.events import PipelineState, ReaderState, ReaderStatus
+from assistant.events import PipelineState
 
 log = logging.getLogger(__name__)
 
@@ -25,8 +24,8 @@ _ACTION = {
 
 
 class PipelineStatus:
-    """The reader state, the pipeline state and the Zalo messages waiting. A state that is not OK is logged as an error
-    when it changes, and again every `repeat_seconds` while it lasts (preorder 8.1-8.4)."""
+    """The pipeline state and the Zalo messages waiting. A state that is not OK is logged as an error when it changes,
+    and again every `repeat_seconds` while it lasts (preorder 8.1, 8.3, 8.4)."""
 
     def __init__(
         self,
@@ -35,27 +34,15 @@ class PipelineStatus:
         *,
         clock: Callable[[], float] = time.monotonic,
         repeat_seconds: float = 60.0,
-        reader_fresh_seconds: float = 180.0,
     ) -> None:
         self._queued, self._on_status, self._clock = queued, on_status, clock
-        self.repeat_seconds, self.reader_fresh_seconds = repeat_seconds, reader_fresh_seconds
+        self.repeat_seconds = repeat_seconds
         self.state = PipelineState.OK
-        self.reader_state: ReaderStatus | None = None
         self._logged_at = 0.0
-        self._reader_seen = clock()  # the last fresh state, or the start
 
     @property
     def queued(self) -> int:
         return self._queued()
-
-    def reader(self, event: ReaderState) -> None:
-        """A state the reader published, recent enough to show."""
-        self._reader_seen = self._clock()
-        if event.state != self.reader_state:
-            self.reader_state = event.state
-            level = logging.INFO if event.state is ReaderStatus.READY else logging.WARNING
-            log.log(level, "reader_state state=%s", event.state.value)
-            self.emit()
 
     def set(self, state: str) -> None:
         state = PipelineState(state)
@@ -70,14 +57,9 @@ class PipelineStatus:
         self.emit()
 
     def tick(self) -> None:
-        now = self._clock()
-        silent = now - self._reader_seen > self.reader_fresh_seconds
-        if silent and self.reader_state is not ReaderStatus.NOT_RUNNING:
-            self.reader_state = ReaderStatus.NOT_RUNNING
-            log.warning("reader_state state=NOT_RUNNING")
-            self.emit()
         if self.state is PipelineState.OK:
             return
+        now = self._clock()
         if now - self._logged_at >= self.repeat_seconds:
             self._logged_at = now
             log.error(
@@ -86,8 +68,7 @@ class PipelineStatus:
 
     def emit(self) -> None:
         if self._on_status is not None:
-            reader = self.reader_state.value if self.reader_state else "STARTING"
-            self._on_status(f"reader={reader} pipeline={self.state.value} queued={self.queued}")
+            self._on_status(f"pipeline={self.state.value} queued={self.queued}")
 
 
 class LaneStatus:

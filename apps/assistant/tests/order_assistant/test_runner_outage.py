@@ -41,7 +41,7 @@ def runner(queue, waits: list[float] | None = None) -> Runner:
     return Runner(queue, assistant, tick_seconds=0.01, sleep=None if waits is None else waits.append)
 
 
-@pytest.mark.parametrize("queue", ["reader.state", "journal", "inbox.zalo"])
+@pytest.mark.parametrize("queue", ["journal", "inbox.zalo"])
 def test_given_any_queue_is_unreachable_when_a_turn_is_taken_then_it_waits_and_asks_again(queue, caplog):
     """Risk: one timeout or dropped connection ends the whole Assistant, whichever call of the turn it hits."""
     waits: list[float] = []

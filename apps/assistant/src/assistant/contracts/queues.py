@@ -4,7 +4,6 @@ them here."""
 from __future__ import annotations
 
 JOURNAL = "journal"
-READER_STATE = "reader.state"  # the Zalo reader's states, for the runner
 
 
 def inbox(channel: str) -> str:

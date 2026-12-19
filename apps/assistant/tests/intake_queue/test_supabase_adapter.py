@@ -145,6 +145,13 @@ def test_given_a_pooled_connection_the_server_closed_when_consuming_then_it_asks
     assert q.consume(["a"]) is not None and len(s.calls) == 3
 
 
+def test_given_a_read_timeout_when_consuming_then_it_asks_again(monkeypatch):
+    """Risk: one slow Edge Function answer (read timeout) ends the whole Assistant."""
+    monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
+    q, s = queue(requests.ReadTimeout("slow"), taken())
+    assert q.consume(["a"]) is not None and len(s.calls) == 2
+
+
 def test_given_a_connection_that_stays_broken_when_consuming_then_the_queue_is_unavailable(monkeypatch):
     monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
     q, s = queue(*[requests.ConnectionError("closed")] * 3)

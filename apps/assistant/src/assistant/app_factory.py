@@ -52,7 +52,9 @@ def build(config: Config, *, queue: EventQueue | None = None) -> App:
 
 def _longest_step(config: Config) -> float:
     """Seconds the runner can be busy with one event and not hang: the model call, then the `POST`. A timeout counts
-    twice, as it limits the connection and the answer separately, and 30 s are to spare."""
+    twice, as it limits the connection and the answer separately. The `POST` needs far less than that to connect, at
+    most `CONNECT_TIMEOUT_SECONDS` for each address of the host. What is left, and 30 s more, is for a host with many
+    silent addresses and for the name lookup, which no timeout of ours limits."""
     model = max(config.zalo.timeout_seconds, config.voice.llm_timeout_seconds)
     return 2 * (model + config.publisher.timeout_seconds) + 30
 

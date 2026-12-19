@@ -30,6 +30,7 @@ from assistant.events import (
     PublishFailed,
     PublishResult,
 )
+from assistant.shared.timeouts import connect_and_read
 
 log = logging.getLogger(__name__)
 
@@ -142,6 +143,7 @@ class SupabaseOrderPublisher:
         self, order: Order, traceparent: str | None = None, *, timeout: float | None = None
     ) -> PublishResult:
         """`timeout` caps this call below the configured one (a voice command's time left)."""
+        limit = self._cfg.timeout_seconds if timeout is None else min(self._cfg.timeout_seconds, timeout)
         headers = {"x-api-key": self._cfg.api_key}
         trace = ""
         if traceparent:
@@ -152,7 +154,7 @@ class SupabaseOrderPublisher:
                 f"{self._cfg.supabase_url}/functions/v1/orders",
                 json=build_payload(order),
                 headers=headers,
-                timeout=self._cfg.timeout_seconds if timeout is None else min(self._cfg.timeout_seconds, timeout),
+                timeout=connect_and_read(limit),
             )
         except requests.RequestException as exc:
             log.warning("order_publish_unreachable key=%s error_type=%s%s", order.key, type(exc).__name__, trace)

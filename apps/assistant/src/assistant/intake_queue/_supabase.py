@@ -20,6 +20,7 @@ import requests
 
 from assistant.intake_queue._event import CloudEvent
 from assistant.intake_queue._port import QueueUnavailable, QueueUnreachable, StateError
+from assistant.shared.timeouts import connect_and_read
 
 POLL_INTERVAL_SECONDS = 1.0  # how long an idle consume waits before it asks again
 
@@ -50,7 +51,7 @@ class SupabaseEventQueue:
                 f"{self._url}/{path}",
                 json=body,
                 params=params,
-                timeout=self._timeout,
+                timeout=connect_and_read(self._timeout),
                 headers={"x-api-key": self._key},
             )
         except (

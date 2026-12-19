@@ -7,15 +7,20 @@ import socket
 import struct
 import threading
 import time
+from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 import requests
 
 from assistant.app_factory import build
 from assistant.config import Config
+from assistant.contracts.queues import inbox
+from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.health import Health, HealthServer
-from assistant.intake_queue import QueueUnreachable
+from assistant.intake_queue import CloudEvent, QueueUnreachable
 from assistant.intake_queue.testing import InMemoryEventQueue
+from assistant.order_assistant.preorder.prompt import PreorderAnswer
 from tests.config_env import env
 
 FINE = {"event_queue": None, "order_api": None}
@@ -192,6 +197,44 @@ def test_given_a_long_wait_for_the_queue_then_the_loop_is_not_silent(monkeypatch
     for _ in range(6):
         app.runner.turn()
     assert now[0] > 100 and max(silences) <= app.runner.tick_seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The runner's clock, moved by hand."""
+    now = SimpleNamespace(t=0.0)
+    monkeypatch.setattr("assistant.order_assistant.runner.time", SimpleNamespace(monotonic=lambda: now.t))
+    return now
+
+
+@pytest.mark.parametrize("timeout", ["30", "60"])
+@pytest.mark.parametrize("call", ["consume", "send"])
+def test_given_a_host_with_several_silent_addresses_then_the_loop_is_still_alive(monkeypatch, clock, call, timeout):
+    """Risk: `requests` waits out its connect timeout on each address in turn. The sum looks like a hang, and the
+    Assistant is restarted in the middle of an outage (preorder 8.9)."""
+    addresses = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (f"192.0.2.{i}", 443)) for i in range(4)]
+    alive = []  # after each address
+
+    def connect(sock, address):
+        clock.t += sock.gettimeout()
+        alive.append(app.health.live()["runner"] is None)
+        raise TimeoutError
+
+    def ask(*args, **kwargs):
+        clock.t += 2 * app.assistant.intents[MESSAGE_V1].model.settings.timeout  # as slow as it can be: it connects,
+        return PreorderAnswer(tool="record_order", op="add", qty=2)  # and it answers, both at the last moment
+
+    queue = InMemoryEventQueue() if call == "send" else None  # None: the real one, which also calls Supabase
+    app = build(Config.from_env(env(SUPABASE_URL="https://shop.example", PUBLISH_TIMEOUT_SECONDS=timeout)), queue=queue)
+    if queue:
+        data = {"text": "mai 2 phần", "sender": "A", "is_self": False}
+        queue.publish(inbox("zalo"), CloudEvent("c/1", "/channels/zalo/c", MESSAGE_V1, datetime.now(UTC), data=data))
+    monkeypatch.setattr(app.assistant.intents[MESSAGE_V1].model, "ask", ask)
+    monkeypatch.setattr(app.runner, "_sleep", lambda seconds: None)
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: addresses)
+    monkeypatch.setattr(socket.socket, "connect", connect)
+    app.runner.turn()
+    assert alive == [True] * 4
 
 
 def test_given_longer_timeouts_then_a_slow_try_is_still_not_a_hang():

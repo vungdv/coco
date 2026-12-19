@@ -60,7 +60,7 @@ A system that does not answer shows as an `ERROR` with `status=failed`. The assi
 | `event_queue` or `order_api`, anything else | Check the internet connection and the Supabase status page. |
 | `model:ollama/… model missing` | `ollama pull` that model. |
 | `model:ollama/… ConnectionError` | Start Ollama. |
-| `model:cloudflare/… HTTP 401` or `403` | Check `CLOUDFLARE_ACCOUNT_ID`, and that `CLOUDFLARE_API_TOKEN` may read and run Workers AI. |
+| `model:cloudflare/… HTTP 401`, `403` or `UnicodeEncodeError` | Check `CLOUDFLARE_ACCOUNT_ID`, and that `CLOUDFLARE_API_TOKEN` may read and run Workers AI. `UnicodeEncodeError` means that the token was pasted with a character it cannot have, such as a curly quote. |
 
 After the start, a problem shows as one `pipeline_state` error when a message or command meets it, with how to fix it, and again when it is over ([section 5](#pipeline-states)).
 

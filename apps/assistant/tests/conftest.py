@@ -6,6 +6,7 @@ import pytest
 import requests
 
 from tests.intake_queue.local_supabase import LocalSupabase
+from tests.outside import Outside
 
 
 @pytest.fixture(scope="session")
@@ -17,3 +18,11 @@ def local_supabase():
         pytest.skip(f"no local Supabase to run the queue contract against: {type(e).__name__}")
     yield local
     local.drop()
+
+
+@pytest.fixture
+def outside():
+    o = Outside()
+    yield o
+    o.server.shutdown()
+    o.server.server_close()

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import logging
+import socket
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import time
 
 import pytest
 import requests
@@ -13,50 +14,7 @@ from assistant.config import Config
 from assistant.dependencies import check_dependencies, log_dependencies
 from assistant.shared.model_adapter import ModelSettings, check_model
 from tests.config_env import CLOUDFLARE_ENV, env
-
-DEPTH, ORDERS, SHOW = "/functions/v1/event-queue/depth", "/functions/v1/orders", "/api/show"
-MODEL = "model:ollama/qwen2.5:7b-instruct"
-
-
-class Outside:
-    """Supabase and Ollama on one port. `answers` is the status of each path, all healthy at first."""
-
-    def __init__(self) -> None:
-        self.answers = {DEPTH: 200, ORDERS: 405, SHOW: 200}
-        self.body = b'{"depth": 0}'
-        self.calls: list[tuple[str, str]] = []
-        outside = self
-
-        class H(BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def answer(self):
-                self.rfile.read(int(self.headers.get("content-length") or 0))
-                path = self.path.split("?")[0]
-                outside.calls.append((self.command, path))
-                body = outside.body
-                self.send_response(outside.answers[path])
-                self.send_header("content-length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            do_GET = do_POST = answer
-
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.server.server_port}"
-
-    def config(self, **extra: str) -> Config:
-        return Config.from_env(env(SUPABASE_URL=self.url, OLLAMA_URL=self.url, **extra))
-
-
-@pytest.fixture
-def outside():
-    o = Outside()
-    yield o
-    o.server.shutdown()
-    o.server.server_close()
+from tests.outside import DEPTH, MODEL, ORDERS, SHOW
 
 
 def test_given_all_answer_when_checked_then_each_is_ok_and_nothing_is_written(outside, caplog):
@@ -102,6 +60,39 @@ def test_given_nothing_answers_when_checked_then_it_is_logged_and_the_start_goes
     errors = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
     assert len(errors) == 3 and all("ConnectionError" in e for e in errors)
     assert config.publisher.api_key not in caplog.text
+
+
+def test_given_an_error_no_check_expects_then_it_is_that_checks_failure_and_the_start_goes_on(outside, caplog):
+    """Risk: a token pasted with curly quotes, which no HTTP header can carry, ends the start with a traceback, and
+    `/readyz` then sends no answer. The message holds the token, so only the class is logged."""
+    token = "\u201ccf-TOKEN-1234\u201d"
+    log_dependencies(outside.config(**CLOUDFLARE_ENV | {"CLOUDFLARE_API_TOKEN": token}))  # voice stays on Ollama
+    assert [r.getMessage() for r in caplog.records if r.levelname == "ERROR"] == [
+        "dependency name=model:cloudflare/@cf/meta/llama-3.3-70b-instruct-fp8-fast status=failed"
+        " error=UnicodeEncodeError"
+    ]
+    assert len(outside.calls) == 3 and "cf-TOKEN" not in caplog.text
+
+
+def test_given_a_check_that_outlives_its_own_timeout_then_the_round_still_ends_in_time(outside, monkeypatch):
+    """Risk: a slow name lookup, or a host with several silent addresses, holds `/readyz` longer than a monitor waits,
+    so the owner reads "it is not running" instead of what fails."""
+    lookup, release = socket.getaddrinfo, threading.Event()
+
+    def slow_lookup(host, *args, **kwargs):
+        if host == "shop.example":
+            release.wait(5)
+        return lookup("127.0.0.1" if host == "shop.example" else host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", slow_lookup)
+    monkeypatch.setattr("assistant.dependencies.ROUND_SECONDS", 0.5)
+    config = outside.config(SUPABASE_URL=outside.url.replace("127.0.0.1", "shop.example"))
+    started = time.monotonic()
+    found = check_dependencies(config)
+    took = time.monotonic() - started
+    release.set()
+    assert took < 2
+    assert found == {"event_queue": "no result within 0.5s", "order_api": "no result within 0.5s", MODEL: None}
 
 
 def test_given_each_intent_has_its_own_model_then_both_are_checked(outside):

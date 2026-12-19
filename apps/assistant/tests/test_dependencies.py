@@ -74,6 +74,13 @@ def test_given_an_error_no_check_expects_then_it_is_that_checks_failure_and_the_
     assert len(outside.calls) == 3 and "cf-TOKEN" not in caplog.text
 
 
+def test_given_an_api_key_no_header_can_carry_then_the_queue_is_not_said_to_answer_wrongly(outside):
+    """Risk: nothing was sent, but the log says that something else answers at the address, so the owner looks at the
+    network and not at the key."""
+    found = check_dependencies(outside.config(SUPABASE_API_KEY="\u201cbpb-key\u201d"))
+    assert found == {"event_queue": "UnicodeEncodeError", "order_api": None, MODEL: None}
+
+
 def test_given_a_check_that_outlives_its_own_timeout_then_the_round_still_ends_in_time(outside, monkeypatch):
     """Risk: a slow name lookup, or a host with several silent addresses, holds `/readyz` longer than a monitor waits,
     so the owner reads "it is not running" instead of what fails."""

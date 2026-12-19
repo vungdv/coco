@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import logging
+import signal
 import socket
 import struct
+import subprocess
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -20,8 +23,10 @@ from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.health import Health, HealthServer
 from assistant.intake_queue import CloudEvent, QueueUnreachable
 from assistant.intake_queue.testing import InMemoryEventQueue
+from assistant.order_assistant import Runner
 from assistant.order_assistant.preorder.prompt import PreorderAnswer
 from tests.config_env import env
+from tests.outside import MODEL, ORDERS
 
 FINE = {"event_queue": None, "order_api": None}
 
@@ -207,6 +212,40 @@ def clock(monkeypatch):
     return now
 
 
+def test_given_an_idle_queue_then_the_loop_is_not_silent(clock):
+    """Risk: a quiet afternoon looks like a hang, and the Assistant is restarted again and again."""
+
+    class Idle(InMemoryEventQueue):
+        def consume(self, queues, *, wait=0):
+            clock.t += wait
+            return None
+
+    app = build(Config.from_env(env()), queue=Idle())
+    for _ in range(200):
+        app.runner.turn()
+        assert app.health.live() == {"runner": None}
+    assert clock.t > app.health.max_silence
+
+
+def test_given_several_slow_steps_then_they_do_not_add_up_to_a_hang(clock):
+    """Risk: each step is within the limit, but the runner notes its progress too seldom, and together they pass it."""
+    silences = []
+
+    def slow(result=None):
+        clock.t += 100
+        silences.append(runner.silent_seconds())
+        return result
+
+    queue = SimpleNamespace(
+        consume=lambda queues, wait: slow(object()), publish=lambda name, event: slow(), ack=lambda event: slow()
+    )
+    settled = SimpleNamespace(publish=[("replies.a", None), ("replies.b", None)])
+    assistant = SimpleNamespace(queues=[], process=lambda event: slow(settled), forget=lambda result: None)
+    runner = Runner(queue, assistant)  # type: ignore[arg-type]
+    runner.turn()
+    assert silences == [100] * 5  # consume, the try, two outcomes, the ack
+
+
 @pytest.mark.parametrize("timeout", ["30", "60"])
 @pytest.mark.parametrize("call", ["consume", "send"])
 def test_given_a_host_with_several_silent_addresses_then_the_loop_is_still_alive(monkeypatch, clock, call, timeout):
@@ -263,3 +302,45 @@ def test_given_the_port_is_taken_then_the_start_refuses_and_names_the_setting(mo
         with pytest.raises(SystemExit) as e:
             main_module.main()
     assert e.value.code == 2 and "HEALTH_PORT" in capsys.readouterr().err
+
+
+def test_given_the_order_api_is_down_when_the_process_starts_then_the_log_and_readyz_say_so(outside, tmp_path):
+    """The whole process, as `start.sh` runs it. Risk: each part works, but `main` or `build` does not connect it, so
+    nothing is checked at the start, or nothing answers the monitor (8.1, 8.7-8.10)."""
+    outside.answers[ORDERS] = 503
+    p = subprocess.Popen(
+        [sys.executable, "-m", "assistant.main"],
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=tmp_path,  # no .env here
+        env={"PATH": "/usr/bin:/bin"} | env(SUPABASE_URL=outside.url, OLLAMA_URL=outside.url, HEALTH_PORT="0"),
+    )
+    end = threading.Timer(30, p.kill)  # a process that says nothing fails the test and does not hang it
+    end.start()
+    try:
+        assert p.stderr is not None
+        listening = next((line for line in p.stderr if "health_listening" in line), "")
+        assert listening, "no health check"
+        url = listening.split("url=")[1].split()[0]
+        live, ready = (requests.get(f"{url}{path}", timeout=15) for path in ("/livez", "/readyz"))
+        log = []
+        for line in p.stderr:  # up to the last check
+            log.append(line.split(" assistant ", 1)[-1].strip())
+            if f"name={MODEL}" in line:
+                break
+        p.send_signal(signal.SIGTERM)
+        p.stderr.read()
+        assert p.wait(10) == 0
+    finally:
+        end.cancel()
+        p.kill()
+        p.stderr.close()
+    assert live.status_code == 200 and ready.status_code == 503
+    checks = ready.json()["checks"]
+    assert checks["order_api"] == [{"status": "fail", "output": "HTTP 503"}]
+    assert checks["event_queue"] == checks[MODEL] == [{"status": "pass"}]
+    assert log == [
+        "dependency name=event_queue status=ok",
+        "dependency name=order_api status=failed error=HTTP 503",
+        f"dependency name={MODEL} status=ok",
+    ]

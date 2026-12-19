@@ -69,6 +69,8 @@ def _check_event_queue(config: PublisherConfig, timeout: float) -> str | None:
         queue.depth(inbox("zalo"))
     except QueueUnavailable as e:
         return str(e)
+    except UnicodeEncodeError:  # also a ValueError, but nothing was sent: no header can carry this key
+        raise
     except (ValueError, KeyError, TypeError):  # something else answers at this address, such as a Wi-Fi login page
         return "not an Event Queue API answer"
     finally:

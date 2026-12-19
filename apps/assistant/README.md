@@ -55,7 +55,7 @@ A system that does not answer shows as an `ERROR` with `status=failed`. The assi
 
 | Line | What to do |
 |---|---|
-| `event_queue … HTTP 401` | Wrong or revoked `SUPABASE_API_KEY`: see `PUBLISHER_UNAUTHORIZED` in [section 5](#pipeline-states). |
+| `event_queue … HTTP 401` or `UnicodeEncodeError` | Wrong or revoked `SUPABASE_API_KEY`: see `PUBLISHER_UNAUTHORIZED` in [section 5](#pipeline-states). `UnicodeEncodeError` means that the key was pasted with a character it cannot have, such as a curly quote. The assistant then also stops with an error. |
 | `event_queue` or `order_api … HTTP 404` | The function is not deployed, or `SUPABASE_URL` is wrong. |
 | `event_queue` or `order_api`, anything else | Check the internet connection and the Supabase status page. |
 | `model:ollama/… model missing` | `ollama pull` that model. |

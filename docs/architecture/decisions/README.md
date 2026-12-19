@@ -32,5 +32,6 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md) | The event queue lives in Supabase, and voice commands use it | Accepted; amended by 0030 |
 | [0027](0027-the-zalo-reader-runs-as-its-own-app.md) | The Zalo reader runs as its own app | Accepted; amended by 0029 |
 | [0028](0028-the-assistant-runs-on-one-thread.md) | The Assistant runs on one thread | Accepted; amended by 0029 |
-| [0029](0029-the-assistant-does-not-follow-the-zalo-reader.md) | The Assistant does not follow the Zalo reader's state | Accepted |
+| [0029](0029-the-assistant-does-not-follow-the-zalo-reader.md) | The Assistant does not follow the Zalo reader's state | Accepted; amended by 0031 |
 | [0030](0030-the-assistant-keeps-no-journal.md) | The Assistant keeps no journal: the log is the only record of an input that made no order | Accepted |
+| [0031](0031-one-status-per-intent.md) | One status per intent, and the status line does not ask the queue | Accepted |

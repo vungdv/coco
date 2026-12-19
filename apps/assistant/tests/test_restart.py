@@ -29,7 +29,7 @@ from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
-from assistant.order_assistant.status import PipelineStatus
+from assistant.order_assistant.status import IntentStatus
 from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
 
@@ -82,7 +82,7 @@ class Model:
 class ScriptedIntent(PreorderIntent):
     """The real `zalo` intent, with what it reads from a message given by `Model`."""
 
-    def __init__(self, model: Model, status: PipelineStatus) -> None:
+    def __init__(self, model: Model, status: IntentStatus) -> None:
         super().__init__(self, status)  # it is its own model: `ask` below
         self.scripted = model
 
@@ -122,7 +122,7 @@ class Process:
                     return OrderPublished(o.key)
                 return PublishFailed(o.key, FailureKind.PERMANENT, status, "idempotency_conflict")
 
-        board = PipelineStatus(lambda: 0)
+        board = IntentStatus("zalo")
         intent = ScriptedIntent(model, board)
         self.ended = Ended([intent])  # in this process
         self.assistant = OrderAssistant([intent], Publisher(), max_attempts=max_attempts)

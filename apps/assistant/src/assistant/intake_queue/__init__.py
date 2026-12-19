@@ -7,12 +7,11 @@ Import from this package only; its other modules are private. The in-memory fake
 from __future__ import annotations
 
 from assistant.intake_queue._event import CloudEvent
-from assistant.intake_queue._port import DepthQueue, EventQueue, QueueUnavailable, QueueUnreachable, StateError
+from assistant.intake_queue._port import EventQueue, QueueUnavailable, QueueUnreachable, StateError
 from assistant.intake_queue._supabase import SupabaseEventQueue
 
 __all__ = [
     "CloudEvent",
-    "DepthQueue",
     "EventQueue",
     "QueueUnavailable",
     "QueueUnreachable",

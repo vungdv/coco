@@ -40,14 +40,16 @@ Stop with **Ctrl+C**. The message being processed is finished first, which usual
 
 ### The status line
 
-Each time something changes, the console prints a line like:
+At the start, and each time one of them changes, the console prints a line like:
 
 ```
-[status] pipeline=OK queued=0
+[status] zalo=OK
+[status] voice=OK
 ```
 
-- `pipeline` is whether orders can be saved (table below).
-- `queued` is the number of Zalo messages read but not yet handled, the one in progress included. It is read from the queue in Supabase, so after a restart it still counts what was waiting. Chef voice commands are not counted here; they have their own `voice=` state (Chef voice commands, below).
+- `zalo` is whether Zalo messages can become orders, and `voice` whether spoken commands can. Section 5 explains [the states](#pipeline-states).
+- `OK` at the start means that no problem has been seen yet. A problem shows when the next message or command meets it.
+- A state that is not `OK` is also logged once as an error, `pipeline_state`, that says how to fix it.
 
 This line says nothing about the Zalo reader. If no new messages arrive, check the reader's own log: [its manual](../zalo-reader/README.md) explains its states.
 

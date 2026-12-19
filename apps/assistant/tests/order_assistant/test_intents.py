@@ -40,7 +40,7 @@ from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.state import WorkerState
-from assistant.order_assistant.status import LaneStatus, PipelineStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.types import Parsed
@@ -94,11 +94,11 @@ def voice_command(cid="c1", text="Lê Hương, 4 suất") -> CloudEvent:
 
 
 def zalo(model, **kwargs) -> PreorderIntent:
-    return PreorderIntent(model, PipelineStatus(lambda: 0), **kwargs)
+    return PreorderIntent(model, IntentStatus("zalo"), **kwargs)
 
 
 def voice(model) -> VoiceIntent:
-    return VoiceIntent(model, LaneStatus("voice"))
+    return VoiceIntent(model, IntentStatus("voice"))
 
 
 def order_assistant(q, intents, ledger, **kwargs) -> Runner:
@@ -168,7 +168,7 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
     q.publish(
         "inbox.phone", CloudEvent(id="p1", source="/channels/phone", type="intake.phone.call.v1", time=SENT, data={})
     )
-    a = order_assistant(q, [PhoneIntent(Model(RECORD), LaneStatus("phone"))], Ledger())
+    a = order_assistant(q, [PhoneIntent(Model(RECORD), IntentStatus("phone"))], Ledger())
     drain(a)
     assert outcome(a, "phone", "p1") == Outcome(OutcomeStatus.SKIPPED, "not handled yet")
 

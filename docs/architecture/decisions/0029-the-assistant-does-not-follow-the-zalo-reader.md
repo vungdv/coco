@@ -1,6 +1,6 @@
 # ADR-0029: The Assistant does not follow the Zalo reader's state
 
-- Status: Accepted
+- Status: Accepted; its status line is amended by [ADR-0031](0031-one-status-per-intent.md)
 - Date: 2026-12-19
 - Amends: [ADR-0024](0024-the-readers-state-travels-in-the-queue.md) (the runner consumes `reader.state`), [ADR-0027](0027-the-zalo-reader-runs-as-its-own-app.md) (the Assistant shows the reader's state, or "not running"), [ADR-0028](0028-the-assistant-runs-on-one-thread.md) (a turn takes the waiting reader states first, and repeats the status)
 

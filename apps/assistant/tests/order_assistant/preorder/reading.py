@@ -12,7 +12,7 @@ from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.prompt import PreorderAnswer
 from assistant.order_assistant.reading import read_line
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 
 
@@ -56,7 +56,7 @@ class ScriptedPreorder(PreorderIntent):
     is the real intent; it records what the call was asked about."""
 
     def __init__(self, out: Answer | Exception | None = None, **kwargs) -> None:
-        super().__init__(self, LaneStatus("zalo"), **kwargs)  # it is its own model: `ask` below
+        super().__init__(self, IntentStatus("zalo"), **kwargs)  # it is its own model: `ask` below
         self.out, self.created, self.day, self.calls = out, None, None, 0
 
     def get_request(self, case: PreorderCase):

@@ -75,7 +75,7 @@ class InMemoryEventQueue:
     def shutdown(self) -> None:
         pass
 
-    # --- not part of the port: for the composition root (status, back-pressure) and for tests --------------------
+    # --- not part of the port: for tests ---------------------------------------------------------------------
 
     def depth(self, queue: str) -> int:
         """Events of `queue` that are ready or in flight."""

@@ -128,7 +128,7 @@ class SupabaseEventQueue:
         self._stop.set()
         self._http.close()
 
-    # --- not part of the port: for the composition root (status, back-pressure) ----------------------------------
+    # --- not part of the port: for tests, and for the depth metric to come (TD-5) ----------------------------
 
     def depth(self, queue: str) -> int:
         """Events of `queue` that are ready or in flight."""

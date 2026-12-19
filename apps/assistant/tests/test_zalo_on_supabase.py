@@ -14,7 +14,7 @@ from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.events import FailureKind, Order, OrderPublished, PublishFailed
 from assistant.intake_queue import SupabaseEventQueue
 from assistant.order_assistant import OrderAssistant, Runner
-from assistant.order_assistant.status import PipelineStatus
+from assistant.order_assistant.status import IntentStatus
 from tests.ended import Ended
 from tests.test_restart import Crash, Ledger, Model, ScriptedIntent, msg
 from tests.zalo_side import ZaloChannel
@@ -33,7 +33,7 @@ class Process:
                     return OrderPublished(o.key)
                 return PublishFailed(o.key, FailureKind.PERMANENT, status, "idempotency_conflict")
 
-        intent = ScriptedIntent(model, PipelineStatus(lambda: 0))
+        intent = ScriptedIntent(model, IntentStatus("zalo"))
         self.ended = Ended([intent])
         self.assistant = OrderAssistant([intent], Publisher())
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)

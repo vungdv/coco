@@ -14,6 +14,7 @@ import pytest
 from assistant.config import Config
 from assistant.contracts.voice_command import COMMAND_V1
 from assistant.contracts.zalo_message import MESSAGE_V1
+from assistant.intake_queue import QueueUnreachable
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build, log_startup
 from assistant.shared.model_adapter import ModelRuntime
@@ -27,7 +28,8 @@ def test_wiring():
     assert app.runner.assistant is app.assistant and app.assistant.publisher is app.publisher
     assert app.runner.queue is app.queue
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]
-    assert app.assistant.intents[MESSAGE_V1].status is app.status
+    assert [s.name for s in app.statuses] == ["zalo", "voice"]
+    assert [app.assistant.intents[t].status for t in (MESSAGE_V1, COMMAND_V1)] == list(app.statuses)
     app.queue.shutdown()
 
 
@@ -38,8 +40,8 @@ def test_when_built_then_each_voice_part_is_wired_to_the_same_queue_runner_and_s
     app = build(Config.from_env(env()), on_status=lines.append)
     voice = app.assistant.intents[COMMAND_V1]
     assert list(app.assistant.intents) == [COMMAND_V1, MESSAGE_V1]  # voice first (ADR-0019 rule 4)
-    voice.status.set("OK")
-    assert lines == ["voice=OK"]
+    voice.status.set("EXTRACTOR_UNAVAILABLE")
+    assert lines == ["voice=EXTRACTOR_UNAVAILABLE"]
     app.queue.shutdown()
 
 
@@ -55,7 +57,45 @@ def test_starts_and_stops_cleanly():
     app.runner.stop()
     t.join(5)
     assert not t.is_alive()
-    assert lines and lines[0].startswith("pipeline=OK")
+    assert lines == ["zalo=OK", "voice=OK"]
+
+
+class Down(InMemoryEventQueue):
+    """The queue while Supabase is unreachable."""
+
+    def consume(self, queues, *, wait=0):
+        raise QueueUnreachable("down")
+
+    def depth(self, queue):
+        raise QueueUnreachable("down")
+
+
+def test_given_supabase_is_unreachable_at_the_start_then_the_app_waits_and_does_not_end():
+    """Risk: the Assistant dies when it is started during an outage, instead of waiting it out (ADR-0031)."""
+
+    lines: list[str] = []
+    waits: list[float] = []
+    app = build(Config.from_env(env()), on_status=lines.append, queue=Down())
+
+    def wait(seconds: float) -> None:
+        waits.append(seconds)
+        if len(waits) == 2:
+            app.runner.stop()
+
+    app.runner._sleep = wait
+    app.run()
+    assert waits == [2, 4] and lines == ["zalo=OK", "voice=OK"]
+
+
+@pytest.mark.parametrize("event_type", [MESSAGE_V1, COMMAND_V1])
+def test_given_supabase_is_unreachable_when_a_send_fails_then_the_status_still_shows_it(event_type):
+    """Risk: showing the failure asks the system that failed. The try then ends in an error, its event is not handed
+    back, and it holds up every event behind it until its lease ends (ADR-0031)."""
+    lines: list[str] = []
+    app = build(Config.from_env(env()), on_status=lines.append, queue=Down())
+    intent = app.assistant.intents[event_type]
+    intent.status.set("PUBLISHER_UNAVAILABLE")
+    assert lines == [f"{intent.name}=PUBLISHER_UNAVAILABLE"]
 
 
 def test_given_a_slow_try_when_stopped_twice_then_the_second_signal_ends_the_process():

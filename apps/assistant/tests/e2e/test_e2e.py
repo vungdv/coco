@@ -20,6 +20,7 @@ import requests
 
 from assistant.app import App
 from assistant.config import Config
+from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.events import PipelineState
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.main import build
@@ -220,6 +221,7 @@ def test_restart_mid_run_and_replay_again_make_no_duplicates_AC4(run, supabase):
 
 def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     app = run.app()
+    status = app.assistant.intents[MESSAGE_V1].status
     t = run.start(app)
     deadline = time.time() + 120
     while not any(201 in v for v in run.recorder.statuses.values()) and time.time() < deadline:
@@ -230,9 +232,9 @@ def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     else:
         app.publisher._cfg = replace(good, api_key="sk-revoked")  # real project: send a key it rejects
     deadline = time.time() + 120
-    while app.status.state is not PipelineState.PUBLISHER_UNAUTHORIZED and time.time() < deadline:
+    while status.state is not PipelineState.PUBLISHER_UNAUTHORIZED and time.time() < deadline:
         time.sleep(0.2)
-    assert app.status.state is PipelineState.PUBLISHER_UNAUTHORIZED
+    assert status.state is PipelineState.PUBLISHER_UNAUTHORIZED
     held = run.closed()
     time.sleep(3)  # retries keep failing: nothing is closed, nothing is skipped
     assert run.closed() == held
@@ -243,6 +245,6 @@ def test_revoked_key_holds_the_queue_then_recovers_AC25(run, supabase):
     else:
         app.publisher._cfg = good
     assert run.wait_closed(len(run.chat), 300)
-    assert app.status.state is PipelineState.OK
+    assert status.state is PipelineState.OK
     run.stop(app, t)
     run.check_final(supabase)

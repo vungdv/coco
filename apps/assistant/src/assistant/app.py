@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 
-from assistant.intake_queue import DepthQueue
+from assistant.intake_queue import EventQueue
 from assistant.order_assistant import OrderAssistant, Runner
-from assistant.order_assistant.status import PipelineStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.ports import LinePublisher
 
 log = logging.getLogger("assistant")  # the name the log lines have always shown
@@ -17,13 +18,14 @@ log = logging.getLogger("assistant")  # the name the log lines have always shown
 class App:
     runner: Runner
     assistant: OrderAssistant
-    status: PipelineStatus
+    statuses: Sequence[IntentStatus]
     publisher: LinePublisher
-    queue: DepthQueue
+    queue: EventQueue
 
     def run(self) -> None:
         try:
-            self.status.emit()
+            for status in self.statuses:
+                status.emit()
             self.runner.run()
         finally:
             self.queue.shutdown()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import signal
 import subprocess
@@ -16,7 +17,7 @@ from assistant.contracts.voice_command import COMMAND_V1
 from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.intake_queue import QueueUnreachable
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.main import build
+from assistant.main import build, stop_on_signal
 from assistant.shared.model_adapter import ModelRuntime
 from tests.config_env import CLOUDFLARE_ENV, env
 
@@ -109,6 +110,43 @@ def test_given_a_slow_try_when_stopped_twice_then_the_second_signal_ends_the_pro
         assert p.wait(5) == -signal.SIGINT
     finally:
         p.kill()
+
+
+def test_given_a_signal_during_a_log_line_then_the_stop_is_still_heard(monkeypatch, caplog):
+    """Risk: Python refuses a write to stderr inside another one, so the handler's own log line fails. The stop is
+    then lost, and the Assistant runs on as if nobody had asked."""
+    asked = []
+
+    class Console(io.RawIOBase):
+        written = b""
+
+        def writable(self):
+            return True
+
+        def write(self, data):
+            first, self.written = not self.written, self.written + bytes(data)
+            if first:
+                signal.raise_signal(signal.SIGTERM)  # arrives in the middle of this write
+            return len(data)
+
+    console = Console()
+    stderr = io.TextIOWrapper(io.BufferedWriter(console), write_through=True)
+    handler = logging.StreamHandler(stderr)
+    log = logging.getLogger("assistant")
+    before = {s: signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)}
+    monkeypatch.setattr(sys, "stderr", stderr)
+    log.addHandler(handler)
+    caplog.set_level(logging.INFO, "assistant")
+    try:
+        stop_on_signal(lambda: asked.append(True))
+        log.error("the line in progress")  # and nothing is raised here, so the runner goes on to its clean end
+    finally:
+        log.removeHandler(handler)
+        for s, previous in before.items():
+            signal.signal(s, previous)
+    assert asked == [True]
+    stderr.flush()
+    assert b"reentrant call" in console.written  # the handler's line did fail
 
 
 def test_missing_config_exits_with_a_message(tmp_path):

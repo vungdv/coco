@@ -37,8 +37,8 @@ def stop_on_signal(stop: Callable[[], None]) -> None:
     def on_signal(signum: int, _frame: object) -> None:
         signal.signal(signal.SIGINT, signal.SIG_DFL)
         signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        stop()  # before the log line, which fails when the signal interrupted the writing of another one
         log.info("stopping (signal %d) after the try in progress; again to stop now", signum)
-        stop()
 
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)

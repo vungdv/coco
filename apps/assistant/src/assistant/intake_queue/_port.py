@@ -59,11 +59,3 @@ class EventQueue(Protocol):
     def shutdown(self) -> None:
         """Release the store. Nothing else may be called after it."""
         ...
-
-
-class DepthQueue(EventQueue, Protocol):
-    """An event queue that can also say how many events a queue holds, for the status line. Not part of the port."""
-
-    def depth(self, queue: str) -> int:
-        """Events of `queue` that are ready or in flight."""
-        ...

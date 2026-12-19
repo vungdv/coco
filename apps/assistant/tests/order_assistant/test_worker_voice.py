@@ -12,7 +12,7 @@ import pytest
 
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, parse_answer
@@ -191,11 +191,14 @@ def test_given_supabase_unavailable_then_retried_and_nothing_reported_until_stor
     assert len(publisher.sent) == 3 and [f[1] for f in source.finished] == ["done"]
 
 
-def test_given_the_api_key_refused_then_the_lane_shows_unauthorized_until_a_send_is_stored():
+def test_given_the_api_key_refused_then_the_status_shows_unauthorized_until_a_send_is_stored(caplog):
+    """Risk: a voice failure is only on the console, so the log does not say how to fix it (preorder 8.4)."""
     refused = PublishFailed("c1", FailureKind.SYSTEMIC, 401, "unauthorized")
     source, states = Source(command()), []
     worker(source, TOTAL, Publisher(refused), states=states).run_once()
-    assert states[-2:] == ["voice=PUBLISHER_UNAUTHORIZED", "voice=OK"]
+    assert states == ["voice=PUBLISHER_UNAUTHORIZED", "voice=OK"]
+    [error] = [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
+    assert "channel=voice state=PUBLISHER_UNAUTHORIZED" in error and "fix SUPABASE_API_KEY" in error
     assert [f[1] for f in source.finished] == ["done"]
 
 
@@ -238,7 +241,7 @@ class FakeAnswerModel:
 
 def read(model, transcript="x"):
     """The intent's use of the model: ask about a command and read the answer, as the worker does."""
-    intent = VoiceIntent(model, LaneStatus("voice"))
+    intent = VoiceIntent(model, IntentStatus("voice"))
     case = VoiceCase(command(transcript))
     request = intent.get_request(case)
     answer = model.ask(request.query, request.instructions, request.prompt)

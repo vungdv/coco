@@ -11,7 +11,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant.contracts.voice_command import Command
 from assistant.events import VN_TZ
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, VOICE_QUERY, VoiceAnswer, parse_answer
@@ -28,7 +28,8 @@ def scripted(text: str):
         seen.append((info.instructions, messages, info.model_settings))
         return ModelResponse(parts=[TextPart(text)])
 
-    intent = VoiceIntent(ModelRuntime(ModelSettings("ollama", "qwen", 15), FunctionModel(answer)), LaneStatus("voice"))
+    runtime = ModelRuntime(ModelSettings("ollama", "qwen", 15), FunctionModel(answer))
+    intent = VoiceIntent(runtime, IntentStatus("voice"))
 
     def read(transcript: str, timeout: float | None = None):
         case = VoiceCase(Command("c1", transcript, "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)))

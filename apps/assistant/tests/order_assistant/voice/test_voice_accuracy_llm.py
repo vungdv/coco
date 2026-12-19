@@ -16,7 +16,7 @@ import pytest
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, Order
 from assistant.order_assistant.reading import read_line
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
@@ -43,7 +43,7 @@ def run(intent, case, orders):
 def test_voice_accuracy():
     cases = [json.loads(line) for line in (ROOT / "tests/fixtures/voice_commands.jsonl").read_text().splitlines()]
     orders = tuple(DayOrder(**o) for o in json.loads((ROOT / "tests/fixtures/voice_orders.json").read_text()))
-    intent = VoiceIntent(ModelRuntime(ModelSettings("ollama", MODEL, 60), mode=MODE), LaneStatus("voice"))
+    intent = VoiceIntent(ModelRuntime(ModelSettings("ollama", MODEL, 60), mode=MODE), IntentStatus("voice"))
     rows, latencies, kinds = [], [], Counter()
     for case in cases:
         start = time.monotonic()

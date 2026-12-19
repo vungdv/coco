@@ -23,7 +23,7 @@ from assistant.order_assistant.preorder import PreorderConfig, PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.checks import Rejected, Valid, parse_qty, parse_stated_qty, validate
 from assistant.order_assistant.preorder.prompt import ParsedAnswer, parse_answer, system_prompt
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.shared.model_adapter import (
     ModelInvalid,
     ModelRuntime,
@@ -201,7 +201,7 @@ def scripted(text: str) -> tuple[Callable, list]:
         return ModelResponse(parts=[TextPart(text)])
 
     runtime = ModelRuntime(ModelSettings("ollama", "qwen", 5), FunctionModel(answer))
-    intent = PreorderIntent(runtime, LaneStatus("zalo"))
+    intent = PreorderIntent(runtime, IntentStatus("zalo"))
 
     def classify() -> ParsedAnswer:
         case = PreorderCase(message(text="x"), created=MON)
@@ -621,7 +621,8 @@ class FakeAnswerModel:
 
 def test_given_a_model_when_classify_then_prompt_and_text_go_to_it_without_sender():  # 9.5, 9.6
     model = FakeAnswerModel({"tool": "record_order", "qty": 2})
-    result = extract_now(PreorderIntent(model, LaneStatus("zalo")), message(sender="Chị Lan-SENDER", text="mai 2 phần"))
+    intent = PreorderIntent(model, IntentStatus("zalo"))
+    result = extract_now(intent, message(sender="Chị Lan-SENDER", text="mai 2 phần"))
     assert isinstance(result, OrderExtracted)
     ((system, user),) = model.calls
     assert "mai 2 phần" in user and "SENDER" not in system + user
@@ -636,7 +637,7 @@ def test_given_a_model_when_classify_then_prompt_and_text_go_to_it_without_sende
     ],
 )
 def test_given_adapter_failures_then_the_intent_maps_them_to_failure_kinds(exc, kind):  # 9.7-9.9
-    assert extract_now(PreorderIntent(FakeAnswerModel(exc), LaneStatus("zalo")), message()).kind is kind
+    assert extract_now(PreorderIntent(FakeAnswerModel(exc), IntentStatus("zalo")), message()).kind is kind
 
 
 def test_config_provider_defaults_and_validation():  # 9.2-9.4

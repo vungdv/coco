@@ -26,7 +26,7 @@ from assistant.order_assistant import RetryableFailure
 from assistant.order_assistant.preorder import PreorderConfig, PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.reading import read_line
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.shared.model_adapter import (
     ModelInvalid,
     ModelTimeout,
@@ -91,7 +91,7 @@ def run_case(intent: PreorderIntent, case: dict) -> dict:
 def evaluate(config: PreorderConfig | None = None) -> list[dict]:
     config = config or PreorderConfig.from_env()
     intent = PreorderIntent(
-        create_model_runtime(config.model_settings), LaneStatus("fixtures"), max_days_ahead=config.max_days_ahead
+        create_model_runtime(config.model_settings), IntentStatus("fixtures"), max_days_ahead=config.max_days_ahead
     )
     return [run_case(intent, c) for c in load_cases()]
 

@@ -35,7 +35,7 @@ from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
-from assistant.order_assistant.status import PipelineStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
@@ -82,7 +82,7 @@ class ScriptedIntent(PreorderIntent):
         FailureKind.PERMANENT: ModelInvalid,
     }
 
-    def __init__(self, status: PipelineStatus, **kwargs) -> None:
+    def __init__(self, status: IntentStatus, **kwargs) -> None:
         super().__init__(self, status, **kwargs)  # it is its own model: `ask` below
         self.script: dict[str, list[object]] = {}
         self.calls: list[str] = []
@@ -174,7 +174,7 @@ class Rig:
         self.q.publish = lambda queue, event: (self.published.setdefault(event.id, event), publish(queue, event))[1]
         self.delays: list[float] = []
         self.status: list[str] = []
-        self.board = PipelineStatus(lambda: self.queued, self.status.append)
+        self.board = IntentStatus("zalo", self.status.append)
         self.ext = ScriptedIntent(self.board, include_own_messages=include_own_messages)
         self.ended = Ended([self.ext])
         self.pub = FakePublisher()
@@ -474,7 +474,7 @@ def test_revoked_key_shows_unauthorized_closes_nothing_and_recovers_AC25(rig, st
     assert rig.board.state is PipelineState.PUBLISHER_UNAUTHORIZED
     assert rig.closed == [] and rig.no_order == []
     assert any("PUBLISHER_UNAUTHORIZED" in r.getMessage() for r in caplog.records)
-    assert any("pipeline=PUBLISHER_UNAUTHORIZED" in s for s in rig.status)
+    assert any(s == "zalo=PUBLISHER_UNAUTHORIZED" for s in rig.status)
     rig.pub.default = 201  # key fixed
     rig.fire()
     assert rig.closed == ["a", "b"] and rig.board.state is PipelineState.OK
@@ -571,11 +571,13 @@ def test_given_an_event_that_is_not_a_zalo_message_then_it_is_settled_failed(rig
     assert rig.no_order == [("x", "invalid event", "failed")]
 
 
-def test_status_line_counts_the_events_waiting_in_the_queue(rig):
-    """Risk: the owner cannot see a backlog building up (preorder 8.1)."""
-    rig.pub.default = 503
-    rig.receive(msg("a"), msg("b"), msg("c"))
-    assert rig.status[-1] == "pipeline=PUBLISHER_UNAVAILABLE queued=3"
+def test_given_an_outage_then_the_status_line_shows_it_once_and_shows_the_recovery(rig):
+    """Risk: the owner does not see a failure, or sees it again at every retry (preorder 8.1)."""
+    rig.pub.script["a"] = [503, 503, 201]
+    rig.receive(msg("a"))
+    rig.fire()
+    rig.fire()
+    assert rig.status == ["zalo=PUBLISHER_UNAVAILABLE", "zalo=OK"]
 
 
 def test_given_a_message_arriving_during_a_model_call_then_it_waits_its_turn(rig):

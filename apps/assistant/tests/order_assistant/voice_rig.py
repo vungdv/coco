@@ -21,7 +21,7 @@ from assistant.contracts.voice_command import COMMAND_V1, SOURCE, Command
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant import OrderAssistant, Runner
-from assistant.order_assistant.status import LaneStatus
+from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.prompt import VoiceAnswer
 from assistant.order_assistant.voice.types import Parsed
@@ -88,7 +88,7 @@ class VoiceRig:
     ) -> None:
         self.queue = queue if queue is not None else InMemoryEventQueue()
         self.source, self._clock = source, clock
-        status = LaneStatus("voice", on_status)
+        status = IntentStatus("voice", on_status)
         intent = VoiceIntent(ScriptedModel(model), status)
         self.ended = Ended([intent])
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone

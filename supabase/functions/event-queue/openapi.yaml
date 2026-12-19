@@ -103,7 +103,7 @@ paths:
   /event-queue/depth:
     get:
       operationId: queueDepth
-      summary: Events of one queue, ready or leased. For the status line; not part of the queue interface.
+      summary: Events of one queue, ready or leased. For tests and monitoring; not part of the queue interface.
       parameters:
         - { name: queue, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
       responses:

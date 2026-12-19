@@ -143,7 +143,7 @@ def test_given_a_cap_below_the_configured_timeout_then_the_post_waits_at_most_th
     p.publish_now(ORDER, timeout=0.5)
     p.publish_now(ORDER, timeout=9)
     p.publish_now(ORDER)
-    assert s.timeouts == [0.5, 2, 2]
+    assert [read for _connect, read in s.timeouts] == [0.5, 2, 2]
 
 
 def test_secrets_and_text_are_never_logged(sb, caplog):

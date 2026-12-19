@@ -40,6 +40,7 @@ Option 2.
 
 - Good: a hang can be told from an outage, and a monitor can alert on either ([TD-5](../risks.md)).
 - Good: a second Assistant started by mistake on the same computer stops at once.
+- Bad: the longest honest step is an estimate. A connection to Supabase may take 5 seconds for each address of its host, but no timeout limits the name lookup. A very slow lookup, or a host with very many silent addresses, can still look like a hang ([numbers](../../specs/order-intake/2.design.md#health-check)).
 - Bad: nothing asks yet. Until a monitor or supervisor is set up, the owner asks by hand.
 - Bad: `/readyz` does not see a hosted model's wrong name (ADR-0032). The `pipeline_state` log line does.
 - Bad: to run in a container, the address must become a setting, because the probe comes from outside.

@@ -19,9 +19,10 @@ from collections.abc import Callable, Iterable
 from assistant.contracts.queues import READER_STATE
 from assistant.contracts.reader_state import to_state
 from assistant.events import ReaderState
-from assistant.intake_queue import CloudEvent, EventQueue, StateError
+from assistant.intake_queue import CloudEvent, EventQueue, QueueUnreachable, StateError
 from assistant.order_assistant.intent import Status
 from assistant.order_assistant.worker import Dropped, OrderAssistant, Retry
+from assistant.shared.retry import RetryPolicy
 from assistant.shared.trace_context import trace_id
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,10 @@ class Runner:
         self.statuses, self._on_reader = tuple(statuses), on_reader
         self.tick_seconds, self.stop_timeout_seconds = tick_seconds, stop_timeout_seconds
         self.reader_fresh_seconds, self._now = reader_fresh_seconds, now
+        self.outage_policy = (
+            RetryPolicy()
+        )  # the wait between asks while the queue is unreachable: 2 s doubling, at most 60 s
+        self._outage = {"watch": 0, "work": 0}  # failures in a row, one count per thread
         self._stopping = False
         self._error: BaseException | None = None
         self.worker_thread: threading.Thread | None = None
@@ -81,7 +86,7 @@ class Runner:
     def watch(self, wait: float = 0) -> bool:
         """Take the reader state that waits, waiting up to `wait` seconds for one, show it if it is recent, and ack it.
         False when none waits. A state that is not one is logged and acked."""
-        d = self.queue.consume([READER_STATE], wait=wait)
+        d = self._consume([READER_STATE], wait, "watch")
         if d is None:
             return False
         try:
@@ -94,6 +99,29 @@ class Runner:
             self._on_reader(state)
         self.queue.ack(d)
         return True
+
+    def _consume(self, queues: Iterable[str], wait: float, thread: str) -> CloudEvent | None:
+        """`queue.consume`, except that an unreachable queue is waited out, not fatal: it logs, waits as the policy says
+        (a stop ends the wait) and returns None, so the caller asks again. A consume lost on the way is safe to repeat:
+        an event it took is ready again when its lease ends. A bad key still raises, and stops the run."""
+        try:
+            d = self.queue.consume(list(queues), wait=wait)
+        except QueueUnreachable as e:
+            self._outage[thread] += 1
+            delay = self.outage_policy.delay(self._outage[thread])
+            log.warning(
+                "queue_unreachable thread=%s failures=%d retry_in=%.0fs error=%s",
+                thread,
+                self._outage[thread],
+                delay,
+                e,
+            )
+            self._stop_event.wait(delay)
+            return None
+        if self._outage[thread]:
+            log.info("queue_reachable thread=%s after_failures=%d", thread, self._outage[thread])
+            self._outage[thread] = 0
+        return d
 
     def _age(self, d: CloudEvent) -> float:
         return self._now() - d.time.timestamp() if d.time else float("inf")
@@ -113,7 +141,7 @@ class Runner:
         """Write the outcomes that wait, then take the event that is due, waiting up to `wait` seconds for one, and try
         it once. False when none is due."""
         self.assistant.journal.drain()
-        d = self.queue.consume(self.assistant.queues, wait=wait)
+        d = self._consume(self.assistant.queues, wait, "work")
         if d is None:
             return False
         self._current, self._released = d, False

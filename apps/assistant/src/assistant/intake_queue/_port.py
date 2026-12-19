@@ -26,6 +26,12 @@ class QueueUnavailable(RuntimeError):
     Only an adapter whose store is remote raises it."""
 
 
+class QueueUnreachable(QueueUnavailable):
+    """The queue could not be reached or answered with a failure that may pass by itself (a dropped connection, a
+    timeout, 408, 429, 5xx). A caller that can wait may try again; a bad key (401, 403, 404) stays a plain
+    `QueueUnavailable`."""
+
+
 class EventQueue(Protocol):
     """Broker-agnostic message queue interface."""
 

@@ -138,6 +138,29 @@ def test_given_a_network_error_then_the_queue_is_unavailable_and_the_key_is_not_
     assert "secret-key" not in str(e.value)
 
 
+def test_given_a_pooled_connection_the_server_closed_when_consuming_then_it_asks_again(monkeypatch):
+    """Risk: one dropped idle connection (RemoteDisconnected) ends the whole Assistant."""
+    monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
+    q, s = queue(requests.ConnectionError("closed"), requests.ConnectionError("closed"), taken())
+    assert q.consume(["a"]) is not None and len(s.calls) == 3
+
+
+def test_given_a_connection_that_stays_broken_when_consuming_then_the_queue_is_unavailable(monkeypatch):
+    monkeypatch.setattr("assistant.intake_queue._supabase.CONNECTION_RETRY_SECONDS", 0)
+    q, s = queue(*[requests.ConnectionError("closed")] * 3)
+    with pytest.raises(QueueUnavailable):
+        q.consume(["a"])
+    assert len(s.calls) == 3
+
+
+def test_given_a_publish_whose_connection_broke_then_it_is_not_asked_again():
+    """Risk: a publish that did arrive is sent twice."""
+    q, s = queue(requests.ConnectionError("closed"), Resp(201))
+    with pytest.raises(QueueUnavailable):
+        q.publish("a", CloudEvent.from_dict(WIRE))
+    assert len(s.calls) == 1
+
+
 def test_given_a_request_the_api_refuses_then_value_error_and_not_unavailable():
     """Risk: a bad event is retried for ever as if the service were down."""
     q, _ = queue(Resp(422))

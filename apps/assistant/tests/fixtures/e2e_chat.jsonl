@@ -5,8 +5,8 @@
 {"key": "g5/4", "sender": "Hùng", "is_self": false, "text": "mai lấy 2 phần", "sent_at": "2026-11-23T09:03:00+07:00", "expect": {"order": {"who": "Hùng", "qty": 2, "date": "2026-11-24"}}}
 {"key": "g5/5", "sender": "Hùng", "is_self": false, "text": "hôm qua mình đặt 2 phần", "sent_at": "2026-11-23T09:04:00+07:00", "expect": {"order": {"who": "Hùng", "op": "note", "qty": null, "date": "2026-11-23"}}}
 {"key": "g5/6", "sender": "Mai", "is_self": false, "text": "mai 2 phần, kia 1 phần", "sent_at": "2026-11-23T09:05:00+07:00", "expect": {"order": {"who": "Mai", "op": "note", "qty": null, "date": "2026-11-23"}}}
-{"key": "g5/7", "sender": "", "is_self": true, "text": "chị Lan 2 phần", "sent_at": "2026-11-23T09:06:00+07:00", "expect": {"audit": "skipped"}}
-{"key": "g5/8", "sender": "", "is_self": false, "text": "2 phần", "sent_at": "2026-11-23T09:07:00+07:00", "expect": {"audit": "skipped"}}
+{"key": "g5/7", "sender": "", "is_self": true, "text": "chị Lan 2 phần", "sent_at": "2026-11-23T09:06:00+07:00", "expect": {"no_order": "skipped"}}
+{"key": "g5/8", "sender": "", "is_self": false, "text": "2 phần", "sent_at": "2026-11-23T09:07:00+07:00", "expect": {"no_order": "skipped"}}
 {"key": "g5/9", "sender": "Lan", "is_self": false, "text": "thứ sáu 1 phần", "sent_at": "2026-11-23T09:08:00+07:00", "expect": {"order": {"who": "Lan", "qty": 1, "date": "2026-11-27"}}}
 {"key": "g5/10", "sender": "Lan", "is_self": false, "text": "đã nhận 2 phần rồi nhé", "sent_at": "2026-11-23T09:09:00+07:00", "expect": {"order": {"who": "Lan", "op": "note", "qty": null, "date": "2026-11-23"}}}
 {"key": "g5/11", "sender": "Tú", "is_self": false, "text": "28/11 đặt 2 phần", "sent_at": "2026-11-23T09:10:00+07:00", "expect": {"order": {"who": "Tú", "qty": 2, "date": "2026-11-28"}}}

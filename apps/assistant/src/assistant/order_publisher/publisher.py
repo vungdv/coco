@@ -114,7 +114,7 @@ _ERROR_CODE = frozenset({NO_OPEN_ORDER, "idempotency_conflict"})
 
 
 def _problem_error(resp: requests.Response) -> str | None:
-    """The `error` code of a Problem Details body, only when it is a known code (it goes to the audit log)."""
+    """The `error` code of a Problem Details body, only when it is a known code (it goes to the log)."""
     try:
         body = resp.json()
     except ValueError:

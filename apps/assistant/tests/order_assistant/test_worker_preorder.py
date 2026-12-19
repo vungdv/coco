@@ -2,8 +2,8 @@
 in-memory event queue, the real Zalo adapter, the real `zalo` intent (only its model call and reading are scripted)
 and a fake Order API. AC-4, AC-6, AC-7, AC-23, AC-24, AC-25.
 
-Messages go in through the Zalo adapter, as the reader sends them; "closed" is the order the journal got the outcomes
-in, and `audit_rows` are the outcomes that made no order (order-intake 2.1).
+Messages go in through the Zalo adapter, as the reader sends them; "closed" is the order the messages
+ended in, and `no_order` are the outcomes that made no order (order-intake 2.1).
 """
 
 from __future__ import annotations
@@ -31,13 +31,13 @@ from assistant.events import (
 )
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import PipelineStatus
 from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
+from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
 
 SENT = datetime(2026, 11, 23, 9, 0, tzinfo=VN_TZ)
@@ -172,16 +172,15 @@ class Rig:
         self.waiting = False  # a retry's wait has begun: `drain` stops there, `fire` goes on
         publish = self.q.publish
         self.q.publish = lambda queue, event: (self.published.setdefault(event.id, event), publish(queue, event))[1]
-        self.journal = MemoryJournalStore()
         self.delays: list[float] = []
         self.status: list[str] = []
         self.board = PipelineStatus(lambda: self.queued, self.status.append)
         self.ext = ScriptedIntent(self.board, include_own_messages=include_own_messages)
+        self.ended = Ended([self.ext])
         self.pub = FakePublisher()
         self.assistant = OrderAssistant(
             [self.ext],
             self.pub,
-            Journal(self.q, self.journal, clock=self.clock),
             max_attempts=max_attempts,
             clock=self.clock,
         )
@@ -199,11 +198,13 @@ class Rig:
 
     @property
     def closed(self) -> list[str]:
-        """The keys of the outcomes the journal has, in the order they came."""
-        return [short(k) for _, k in self.journal.rows]
+        """The keys of the messages that ended, in that order."""
+        return [short(k) for _, k, _ in self.ended.all]
 
     def outcome(self, k: str) -> Outcome:
-        return self.journal.rows[("zalo", key(k))][0].outcome
+        found = self.ended.outcome("zalo", key(k))
+        assert found is not None
+        return found
 
     def _wait(self, seconds: float) -> None:
         """The runner's wait before a retry: the fake clock goes on by it."""
@@ -243,7 +244,7 @@ class Rig:
         return Rec(state, self.assistant.state.attempts((event.source, event.id)), event)
 
     @property
-    def audit_rows(self):
+    def no_order(self):
         rows = []
         for k in self.closed:
             o = self.outcome(k)
@@ -265,7 +266,7 @@ def test_given_an_order_message_then_it_is_extracted_published_then_settled_done
     rig.receive(msg("a"))
     assert rig.ext.calls == ["a"] and rig.pub.calls == ["a"] and rig.closed == ["a"]
     assert rig.outcome("a") == Outcome(OutcomeStatus.DONE, "", "order-a") and rig.rec("a").state == "done"
-    assert rig.audit_rows == [] and rig.queued == 0
+    assert rig.no_order == [] and rig.queued == 0
 
 
 def test_given_a_voice_command_in_the_queue_then_it_is_neither_read_as_zalo_nor_counted():
@@ -317,18 +318,40 @@ def test_given_a_message_then_its_trace_reaches_the_publisher_and_the_settle_log
     assert "Mai" not in line and SECRET_TEXT not in line
 
 
+@pytest.mark.parametrize(
+    ("script", "status", "reason"),
+    [("none", "not_an_order", "receipt"), (FailureKind.PERMANENT, "failed", "extractor: invalid output: boom")],
+)
+def test_given_a_message_that_makes_no_order_then_the_log_names_its_key_status_and_reason(
+    rig, caplog, script, status, reason
+):
+    """Risk: the message leaves no trace, because the log line is its only record (order-intake 2.1, ADR-0030)."""
+    rig.ext.script["a"] = [script]
+    with caplog.at_level(logging.INFO):
+        rig.receive(msg("a"))
+    [line] = [r.getMessage() for r in caplog.records if "event_settled" in r.getMessage()]
+    assert f"key={key('a')}" in line and f"status={status}" in line and f"reason={reason}" in line
+    assert "Mai" not in line and SECRET_TEXT not in line
+
+
+def test_given_a_message_that_wants_no_answer_then_its_outcome_is_published_to_no_queue(rig):
+    """Risk: outcomes nobody reads pile up in Supabase, where an event goes only when it is acked (ADR-0030)."""
+    rig.receive(msg("a"))
+    assert rig.closed == ["a"] and set(rig.published) == {key("a")}
+
+
 def test_not_an_order_is_recorded_then_closed(rig):
     rig.ext.script["a"] = ["none"]
     rig.receive(msg("a"))
     assert rig.pub.calls == [] and rig.closed == ["a"]
-    assert rig.audit_rows == [("a", "receipt", "not_an_order")]
+    assert rig.no_order == [("a", "receipt", "not_an_order")]
     assert rig.rec("a").event.time == SENT  # the created time stays (order-intake 2.1)
 
 
 def test_permanent_extract_failure_is_recorded_and_closed(rig):
     rig.ext.script["a"] = [FailureKind.PERMANENT]
     rig.receive(msg("a"), msg("b"))
-    assert rig.closed == ["a", "b"] and rig.audit_rows == [("a", "extractor: invalid output: boom", "failed")]
+    assert rig.closed == ["a", "b"] and rig.no_order == [("a", "extractor: invalid output: boom", "failed")]
     assert not rig.retry_waits
 
 
@@ -336,7 +359,7 @@ def test_permanent_extract_failure_is_recorded_and_closed(rig):
 def test_permanent_publish_failure_is_recorded_and_closed(rig, status):
     rig.pub.script["a"] = [status]
     rig.receive(msg("a"))
-    assert rig.closed == ["a"] and rig.audit_rows == [("a", f"publisher {status}", "failed")]
+    assert rig.closed == ["a"] and rig.no_order == [("a", f"publisher {status}", "failed")]
     assert rig.board.state is PipelineState.OK
 
 
@@ -348,7 +371,7 @@ def test_change_with_no_open_order_is_stored_as_a_note_and_closed_AZ5_AZ6_2_6(ri
         rig.receive(msg("a"), msg("b"))
     assert rig.pub.calls == ["a", "b"] and rig.closed == ["a", "b"]  # one request each, the queue moves on
     assert rig.pub.ops == [Op.SET, Op.ADD]
-    assert rig.audit_rows == []  # done: the message is on the customer's order
+    assert rig.no_order == []  # done: the message is on the customer's order
     assert rig.board.state is PipelineState.OK and not rig.retry_waits
     line = next(r.getMessage() for r in caplog.records if "order_unclear" in r.getMessage())
     assert line == f"order_unclear key={key('a')} reason=no_open_order op=set" and SECRET_TEXT not in line
@@ -357,7 +380,7 @@ def test_change_with_no_open_order_is_stored_as_a_note_and_closed_AZ5_AZ6_2_6(ri
 def test_note_is_published_and_closed_4_10(rig):
     rig.ext.script["a"] = [Op.NOTE]
     rig.receive(msg("a"))
-    assert rig.pub.calls == ["a"] and rig.closed == ["a"] and rig.audit_rows == []
+    assert rig.pub.calls == ["a"] and rig.closed == ["a"] and rig.no_order == []
 
 
 def test_note_the_ledger_did_not_apply_is_recorded_not_applied_and_not_sent_again_4_10(rig, caplog):
@@ -367,7 +390,7 @@ def test_note_the_ledger_did_not_apply_is_recorded_not_applied_and_not_sent_agai
     with caplog.at_level(logging.WARNING):
         rig.receive(msg("a"))
     assert rig.pub.ops == [Op.NOTE] and rig.closed == ["a"]
-    assert rig.audit_rows == [("a", "no_open_order", "not_applied")]
+    assert rig.no_order == [("a", "no_open_order", "not_applied")]
     line = next(r.getMessage() for r in caplog.records if "order_not_applied" in r.getMessage())
     assert "op=note" in line and SECRET_TEXT not in line
 
@@ -375,7 +398,7 @@ def test_note_the_ledger_did_not_apply_is_recorded_not_applied_and_not_sent_agai
 def test_idempotency_conflict_is_a_permanent_failure_AZ11(rig):
     rig.pub.script["a"] = ["conflict"]
     rig.receive(msg("a"))
-    assert rig.closed == ["a"] and rig.audit_rows == [("a", "publisher 409: idempotency_conflict", "failed")]
+    assert rig.closed == ["a"] and rig.no_order == [("a", "publisher 409: idempotency_conflict", "failed")]
 
 
 # --- retries and failures -------------------------------------------------------------------------------------------
@@ -400,14 +423,14 @@ def test_per_message_failure_retries_with_backoff_then_gives_up_at_cap_AC24(rig)
     assert rig.ext.calls == ["a"] * 5 + ["b"]
     assert rig.delays == [2, 4, 8, 16]
     assert rig.closed == ["a", "b"]  # the next message is processed after the cap
-    assert rig.audit_rows == [("a", "extractor: boom", "retry_cap")]
+    assert rig.no_order == [("a", "extractor: boom", "retry_cap")]
 
 
 def test_per_message_failure_that_recovers_is_not_recorded(rig):
     rig.ext.script["a"] = [FailureKind.PER_MESSAGE, "order"]
     rig.receive(msg("a"))
     rig.fire()
-    assert rig.closed == ["a"] and rig.audit_rows == []
+    assert rig.closed == ["a"] and rig.no_order == []
 
 
 def test_newer_messages_are_held_behind_a_retry(rig):
@@ -427,7 +450,7 @@ def test_systemic_extractor_failure_pauses_without_closing_or_counting(rig):
         assert rig.closed == [] and rig.rec("a").attempts == 0
         rig.fire()
     assert rig.delays == [2, 4, 8, 16, 32, 60, 60, 60]  # capped, never gives up
-    assert rig.closed == ["a", "b"] and rig.audit_rows == []
+    assert rig.closed == ["a", "b"] and rig.no_order == []
     assert rig.board.state is PipelineState.OK
 
 
@@ -449,7 +472,7 @@ def test_revoked_key_shows_unauthorized_closes_nothing_and_recovers_AC25(rig, st
         for _ in range(7):  # more than MAX_ATTEMPTS: systemic failures are not counted
             rig.fire()
     assert rig.board.state is PipelineState.PUBLISHER_UNAUTHORIZED
-    assert rig.closed == [] and rig.audit_rows == []
+    assert rig.closed == [] and rig.no_order == []
     assert any("PUBLISHER_UNAUTHORIZED" in r.getMessage() for r in caplog.records)
     assert any("pipeline=PUBLISHER_UNAUTHORIZED" in s for s in rig.status)
     rig.pub.default = 201  # key fixed
@@ -468,7 +491,7 @@ def test_given_a_bug_while_reading_then_it_counts_a_try_and_the_message_is_not_l
     rig.receive(msg("a"))
     assert rig.rec("a").attempts == 1 and rig.closed == []
     rig.fire()
-    assert rig.closed == ["a"] and rig.audit_rows == []
+    assert rig.closed == ["a"] and rig.no_order == []
 
 
 def test_given_a_bug_in_the_order_api_client_then_the_send_is_retried_without_counting_a_try(rig):
@@ -512,13 +535,13 @@ def test_duplicate_key_is_published_and_handled_twice_AC4(rig):
 
     rig.ext.script["a"] = [read_again_while_handling]
     rig.receive(msg("a"))
-    assert rig.pub.calls == ["a", "a", "a", "b", "b"] and rig.closed == ["a", "b"]
+    assert rig.pub.calls == ["a", "a", "a", "b", "b"] and rig.closed == ["a", "a", "a", "b", "b"]
 
 
 def test_own_message_is_skipped_recorded_and_closed_AC23(rig):
     rig.receive(msg("a", sender="Chủ quán", is_self=True))
     assert rig.ext.calls == [] and rig.closed == ["a"]
-    assert rig.audit_rows == [("a", "own message", "skipped")]
+    assert rig.no_order == [("a", "own message", "skipped")]
 
 
 def test_own_message_is_processed_when_configured():
@@ -530,7 +553,7 @@ def test_own_message_is_processed_when_configured():
 @pytest.mark.parametrize("sender", ["", "   "])
 def test_nameless_sender_is_skipped(rig, sender):
     rig.receive(msg("a", sender=sender))
-    assert rig.ext.calls == [] and rig.audit_rows == [("a", "no sender name", "skipped")]
+    assert rig.ext.calls == [] and rig.no_order == [("a", "no sender name", "skipped")]
 
 
 def test_given_many_skipped_messages_then_they_are_settled_without_deep_recursion(rig):
@@ -545,7 +568,7 @@ def test_given_an_event_that_is_not_a_zalo_message_then_it_is_settled_failed(rig
         "inbox.zalo", CloudEvent(id=key("x"), source="/channels/zalo/g1", type="intake.zalo.message.v1", data="junk")
     )
     rig.drain()
-    assert rig.audit_rows == [("x", "invalid event", "failed")]
+    assert rig.no_order == [("x", "invalid event", "failed")]
 
 
 def test_status_line_counts_the_events_waiting_in_the_queue(rig):

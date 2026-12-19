@@ -1,6 +1,6 @@
 # ADR-0026: The event queue lives in Supabase, and voice commands use it
 
-- Status: Accepted
+- Status: Accepted; the journal it keeps is removed by [ADR-0030](0030-the-assistant-keeps-no-journal.md)
 - Date: 2026-12-18
 - Supersedes: the queue half of [ADR-0007](0007-voice-commands-go-through-a-queue-and-the-assistant.md) (the `voice_commands` table and the Voice Command API). Amends [ADR-0021](0021-intake-queue-is-a-generic-event-queue.md) (where the queue lives).
 

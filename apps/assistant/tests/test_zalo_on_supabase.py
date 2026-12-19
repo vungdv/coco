@@ -10,13 +10,12 @@ from __future__ import annotations
 
 import pytest
 
-from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.events import FailureKind, Order, OrderPublished, PublishFailed
 from assistant.intake_queue import SupabaseEventQueue
-from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.status import PipelineStatus
+from tests.ended import Ended
 from tests.test_restart import Crash, Ledger, Model, ScriptedIntent, msg
 from tests.zalo_side import ZaloChannel
 
@@ -24,9 +23,8 @@ pytestmark = pytest.mark.supabase
 
 
 class Process:
-    def __init__(self, supabase, model: Model, ledger: Ledger, store: MemoryJournalStore | None = None) -> None:
+    def __init__(self, supabase, model: Model, ledger: Ledger) -> None:
         self.q = SupabaseEventQueue(supabase.url, supabase.api_key, poll_interval=0.05)
-        self.store = store or MemoryJournalStore()
 
         class Publisher:
             def publish_now(self, o: Order, traceparent: str | None = None, *, timeout: float | None = None):
@@ -35,9 +33,9 @@ class Process:
                     return OrderPublished(o.key)
                 return PublishFailed(o.key, FailureKind.PERMANENT, status, "idempotency_conflict")
 
-        self.assistant = OrderAssistant(
-            [ScriptedIntent(model, PipelineStatus(lambda: 0))], Publisher(), Journal(self.q, self.store)
-        )
+        intent = ScriptedIntent(model, PipelineStatus(lambda: 0))
+        self.ended = Ended([intent])
+        self.assistant = OrderAssistant([intent], Publisher())
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q)
 
@@ -55,9 +53,9 @@ class Process:
             pass
 
     def outcome(self, key: str) -> tuple[str, str] | None:
-        """The journal's row for the input: (status, reason)."""
-        row = self.store.rows.get(("zalo", f"g1/{key}"))
-        return None if row is None else (row[0].outcome.status, row[0].outcome.reason)
+        """How the input last ended in this process: (status, reason)."""
+        found = self.ended.outcome("zalo", f"g1/{key}")
+        return None if found is None else (found.status, found.reason)
 
     def stop(self) -> None:
         self.q.shutdown()
@@ -83,7 +81,7 @@ def test_given_zalo_messages_published_to_supabase_then_each_is_handled_once_and
     p.read(msg("a"), msg("b"), msg("c"))
     assert one_line_each(ledger, "a", "b")
     assert p.outcome("a") == ("done", "") and p.outcome("c") == (OutcomeStatus.NOT_AN_ORDER, "receipt")
-    assert p.q.depth("inbox.zalo") == 0 and p.q.depth("journal") == 0
+    assert p.q.depth("inbox.zalo") == 0
     p.stop()
 
 
@@ -108,25 +106,13 @@ def test_given_the_process_dies_mid_event_when_the_lease_runs_out_then_the_next_
 def test_given_messages_read_again_after_a_restart_then_no_second_line_is_made(supabase):
     """Risk: the backfill after a restart writes a second line for each message of the last hour. The queue keeps no
     keys, so each is handled again, and the ledger refuses the changed line (409) without a second one."""
-    model, ledger, store = Model(), Ledger(), MemoryJournalStore()
-    p1 = Process(supabase, model, ledger, store)
+    model, ledger = Model(), Ledger()
+    p1 = Process(supabase, model, ledger)
     p1.read(msg("a"), msg("b"))
     p1.stop()
-    p2 = Process(supabase, model, ledger, store)
+    p2 = Process(supabase, model, ledger)
     p2.read(msg("a"), msg("b"))
     assert sorted(k for _s, k in ledger.lines) == ["g1/a", "g1/b"]  # still one line each
-    assert p2.outcome("a") == ("done", "")  # the journal keeps its first row
+    assert p1.outcome("a") == ("done", "")
+    assert p2.outcome("a") == (OutcomeStatus.FAILED, "publisher 409: idempotency_conflict")  # the first line stands
     p2.stop()
-
-
-def test_given_a_message_published_then_the_event_in_supabase_is_the_one_the_journal_reads_back(supabase):
-    """Risk: the outcome event is stored changed, so the journal cannot read it (the audit view breaks)."""
-    model, ledger = Model(), Ledger()
-    model.not_orders.add("g1/a")
-    p = Process(supabase, model, ledger)
-    p.assistant.journal.drain = lambda: 0  # type: ignore[method-assign]  # leave the outcome in the queue
-    p.read(msg("a"))
-    event = p.q.consume(["journal"])
-    reported = from_event(event)
-    assert (reported.channel, reported.key, reported.outcome.status) == ("zalo", "g1/a", OutcomeStatus.NOT_AN_ORDER)
-    p.stop()

@@ -13,7 +13,7 @@
 
 Workers AI by status: 401, 403, 404, 429, 502, 503, 504 unavailable; 408 and other 5xx timeout; other invalid.
 No other provider is ever tried (ADR-0018, no fallback). The messages are fixed words and status codes, never the
-provider's text, so a token or message text in an error body cannot reach a log or an audit reason.
+provider's text, so a token or message text in an error body cannot reach a log or an outcome's reason.
 """
 
 from __future__ import annotations

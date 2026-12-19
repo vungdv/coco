@@ -1,5 +1,5 @@
 """The outcomes an intent can settle an event with (order-intake 2.2, 2.design.md "Outcomes"). The statuses are
-`contracts.outcome_status.OutcomeStatus`; every one but `done` is in the audit view. `retry_cap` is the
+`contracts.outcome_status.OutcomeStatus`; each goes to the `event_settled` log line. `retry_cap` is the
 Order Assistant's own, when it gives an input up. Reasons are fixed codes, never text or a name."""
 
 from __future__ import annotations

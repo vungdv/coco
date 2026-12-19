@@ -190,7 +190,7 @@ def test_given_the_order_service_is_down_for_several_tries_then_no_try_is_counte
     api = Api(command())
     w, _ = lane(api, Model(clock, TOTAL), Ledger(clock, down, down, down), clock, max_attempts=3)
     w.run_once()
-    assert api.finished[0][:2] == ("c1", "done") and w.journal.rows[("voice", "c1")][0].outcome.status.value == "done"
+    assert api.finished[0][:2] == ("c1", "done") and w.ended.outcome("voice", "c1").status.value == "done"
 
 
 def test_given_a_voice_command_waits_for_its_retry_then_no_zalo_event_is_taken():
@@ -214,7 +214,7 @@ def test_given_the_model_keeps_timing_out_then_the_queue_dead_letters_it_and_the
     w.run_once()
     assert api.finished == [("c1", "failed", {"error": "assistant_error", "detail": "model timeout"})]
     assert q.depth("inbox.voice") == 0
-    assert w.journal.rows[("voice", "c1")][0].outcome.status is OutcomeStatus.RETRY_CAP
+    assert w.ended.outcome("voice", "c1").status is OutcomeStatus.RETRY_CAP
 
 
 def test_given_a_bug_while_handling_then_the_command_is_reported_failed_not_left_working():
@@ -257,7 +257,7 @@ def test_given_a_clean_stop_during_a_slow_model_call_then_the_command_is_finishe
     release.set()
     w.stop()
     assert not w.running and len(ledger.sent) == 1
-    assert q.depth("inbox.voice") == 0 and len(w.journal.rows) == 1
+    assert q.depth("inbox.voice") == 0 and len(w.ended.all) == 1
 
 
 def test_given_a_clean_stop_while_a_command_waits_for_its_retry_then_it_stays_queued_with_no_try_counted():

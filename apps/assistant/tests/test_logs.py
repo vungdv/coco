@@ -29,8 +29,8 @@ def test_redact_filter_ignores_short_values():
     assert RedactSecrets(["", "ab"]).secrets == []
 
 
-def test_given_voice_hosted_then_its_token_is_redacted_and_hidden_from_repr(tmp_path):  # voice 9.7
-    c = Config.from_env(env(tmp_path, VOICE_LLM_PROVIDER="cloudflare", **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}))
+def test_given_voice_hosted_then_its_token_is_redacted_and_hidden_from_repr():  # voice 9.7
+    c = Config.from_env(env(VOICE_LLM_PROVIDER="cloudflare", **CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}))
     assert c.voice.cloudflare_api_token in c.secrets and "cf-TOKEN-1234" not in repr(c)
     assert len(c.secrets) == len(set(c.secrets))
     out = io.StringIO()

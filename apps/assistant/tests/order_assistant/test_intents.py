@@ -36,7 +36,6 @@ from assistant.events import (
 )
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
@@ -47,6 +46,7 @@ from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
 from assistant.shared.retry import RetryPolicy
+from tests.ended import Ended
 from tests.imports import resolved_imports
 from tests.order_assistant.voice_rig import VoiceRig, voice_event
 from tests.zalo_side import message_event as zalo_event
@@ -102,8 +102,10 @@ def voice(model) -> VoiceIntent:
 
 
 def order_assistant(q, intents, ledger, **kwargs) -> Runner:
-    """The Runner over `q` and an Order Assistant with its journal in memory: `outcome` reads it."""
-    return Runner(q, OrderAssistant(intents, ledger, Journal(q, MemoryJournalStore()), **kwargs))
+    """The Runner over `q` and an Order Assistant whose ended inputs are watched: `outcome` reads them."""
+    runner = Runner(q, OrderAssistant(intents, ledger, **kwargs))
+    runner.ended = Ended(intents)  # type: ignore[attr-defined]
+    return runner
 
 
 def put(q, event: CloudEvent) -> None:
@@ -117,7 +119,9 @@ def drain(runner: Runner) -> None:
 
 
 def outcome(runner: Runner, channel: str, key: str) -> Outcome:
-    return runner.assistant.journal.store.rows[(channel, key)][0].outcome
+    found = runner.ended.outcome(channel, key)  # type: ignore[attr-defined]
+    assert found is not None
+    return found
 
 
 RECORD = {"tool": "record_order", "qty": 2}
@@ -187,7 +191,7 @@ def test_given_an_event_of_a_type_no_intent_handles_then_it_is_logged_and_remove
     a = order_assistant(q, [zalo(Model(RECORD))], Ledger())
     with caplog.at_level(logging.ERROR):
         drain(a)
-    assert q.depth("inbox.zalo") == 0 and not a.assistant.journal.store.rows
+    assert q.depth("inbox.zalo") == 0 and not a.ended.all  # type: ignore[attr-defined]
     assert any("event_dropped reason=unknown_type type=intake.unknown.v1" in r.getMessage() for r in caplog.records)
 
 

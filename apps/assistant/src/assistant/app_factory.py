@@ -10,8 +10,6 @@ from assistant.config import Config
 from assistant.contracts.queues import inbox
 from assistant.contracts.zalo_message import CHANNEL as ZALO_CHANNEL
 from assistant.intake_queue import DepthQueue, SupabaseEventQueue
-from assistant.journal import Journal, SqliteJournalStore
-from assistant.journal.legacy import import_legacy_stores
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.status import LaneStatus, PipelineStatus
@@ -27,13 +25,11 @@ def build(
     on_status: Callable[[str], None] | None = None,
     queue: DepthQueue | None = None,
 ) -> App:
-    """Create the event queue, the journal, the intents and the Order Assistant, and wire them. The Zalo reader is
+    """Create the event queue, the intents and the Order Assistant, and wire them. The Zalo reader is
     another app (`apps/zalo-reader`): it reaches the Assistant only through the queue (ADR-0027)."""
     p = config.publisher
     if queue is None:  # the restaurant of the key; a test brings its own
         queue = SupabaseEventQueue(p.supabase_url, p.api_key, timeout=p.timeout_seconds)
-    store = SqliteJournalStore(config.pipeline.journal_db_path)
-    import_legacy_stores(store, config.pipeline.state_db_path, config.pipeline.audit_db_path)
     retry = RetryPolicy(max_seconds=config.pipeline.retry_max_backoff_seconds)  # every outbound call's
     publisher = SupabaseOrderPublisher(config.publisher)
 
@@ -49,7 +45,6 @@ def build(
     assistant = OrderAssistant(
         [voice, zalo],
         publisher,
-        Journal(queue, store),
         max_attempts=config.pipeline.max_attempts,
         retry=retry,
     )

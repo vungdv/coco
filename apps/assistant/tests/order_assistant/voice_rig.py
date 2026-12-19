@@ -1,5 +1,5 @@
 """The voice lane for tests, built from the production parts: the event queue, the `voice` intent, the Order Assistant,
-its journal and its runner. Only the board, the model and the Order API are fakes.
+and its runner. Only the board, the model and the Order API are fakes.
 
 The board is a `source` with `claim(traceparent)`, which gives the next command the chef spoke, and `finish(id, status,
 result, traceparent)`, which takes the answer. The rig plays what `send_voice_command` does in the database (it
@@ -15,12 +15,11 @@ import threading
 import time
 from typing import Any
 
-from assistant.contracts.outcome import from_event
+from assistant.contracts.outcome import OUTCOME_V1
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.voice_command import COMMAND_V1, SOURCE, Command
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.status import LaneStatus
 from assistant.order_assistant.voice import VoiceIntent
@@ -28,6 +27,7 @@ from assistant.order_assistant.voice.prompt import VoiceAnswer
 from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.retry import RetryPolicy
 from assistant.shared.trace_context import new_traceparent
+from tests.ended import Ended
 
 INBOX = "inbox.voice"
 REPLIES = "replies.voice"  # the chef's reply queue; in production it is `replies.voice.<user id>`
@@ -87,14 +87,13 @@ class VoiceRig:
         clock=time.time,
     ) -> None:
         self.queue = queue if queue is not None else InMemoryEventQueue()
-        self.journal = MemoryJournalStore()
         self.source, self._clock = source, clock
         status = LaneStatus("voice", on_status)
         intent = VoiceIntent(ScriptedModel(model), status)
+        self.ended = Ended([intent])
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
             [intent],
             publisher,
-            Journal(self.queue, self.journal, clock=clock),
             max_attempts=max_attempts,
             retry=RetryPolicy(),
             clock=clock,
@@ -129,11 +128,11 @@ class VoiceRig:
         d = self.queue.consume([REPLIES])
         if d is None:
             return False
-        reported = from_event(d)
-        outcome = reported.outcome
-        status = "done" if outcome.status is OutcomeStatus.DONE else "failed"
-        result = outcome.result or {"error": ASSISTANT_ERROR, "detail": outcome.reason or outcome.status.value}
-        self.source.finish(reported.key, status, result, d.traceparent or new_traceparent())
+        assert d.type == OUTCOME_V1 and d.subject
+        answer = d.data  # read as the board does (apps/web/src/lib/voiceReply.ts)
+        status = "done" if answer["status"] == OutcomeStatus.DONE else "failed"
+        result = answer["result"] or {"error": ASSISTANT_ERROR, "detail": answer["reason"] or answer["status"]}
+        self.source.finish(d.subject, status, result, d.traceparent or new_traceparent())
         self.queue.ack(d)
         return True
 

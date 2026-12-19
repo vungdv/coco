@@ -31,5 +31,4 @@ if [ "$need_local" = yes ]; then
   curl -fsS -m 3 "$ollama_url/api/tags" >/dev/null || fail "Ollama is not reachable at $ollama_url (start Ollama)"
 fi
 
-mkdir -p data
 exec uv run assistant

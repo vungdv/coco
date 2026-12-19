@@ -1,8 +1,8 @@
 """Crash and restart (order-intake 2.design.md "Attempts", "checkpoint"; preorder 6.1, 6.2): the in-memory event
-queue, the real Zalo adapter, `zalo` intent, Order Assistant and journal, a fake model and a fake ledger with the Order
-API's idempotency rule. The same cases run on the Supabase queue in test_zalo_on_supabase.py (`-m supabase`).
+queue, the real Zalo adapter, `zalo` intent and Order Assistant, a fake model and a fake ledger with the Order API's
+idempotency rule. The same cases run on the Supabase queue in test_zalo_on_supabase.py (`-m supabase`).
 
-A "process" is an Order Assistant and an adapter on a `Disk`, which outlives it: the queue and the journal's rows. An
+A "process" is an Order Assistant and an adapter on a `Disk`, which outlives it: the queue. An
 unclean exit is a `Crash` (a BaseException, which nothing catches): the process is abandoned without stopping, and the
 next one starts on the same disk, where what was in flight is ready again, and recovers. Every test checks that no
 second line is written and nothing is lost.
@@ -14,7 +14,6 @@ from datetime import datetime
 
 import pytest
 
-from assistant.contracts.outcome import from_event
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.events import (
@@ -26,12 +25,12 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.journal import Journal, MemoryJournalStore
 from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import PipelineStatus
+from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
 
 SENT = datetime(2026, 12, 13, 9, 0, tzinfo=VN_TZ)
@@ -102,18 +101,16 @@ class ScriptedIntent(PreorderIntent):
 
 
 class Disk:
-    """What outlives a process: the queue, and the journal's rows."""
+    """What outlives a process: the queue."""
 
     def __init__(self) -> None:
         self.queue = InMemoryEventQueue()
-        self.journal = MemoryJournalStore()
 
 
 class Process:
     def __init__(self, disk: Disk, model: Model, ledger: Ledger, *, max_attempts: int = 5, lose_answers=()) -> None:
         self.q = disk.queue
         self.recovery = self.q.restart()  # a new process: what the dead one had in flight is ready again
-        self.store = disk.journal
         lost = set(lose_answers)
 
         class Publisher:
@@ -126,9 +123,9 @@ class Process:
                 return PublishFailed(o.key, FailureKind.PERMANENT, status, "idempotency_conflict")
 
         board = PipelineStatus(lambda: 0)
-        self.assistant = OrderAssistant(
-            [ScriptedIntent(model, board)], Publisher(), Journal(self.q, self.store), max_attempts=max_attempts
-        )
+        intent = ScriptedIntent(model, board)
+        self.ended = Ended([intent])  # in this process
+        self.assistant = OrderAssistant([intent], Publisher(), max_attempts=max_attempts)
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q)
 
@@ -158,9 +155,9 @@ class Process:
         return "inflight" if ids[0] == f"g1/{k}" and self.q.inflight("inbox.zalo") else "ready"
 
     def outcome(self, k: str) -> tuple[str, str] | None:
-        """The journal's row for the input: (status, reason)."""
-        row = self.store.rows.get(("zalo", f"g1/{k}"))
-        return None if row is None else (row[0].outcome.status, row[0].outcome.reason)
+        """How the input last ended in this process: (status, reason)."""
+        found = self.ended.outcome("zalo", f"g1/{k}")
+        return None if found is None else (found.status, found.reason)
 
 
 @pytest.fixture
@@ -232,7 +229,8 @@ def test_given_a_clean_stop_mid_event_when_restarted_then_it_was_handled_once(di
 def test_given_messages_already_handled_when_they_are_read_again_after_a_restart_then_no_second_line_is_made(disk):
     """Risk: the backfill after a restart writes a second line for each message of the last days. The queue keeps no
     keys, so each is handled again (the model is asked again, and this one answers another number): the ledger refuses
-    the changed line (409), and the journal keeps its first row (order-intake 1.2)."""
+    the changed line (409), and the log then says `failed` for a message that is in the order book (order-intake 1.2,
+    ADR-0030)."""
     model, ledger = Model(), Ledger()
     model.not_orders.add("g1/c")
     p1 = Process(disk, model, ledger)
@@ -241,7 +239,9 @@ def test_given_messages_already_handled_when_they_are_read_again_after_a_restart
     p2 = Process(disk, model, ledger)
     p2.read(msg("a"), msg("b"), msg("c"))
     assert sorted(k for _s, k in ledger.lines) == ["g1/a", "g1/b"]  # still one line each
-    assert p2.outcome("a") == ("done", "") and p2.outcome("b") == ("done", "")
+    assert p1.outcome("a") == ("done", "") and p1.outcome("b") == ("done", "")
+    conflict = (OutcomeStatus.FAILED, "publisher 409: idempotency_conflict")
+    assert p2.outcome("a") == conflict and p2.outcome("b") == conflict
     p2.q.shutdown()
 
 
@@ -266,41 +266,6 @@ def test_given_a_message_that_crashes_every_start_then_it_is_given_up_and_the_qu
     assert one_line_each(ledger, "b")
 
 
-def acked_but_not_journaled(disk, model, ledger) -> Process:
-    """A process that handled message "a" and died after the ack, before the journal wrote its row."""
-    p = Process(disk, model, ledger)
-    p.assistant.journal.drain = lambda: 0  # type: ignore[method-assign]
-    p.channel.notify(msg("a"))
-    assert p.runner.step()
-    return p
-
-
-def test_given_a_crash_between_the_ack_and_the_journal_then_the_next_start_writes_the_row_once(disk):
-    """Risk: an outcome that was acked but not yet journaled is lost, and the audit log misses a message (2.4)."""
-    model, ledger = Model(), Ledger()
-    model.not_orders.add("g1/a")
-    p1 = acked_but_not_journaled(disk, model, ledger)
-    assert p1.state("a") is None and p1.outcome("a") is None
-    p2 = Process(disk, model, ledger)
-    p2.resume()
-    assert p2.outcome("a") == ("not_an_order", "receipt")
-    assert len(disk.journal.rows) == 1
-
-
-def test_given_a_crash_between_the_journal_write_and_its_ack_then_the_row_is_not_written_twice(disk):
-    """Risk: the audit log lists a message twice, or the restart cannot journal because the row exists."""
-    model, ledger = Model(), Ledger()
-    model.not_orders.add("g1/a")
-    p1 = acked_but_not_journaled(disk, model, ledger)
-    d = p1.q.consume(["journal"])  # the journal took the outcome and wrote the row, and the process died
-    assert d is not None
-    assert p1.store.add(from_event(d), 1.0)
-    p2 = Process(disk, model, ledger)
-    assert p2.recovery == 1
-    p2.resume()
-    assert len(disk.journal.rows) == 1 and p2.q.depth("journal") == 0
-
-
 def test_given_every_event_closed_then_no_message_text_is_left_in_the_queue(disk):
     """Risk: customer messages pile up on the shop's disk (2.3, Q-SEC-10)."""
     model, ledger = Model(), Ledger()
@@ -308,4 +273,5 @@ def test_given_every_event_closed_then_no_message_text_is_left_in_the_queue(disk
     p = Process(disk, model, ledger)
     p.read(msg("a"), msg("b"))
     p.stop_cleanly()
-    assert all(p.q.depth(q) == 0 for q in ("inbox.zalo", "journal")) and "SECRETMARK" not in repr(disk.journal.rows)
+    assert p.outcome("a") is not None and p.outcome("b") is not None
+    assert p.q.depth("inbox.zalo") == 0

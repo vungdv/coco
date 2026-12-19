@@ -1,14 +1,16 @@
 """What the Assistant needs from other systems, checked at the start (ADR-0032) and when `/readyz` asks (ADR-0033).
 
-Each check is one short read that changes nothing. It logs what does not answer and never stops the start: the runner
-waits an outage out (ADR-0031). The work itself also shows a failure (`order_assistant/status.py`).
+Each check is one short read that changes nothing. Whatever goes wrong in one is that check's failure: it is logged, it
+hides no other check, and it never stops the start, as the runner waits an outage out (ADR-0031). The work itself also
+shows a failure (`order_assistant/status.py`).
 """
 
 from __future__ import annotations
 
 import logging
+import threading
+import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 
 from assistant.config import Config
@@ -19,12 +21,14 @@ from assistant.shared.model_adapter import check_model
 
 log = logging.getLogger("assistant")
 
-CHECK_TIMEOUT_SECONDS = 5.0  # per check: long enough for a cold Edge Function, short enough to wait for at a start
+CHECK_TIMEOUT_SECONDS = 5.0  # to connect, and for the answer: long enough for a cold Edge Function
+ROUND_SECONDS = 10.0  # for all checks together: `/readyz` answers within a monitor's timeout (README: 15 s)
 
 
 def check_dependencies(config: Config, timeout: float = CHECK_TIMEOUT_SECONDS) -> dict[str, str | None]:
     """Each dependency by name, with what is wrong with it, or None when it answers. They are asked at the same time,
-    so that all of them hanging takes no longer than one."""
+    and a check with no result after `ROUND_SECONDS` has failed. Its own timeout does not ensure that: it counts for
+    each address of a host, and not for the name lookup."""
     checks: dict[str, Callable[[], str | None]] = {
         "event_queue": partial(_check_event_queue, config.publisher, timeout),
         "order_api": partial(check_order_api, config.publisher, timeout),
@@ -32,8 +36,22 @@ def check_dependencies(config: Config, timeout: float = CHECK_TIMEOUT_SECONDS) -
     for settings in (config.voice.model_settings, config.zalo.model_settings):
         # both intents often use the same model: the same name, so it is asked once
         checks[f"model:{settings.provider}/{settings.model}"] = partial(check_model, settings, timeout)
-    with ThreadPoolExecutor(len(checks)) as pool:
-        return dict(zip(checks, pool.map(lambda check: check(), checks.values()), strict=True))
+    found: dict[str, str | None] = dict.fromkeys(checks, f"no result within {ROUND_SECONDS:g}s")
+
+    def run(name: str, check: Callable[[], str | None]) -> None:
+        try:
+            found[name] = check()
+        except Exception as e:  # the class only: the message may hold a key, such as one that no header can carry
+            found[name] = type(e).__name__
+
+    # daemon threads and no pool: a pool waits for a check that hangs, at the latest when the process ends
+    threads = [threading.Thread(target=run, args=check, daemon=True) for check in checks.items()]
+    for t in threads:
+        t.start()
+    end = time.monotonic() + ROUND_SECONDS
+    for t in threads:
+        t.join(max(0.0, end - time.monotonic()))
+    return dict(found)  # a copy: a check that ends late changes nothing any more
 
 
 def log_dependencies(config: Config) -> None:

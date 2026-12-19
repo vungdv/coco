@@ -32,13 +32,13 @@ Option 2.
 
 - **`build` logs what it wired**: the queue and Order API clients, the Supabase address and the retry limits, then each intent with its model.
 - **`dependencies.py` checks each system once**, before the first message: the event queue, the Order API, and each model in use. One log line each, `dependency name=… status=ok`, or an error with what is wrong.
-- **A check changes nothing**: it writes no order, takes no message and asks the model no question. It has a short timeout, and a failure never stops the start.
+- **A check changes nothing**: it writes no order, takes no message and asks the model no question. It has a short timeout, all of them together end within 10 seconds, and a failure never stops the start.
 - **The status line and its callback are gone.** Each intent keeps its state, and each change is logged as before.
 
 ## Consequences
 
 - Good: a wrong key, a function that is not deployed or a missing model is in the log at the start, before a message meets it.
 - Good: the log says which project and models a run used.
-- Bad: the start takes longer, normally a few seconds. With a system hanging, it can take about 10 seconds: all are asked at the same time.
+- Bad: the start takes longer, normally a few seconds. With a system hanging, it takes 10 seconds at most: all are asked at the same time, and a check with no result by then has failed.
 - Bad: the check of a hosted model proves the token, not the model's name. The first message still finds a wrong name.
 - To do once, at the update: a script that looks for `[status]` in the console output must look for `pipeline_state` in the log.

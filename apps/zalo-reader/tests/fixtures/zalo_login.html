@@ -2,7 +2,7 @@
 <html>
 <head><meta charset="utf-8"><title>Zalo - Đăng nhập Zalo</title></head>
 <body>
-  <!-- A stand-in for Zalo's login page: the code as a canvas, as an image, or inside a wrapper; and an expired notice. -->
+  <!-- A stand-in for Zalo's login page: the code as a canvas, an image, an inline SVG (as Zalo does), or inside a wrapper; and an expired notice. -->
   <div id="mode">canvas</div>
   <div id="holder"></div>
   <div id="expired" style="display:none" class="qr-expired">Mã QR hết hạn <button class="qr-refresh">Lấy mã mới</button></div>
@@ -17,6 +17,10 @@
       if (mode === "canvas") holder.appendChild(c);
       if (mode === "image-data") { const i = new Image(); i.id = "qr"; i.src = c.toDataURL("image/png"); holder.appendChild(i); }
       if (mode === "image-file") { const i = new Image(); i.id = "qr"; i.src = "qr.png"; holder.appendChild(i); }
+      if (mode === "svg") {
+        holder.innerHTML = '<div class="qrcode"><svg id="qr" width="300" height="300" viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg">'
+          + '<rect width="300" height="300" fill="#fff"/><rect x="40" y="40" width="80" height="80"/><rect x="180" y="180" width="80" height="80"/></svg></div>';
+      }
       if (mode === "wrapped") { const w = document.createElement("div"); w.id = "qr"; w.appendChild(c); holder.appendChild(w); }
     }
     setMode("canvas");

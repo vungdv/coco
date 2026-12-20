@@ -69,8 +69,8 @@ def build_login_qr_script(selectors: dict[str, str]) -> str:
         "() => {\n"
         f"const SEL = {json.dumps(selectors, ensure_ascii=False)};\n"
         f"{src}\n"
-        "try { return JSON.stringify(readLoginQr(SEL)); }\n"
-        "catch (e) { return JSON.stringify({qr: null, expired: false, error: true}); }\n"
+        "return readLoginQr(SEL).then((r) => JSON.stringify(r),\n"
+        "  () => JSON.stringify({qr: null, expired: false, error: true}));\n"
         "}"
     )
 

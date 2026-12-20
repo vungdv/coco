@@ -33,6 +33,8 @@ class ReaderConfig:
     browser_max_restarts: int = 3
     backfill_max_steps: int = 500
     backfill_settle_seconds: float = 0.6
+    qr_ttl_seconds: float = 90.0  # how long a stored login QR code counts as valid (preorder design §4)
+    qr_refresh_seconds: float = 60.0  # the same unchanged code is stored again after this long
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> ReaderConfig:
@@ -56,6 +58,8 @@ class ReaderConfig:
             browser_max_restarts=int(get("BROWSER_MAX_RESTARTS", d.browser_max_restarts)),
             backfill_max_steps=int(get("BACKFILL_MAX_STEPS", d.backfill_max_steps)),
             backfill_settle_seconds=float(get("BACKFILL_SETTLE_SECONDS", d.backfill_settle_seconds)),
+            qr_ttl_seconds=float(get("QR_TTL_SECONDS", d.qr_ttl_seconds)),
+            qr_refresh_seconds=float(get("QR_REFRESH_SECONDS", d.qr_refresh_seconds)),
         )
 
 
@@ -66,6 +70,7 @@ class Config:
     api_key: str = field(repr=False)  # the reader's own key (ADR-0027); never logged
     publish_timeout_seconds: float = 30.0
     retry_max_backoff_seconds: float = 60.0
+    login_qr_timeout_seconds: float = 10.0
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -79,6 +84,7 @@ class Config:
             key,
             float(e.get("PUBLISH_TIMEOUT_SECONDS") or 30.0),
             float(e.get("RETRY_MAX_BACKOFF_SECONDS") or 60.0),
+            float(e.get("LOGIN_QR_TIMEOUT_SECONDS") or 10.0),
         )
 
     @property

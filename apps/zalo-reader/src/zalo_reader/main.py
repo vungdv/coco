@@ -17,6 +17,7 @@ from dotenv import find_dotenv, load_dotenv
 from zalo_reader import create_reader
 from zalo_reader.config import Config
 from zalo_reader.logs import setup_logging
+from zalo_reader.qr_store import SupabaseLoginQrStore
 from zalo_reader.queue import SupabaseQueuePublisher
 from zalo_reader.retry import RetryingQueue, RetryPolicy
 
@@ -38,7 +39,8 @@ def main() -> None:
     )
     http_queue = SupabaseQueuePublisher(config.supabase_url, config.api_key, timeout=config.publish_timeout_seconds)
     queue = RetryingQueue(http_queue, RetryPolicy(max_seconds=config.retry_max_backoff_seconds))
-    reader = create_reader(queue, config.reader)
+    qr_store = SupabaseLoginQrStore(config.supabase_url, config.api_key, timeout=config.login_qr_timeout_seconds)
+    reader = create_reader(queue, config.reader, qr_store)
     stop = threading.Event()
 
     def on_signal(signum: int, _frame: object) -> None:
@@ -53,6 +55,7 @@ def main() -> None:
     queue.stop()  # a publish waiting for the queue ends, so the reader can stop
     reader.stop()
     http_queue.close()
+    qr_store.close()
     gave_up = reader.finished.is_set() and not stop.is_set()
     log.info("stopped gave_up=%s", gave_up)
     if gave_up:

@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Zalo - Đăng nhập Zalo</title></head>
+<body>
+  <!-- A stand-in for Zalo's login page: the code as a canvas, as an image, or inside a wrapper; and an expired notice. -->
+  <div id="mode">canvas</div>
+  <div id="holder"></div>
+  <div id="expired" style="display:none" class="qr-expired">Mã QR hết hạn <button class="qr-refresh">Lấy mã mới</button></div>
+  <script>
+    function setMode(mode) {
+      const holder = document.getElementById("holder");
+      holder.innerHTML = "";
+      const c = document.createElement("canvas");
+      c.id = "qr"; c.width = 40; c.height = 40;
+      const g = c.getContext("2d");
+      g.fillStyle = "#000"; g.fillRect(0, 0, 40, 40); g.fillStyle = "#fff"; g.fillRect(8, 8, 24, 24);
+      if (mode === "canvas") holder.appendChild(c);
+      if (mode === "image-data") { const i = new Image(); i.id = "qr"; i.src = c.toDataURL("image/png"); holder.appendChild(i); }
+      if (mode === "image-file") { const i = new Image(); i.id = "qr"; i.src = "qr.png"; holder.appendChild(i); }
+      if (mode === "wrapped") { const w = document.createElement("div"); w.id = "qr"; w.appendChild(c); holder.appendChild(w); }
+    }
+    setMode("canvas");
+  </script>
+</body>
+</html>

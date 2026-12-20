@@ -1,4 +1,5 @@
-"""The worker's own state: the line it stored for an event, by the event's key, until the event ends.
+"""The worker's own state: the line it stored for an event and the tries it counted, by the event's key, until the event
+ends, and the systemic failures in a row, by channel.
 
 In memory: it does not survive a restart, so a restarted worker asks the model again for an event it had already sent
 (order-assistant 2.design.md "Worker state"). It is not the queue's: the queue never holds the worker's data.
@@ -21,6 +22,7 @@ class WorkerState:
     def __init__(self) -> None:
         self._lines: dict[Key, Any] = {}
         self._attempts: dict[Key, int] = {}
+        self._systemic: dict[str, int] = {}
 
     def load(self, key: Key) -> Any | None:
         return self._lines.get(key)
@@ -38,3 +40,11 @@ class WorkerState:
 
     def set_attempts(self, key: Key, n: int) -> None:
         self._attempts[key] = n
+
+    def bump_systemic(self, channel: str) -> int:
+        """Count one more systemic failure in a row for the channel: it counts no try of any event."""
+        n = self._systemic[channel] = self._systemic.get(channel, 0) + 1
+        return n
+
+    def clear_systemic(self, channel: str) -> None:
+        self._systemic.pop(channel, None)

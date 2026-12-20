@@ -1,7 +1,7 @@
 """Understanding one input, up to the line it asks for: get the request, ask once, plan (ADR-0019 rules 5 and 8).
 
-Nothing here writes. The worker calls it for every event without a stored line, and the accuracy runs call it to
-measure an intent on its fixtures.
+Nothing here writes. The accuracy runs call it to measure an intent on its fixtures. The worker runs the same three
+steps itself, so that it can check the time left before the model call.
 """
 
 from __future__ import annotations

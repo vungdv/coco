@@ -9,8 +9,8 @@ select is((select array_agg(grantee || ' ' || table_name || ' ' || privilege_typ
   from information_schema.role_table_grants
   where table_schema = 'public' and grantee in ('anon', 'authenticated')),
   array['anon order_lines SELECT', 'anon orders SELECT',
-        'authenticated event_queue SELECT', 'authenticated order_lines SELECT', 'authenticated orders SELECT'],
-  'table privileges: only reads of the read model and of one''s own answers');
+        'authenticated event_queue SELECT', 'authenticated order_lines SELECT', 'authenticated orders SELECT', 'authenticated zalo_login_qr SELECT'],
+  'table privileges: only reads of the read model, of one''s own answers and of the login QR code');
 select is((select array_agg(grantee || ' ' || table_name || '.' || column_name || ' ' || privilege_type
     order by grantee, table_name, column_name, privilege_type)
   from information_schema.column_privileges

@@ -71,7 +71,7 @@ select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c
 select is((select array_agg(c.relname::text order by c.relname) from pg_attribute a
   join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind = 'r' and a.attname = 'restaurant_id' and a.attnotnull),
-  array['api_keys', 'event_queue', 'order_lines', 'orders', 'restaurant_members'],
+  array['api_keys', 'event_queue', 'order_lines', 'orders', 'restaurant_members', 'zalo_login_qr'],
   'Q-SEC-8: every table of restaurant data has a required restaurant_id');
 select is((select count(*)::int from pg_attrdef d join pg_class c on c.oid = d.adrelid
   join pg_namespace n on n.oid = c.relnamespace

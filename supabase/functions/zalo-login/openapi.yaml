@@ -1,0 +1,59 @@
+openapi: 3.1.0
+info:
+  title: Zalo Login API
+  version: 1.0.0
+  description: >
+    The Zalo reader stores the QR code that Zalo Web shows for logging in, so the restaurant's staff can scan it
+    (docs/specs/preorder/2.design-headless-login.md, ADR-0036). The key's restaurant is the only restaurant a call can
+    reach; it holds at most one code. The code is a login credential while it is valid: it is never logged.
+servers:
+  - url: /functions/v1
+security:
+  - apiKey: []
+paths:
+  /zalo-login/qr:
+    put:
+      operationId: putLoginQr
+      summary: Replace the restaurant's stored code. The same body twice gives the same row.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginQr" }
+      responses:
+        "204": { description: Stored. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+    delete:
+      operationId: deleteLoginQr
+      summary: Remove the stored code. It succeeds when there is none.
+      responses:
+        "204": { description: Removed, or there was none. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+components:
+  securitySchemes:
+    apiKey: { type: apiKey, in: header, name: x-api-key }
+  schemas:
+    LoginQr:
+      type: object
+      required: [image, captured_at, expires_at]
+      properties:
+        image:
+          type: string
+          maxLength: 200000
+          pattern: "^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$"
+          description: The QR code as a PNG data URL.
+        captured_at: { type: string, format: date-time, description: With a time zone. }
+        expires_at: { type: string, format: date-time, description: With a time zone, after captured_at. Staff ignore the code after it. }
+  responses:
+    Problem:
+      description: A problem, RFC 9457.
+      content:
+        application/problem+json:
+          schema: { type: object, required: [type, title, status] }

@@ -27,6 +27,14 @@ class Poller(Protocol):
     def poll(self) -> PollResult: ...
 
 
+class LoginPort(Protocol):
+    """What the loop tells the login QR code's keeper (login.py)."""
+
+    def on_login_page(self) -> None: ...
+    def on_no_login_needed(self) -> None: ...
+    def close(self) -> None: ...
+
+
 class ZaloReader:
     def __init__(
         self,
@@ -37,10 +45,12 @@ class ZaloReader:
         poll_interval_seconds: float,
         state_repeat_seconds: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
+        login: LoginPort | None = None,
     ) -> None:
         self._queue = queue
         self._poller = poller
         self._driver = driver
+        self._login = login
         self.poll_interval = poll_interval_seconds
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
@@ -68,6 +78,7 @@ class ZaloReader:
         except PublishAborted:  # a stop ended the wait for the queue: the event is read again at the next start
             log.info("reader_stopped_while_publishing")
         finally:
+            self._close_login()
             self.finished.set()
 
     def _run_loop(self) -> None:
@@ -93,6 +104,7 @@ class ZaloReader:
         """One poll. False when the Reader gave up (browser restarts exhausted)."""
         result = self._poller.poll()
         self._report(result.state)
+        self._keep_login_qr(result.state)
         if result.state is ReaderStatus.BROWSER_FAILED:
             if not self._driver.relaunch():
                 self._publish_state(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
@@ -103,6 +115,25 @@ class ZaloReader:
                 self._emitted.add(m.key)
                 self._publish_message(m)
         return True
+
+    def _keep_login_qr(self, state: ReaderStatus) -> None:
+        """While the login page shows, keep its QR code stored; once it does not, remove it (preorder story 10)."""
+        if self._login is None or state is ReaderStatus.BROWSER_FAILED:
+            return
+        try:
+            if state is ReaderStatus.LOGIN_REQUIRED:
+                self._login.on_login_page()
+            else:
+                self._login.on_no_login_needed()
+        except Exception as exc:  # the code is a help: reading must go on whatever it does
+            log.warning("login_qr_failed error_type=%s", type(exc).__name__)
+
+    def _close_login(self) -> None:
+        if self._login is not None:
+            try:
+                self._login.close()
+            except Exception as exc:
+                log.warning("login_qr_failed error_type=%s", type(exc).__name__)
 
     def _report(self, state: ReaderStatus) -> None:
         now = self._clock()

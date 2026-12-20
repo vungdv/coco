@@ -166,3 +166,53 @@ def test_given_a_stop_while_the_queue_is_out_of_reach_then_the_reader_finishes_a
     r.start()
     assert r.finished.wait(5)
     assert q.published == []
+
+
+class FakeLogin:
+    def __init__(self, fail=False):
+        self.calls, self.fail = [], fail
+
+    def on_login_page(self):
+        self.calls.append("page")
+        if self.fail:
+            raise RuntimeError("boom")
+
+    def on_no_login_needed(self):
+        self.calls.append("none")
+
+    def close(self):
+        self.calls.append("close")
+
+
+def reader_with_login(states, login):
+    q = Rec()
+    poller = FakePoller([PollResult(s) for s in states])
+    return ZaloReader(q, poller, FakeDriver(), poll_interval_seconds=0.01, login=login), q
+
+
+def test_given_the_login_page_then_the_state_is_published_and_the_login_keeper_is_told():
+    """10.7, 10.4. Risk: the state is not reported while a login is needed, or the code is not kept."""
+    login = FakeLogin()
+    r, q = reader_with_login([ReaderStatus.LOGIN_REQUIRED, ReaderStatus.READY], login)
+    r.run_once()
+    r.run_once()
+    assert q.states == [("LOGIN_REQUIRED", False), ("READY", False)]
+    assert login.calls == ["page", "none"]
+
+
+def test_given_the_login_keeper_fails_then_reading_goes_on():
+    """10.7. Risk: a problem with the code stops the reader."""
+    login = FakeLogin(fail=True)
+    r, q = reader_with_login([ReaderStatus.LOGIN_REQUIRED], login)
+    assert r.run_once() is True
+    assert q.states == [("LOGIN_REQUIRED", False)]
+
+
+def test_given_a_stop_then_the_login_keeper_is_closed():
+    """10.5."""
+    login = FakeLogin()
+    r, q = reader_with_login([ReaderStatus.READY], login)
+    r.start()
+    assert q.got.wait(5)
+    r.stop()
+    assert r.finished.wait(5) and login.calls[-1] == "close"

@@ -5,12 +5,13 @@ from zalo_reader.adapter import ZaloWebAdapter
 from zalo_reader.browser import BrowserDriver
 from zalo_reader.chat import ChatOpener, TargetedPoller
 from zalo_reader.config import Config, ReaderConfig
-from zalo_reader.ports import EventQueue
-from zalo_reader.reader import build_reader_script, build_scroll_script, load_selectors
+from zalo_reader.login import LoginWatcher
+from zalo_reader.ports import EventQueue, LoginQrStore
+from zalo_reader.reader import build_login_qr_script, build_reader_script, build_scroll_script, load_selectors
 from zalo_reader.source import ZaloReader
 
 
-def create_reader(queue: EventQueue, config: ReaderConfig) -> ZaloReader:
+def create_reader(queue: EventQueue, config: ReaderConfig, login_qr: LoginQrStore | None = None) -> ZaloReader:
     selectors = load_selectors(config.selectors_path)
     driver = BrowserDriver(config)
     adapter = ZaloWebAdapter(
@@ -22,7 +23,19 @@ def create_reader(queue: EventQueue, config: ReaderConfig) -> ZaloReader:
         settle_seconds=config.backfill_settle_seconds,
     )
     poller = TargetedPoller(adapter, ChatOpener(driver, selectors), config.zalo_chat)
-    return ZaloReader(queue, poller, driver, poll_interval_seconds=config.poll_interval_seconds)
+    login = (
+        LoginWatcher(
+            driver,
+            login_qr,
+            build_login_qr_script(selectors),
+            refresh_selector=selectors.get("login_qr_refresh", ""),
+            ttl_seconds=config.qr_ttl_seconds,
+            refresh_seconds=config.qr_refresh_seconds,
+        )
+        if login_qr is not None
+        else None
+    )
+    return ZaloReader(queue, poller, driver, poll_interval_seconds=config.poll_interval_seconds, login=login)
 
 
 __all__ = ["Config", "ReaderConfig", "ZaloReader", "create_reader"]

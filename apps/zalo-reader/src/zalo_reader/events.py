@@ -36,3 +36,12 @@ class Message:
 class ReaderState:
     state: ReaderStatus
     fatal: bool = False  # True when the reader gave up (browser restarts exhausted) and exits
+
+
+@dataclass(frozen=True)
+class LoginQr:
+    """The QR code Zalo Web shows for logging in. A credential while it is valid: never logged."""
+
+    image: str = field(repr=False)  # a PNG data URL
+    captured_at: datetime  # tz-aware
+    expires_at: datetime  # tz-aware, after captured_at

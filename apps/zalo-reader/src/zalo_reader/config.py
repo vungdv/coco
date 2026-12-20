@@ -22,7 +22,6 @@ def parse_time_span(name: str, value: str | None, default: timedelta) -> timedel
 
 @dataclass(frozen=True)
 class ReaderConfig:
-    zalo_chat: str = ""  # group chat title to open; "" = the chat already open (must be a group)
     backfill_time: timedelta = timedelta(hours=1)  # only read this far back; 0 = the whole history
     poll_interval_seconds: float = 2.0
     selectors_path: Path | None = None  # None = the selectors.json shipped with this package
@@ -47,7 +46,6 @@ class ReaderConfig:
 
         sel = e.get("SELECTORS_PATH")
         return cls(
-            zalo_chat=(e.get("ZALO_CHAT") or "").strip(),
             backfill_time=parse_time_span("BACKFILL_TIME", e.get("BACKFILL_TIME"), d.backfill_time),
             poll_interval_seconds=float(get("POLL_INTERVAL_SECONDS", d.poll_interval_seconds)),
             selectors_path=Path(sel) if sel else None,

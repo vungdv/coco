@@ -32,11 +32,7 @@ def main() -> None:
         print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
-    log.info(
-        "starting chat=%s backfill_time=%s",
-        "configured" if config.reader.zalo_chat else "the open group",
-        config.reader.backfill_time,
-    )
+    log.info("starting backfill_time=%s", config.reader.backfill_time)
     http_queue = SupabaseQueuePublisher(config.supabase_url, config.api_key, timeout=config.publish_timeout_seconds)
     queue = RetryingQueue(http_queue, RetryPolicy(max_seconds=config.retry_max_backoff_seconds))
     qr_store = SupabaseLoginQrStore(config.supabase_url, config.api_key, timeout=config.login_qr_timeout_seconds)

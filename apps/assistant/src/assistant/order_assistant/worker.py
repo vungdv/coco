@@ -36,7 +36,6 @@ from typing import Any
 from assistant.contracts import outcome as outcome_event
 from assistant.contracts.model import ModelError
 from assistant.contracts.outcome import Outcome
-from assistant.contracts.queues import inbox
 from assistant.events import FailureKind, Order, PublishFailed
 from assistant.intake_queue import CloudEvent
 from assistant.order_assistant.intent import AnyIntent, RetryableFailure, Stage
@@ -104,8 +103,8 @@ class OrderAssistant:
         clock: Callable[[], float] = time.time,
         state: WorkerState | None = None,
     ) -> None:
-        """`intents` are in priority order: an earlier intent's inbox is served first. A channel with no intent here
-        has its inbox left untouched, so its events wait for a start that has the intent. `models` holds the model
+        """`intents` are in priority order: the Runner serves an earlier intent's events first. The worker knows no
+        queue. `models` holds the model
         each intent's requests go to, by the intent's name."""
         self.publisher = publisher
         intents = list(intents)
@@ -113,17 +112,11 @@ class OrderAssistant:
             raise ValueError(f"no model for intent: {', '.join(missing)}")
         self.models = models
         self.intents = {i.event_type: i for i in intents}  # routed on the event's `type`, not on its queue
-        self._queues = [inbox(i.name) for i in intents]
         self.max_attempts = max_attempts
         self.retry = retry or RetryPolicy()
         self._clock = clock
         self.state = state or WorkerState()
         self._systemic: dict[str, int] = {}  # systemic failures in a row, per channel: they count no try
-
-    @property
-    def queues(self) -> list[str]:
-        """The queues this worker serves, in priority order."""
-        return list(self._queues)
 
     def process(self, d: CloudEvent) -> Settled | Retry | Dropped:
         """Try the event once and say how it ends. Raises an error no intent handles: an unclean exit, after which the

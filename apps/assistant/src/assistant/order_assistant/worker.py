@@ -1,17 +1,28 @@
 """The Order Assistant: the one consumer of the `inbox.*` queues (ADR-0019 step 4, ADR-0021; order-intake 2.design.md
 "Order Assistant").
 
-One event at a time: the Runner hands it an event, it picks the intent from the queue the event came from, runs the
-intent's steps, stores the line in its own state, sends it, and returns how the event ends: `Settled` (the Runner acks
-it, publishing the outcome to the event's `replyto` when it has one) or `Retry` (the Runner nacks it). It never touches
-the queue. It owns the event's trace, the decision log line, the one retry policy and the limit on tries. It reads no
-source and answers none, and it knows no channel by name. The decision log line is the only record of an input that made
-no order (ADR-0030).
+One event at a time: the Runner hands it an event, it picks the intent from the event's `type`, runs the intent's
+steps, stores the line in its own state, sends it, and returns how the event ends: `Settled` (the Runner acks it,
+publishing the outcome to the event's `replyto` when it has one, then calls `forget`), `Retry` (the Runner nacks it) or
+`Dropped` (no intent handles the type: the Runner acks it). It never touches the queue. It owns the event's trace, the
+decision log line, the one retry policy and the limit on tries. It reads no source and answers none, and it knows no
+channel by name. The decision log line, written by `forget`, is the only record of an input that made no order
+(ADR-0030).
+
+The steps, in this order (the intent decides at each; see `intent.py`):
+
+1. `open` the event as the intent's case, and ask for its `deadline`;
+2. a line is stored from an earlier try: send it again, with no model; else `read_line` (`get_request`, one model call,
+   `plan`) gives a line or an outcome;
+3. store the line, then send it once, and `conclude` the answer as the outcome;
+4. a failure at any step goes to the intent (`model_failed`, `send_failed`, `crashed`, `expired`, `given_up`), which
+   answers with an outcome or a `RetryableFailure`. The worker only sorts that answer: an outcome settles, a failure
+   retries.
 
 Guarantees: an event is acked only after its line is stored in the ledger or the reason it made none is known; a later
 try re-sends the checkpointed line without the model; only a per-message failure counts a try; a systemic failure is
 retried until it passes, or until the event's deadline; an event that has used its tries is given up before its data is
-read.
+read. The tries live in the worker's memory: a restart forgets them.
 """
 
 from __future__ import annotations
@@ -26,9 +37,9 @@ from assistant.contracts import outcome as outcome_event
 from assistant.contracts.model import ModelError
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.queues import inbox
-from assistant.events import FailureKind, Order, PublishFailed, PublishResult
+from assistant.events import FailureKind, Order, PublishFailed
 from assistant.intake_queue import CloudEvent
-from assistant.order_assistant.intent import AnyIntent, RetryableFailure
+from assistant.order_assistant.intent import AnyIntent, RetryableFailure, Stage
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.state import WorkerState, key_of
 from assistant.order_line import order_from_line, order_to_line
@@ -115,8 +126,8 @@ class OrderAssistant:
         return list(self._queues)
 
     def process(self, d: CloudEvent) -> Settled | Retry | Dropped:
-        """Try the event once and say how it ends. Raises an error no intent handles: an unclean exit, which counts a
-        try at the next start."""
+        """Try the event once and say how it ends. Raises an error no intent handles: an unclean exit, after which the
+        queue gives the event again at the next start, with its tries lost (design, open problems 1 and 7)."""
         if (intent := self.intents.get(d.type)) is None:
             log.error(
                 "event_dropped reason=unknown_type type=%s key=%s trace_id=%s",
@@ -137,7 +148,8 @@ class OrderAssistant:
         return t.result
 
     def forget(self, result: Settled) -> None:
-        """The Runner acked the event: drop its state and log the decision."""
+        """The Runner acked the event: drop its state and log the decision. Only a `Settled` event has a decision line:
+        a `Retry` is logged by `_retry`, and a `Dropped` one where it is dropped."""
         t = result._try
         self.state.delete(key_of(t.d))
         with traced(t.d.traceparent):
@@ -151,30 +163,28 @@ class OrderAssistant:
             return
         try:
             t.case = t.intent.open(t.d)
-        except ValueError:
+        except ValueError:  # the one error `open` answers; any other has no case to decide with, so it escapes
             self._settle(t, t.intent.invalid())
             return
         try:
             self._run(t)
         except Exception as error:
-            self._apply(t, self._crashed(t, "worker", error))
+            self._apply(t, self._crashed(t, Stage.WORKER, error))
 
     def _run(self, t: _Try) -> None:
         t.deadline = t.intent.deadline(t.case)
         if (line := self.state.load(key_of(t.d))) is not None:  # sent before: send the same line, skip the model
             self._write(t, order_from_line(line))
             return
-        left = self._left(t)
-        if left is not None and left < MIN_CALL_SECONDS:
-            self._settle(t, t.intent.expired(t.case, t.sent, "deadline"))
+        if self._out_of_time(t):
             return
         try:
-            read = read_line(t.intent, t.case, self.models[t.intent.name], left)
+            read = read_line(t.intent, t.case, self.models[t.intent.name], self._left(t))
         except ModelError as error:
             self._apply(t, t.intent.model_failed(t.case, error))
             return
         except Exception as error:
-            self._apply(t, self._crashed(t, "read", error))
+            self._apply(t, self._crashed(t, Stage.READ, error))
             return
         if isinstance(read, Outcome):
             self._settle(t, read)
@@ -182,29 +192,32 @@ class OrderAssistant:
             self._write(t, read)
 
     def _write(self, t: _Try, order: Order) -> None:
-        result = self._send(t, order)
-        if isinstance(result, RetryableFailure | Outcome):
-            self._apply(t, result)
-        elif isinstance(result, PublishFailed) and result.kind is FailureKind.SYSTEMIC:
-            self._apply(t, t.intent.send_failed(result))
-        else:
-            self._settle(t, t.intent.conclude(t.case, order, result))
-
-    def _send(self, t: _Try, order: Order) -> PublishResult | RetryableFailure | Outcome:
-        """Store the line, then send it with at most the time left."""
-        left = self._left(t)
-        if left is not None and left < MIN_CALL_SECONDS:
-            return t.intent.expired(t.case, t.sent, "deadline")
+        """Store the line, then send it with at most the time left, and settle or retry on the answer."""
+        if self._out_of_time(t):
+            return
         self.state.save(key_of(t.d), order_to_line(order))
         t.sent, t.order = True, order
         try:
-            return self.publisher.publish_now(order, t.d.traceparent, timeout=left)
+            result = self.publisher.publish_now(order, t.d.traceparent, timeout=self._left(t))
         except Exception as error:
-            return self._crashed(t, "send", error)
+            self._apply(t, self._crashed(t, Stage.SEND, error))
+            return
+        if isinstance(result, PublishFailed) and result.kind is FailureKind.SYSTEMIC:
+            self._apply(t, t.intent.send_failed(result))
+        else:  # stored, not applied, or refused for good: the intent turns it into the outcome
+            self._settle(t, t.intent.conclude(t.case, order, result))
 
-    def _crashed(self, t: _Try, stage: str, error: Exception) -> RetryableFailure | Outcome:
+    def _out_of_time(self, t: _Try) -> bool:
+        """Settle the event as expired when the deadline leaves no time for the next call. True when it did."""
+        left = self._left(t)
+        if left is None or left >= MIN_CALL_SECONDS:
+            return False
+        self._settle(t, t.intent.expired(t.case, t.sent, "deadline"))
+        return True
+
+    def _crashed(self, t: _Try, stage: Stage, error: Exception) -> RetryableFailure | Outcome:
         answer = t.intent.crashed(t.case, stage, t.sent, error)
-        if answer is None:  # the intent does not handle it: an unclean exit, which counts a try at the next start
+        if answer is None:  # the intent does not handle it: an unclean exit, the queue gives the event again
             raise error
         return answer
 

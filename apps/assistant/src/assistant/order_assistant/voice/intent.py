@@ -34,7 +34,7 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue import CloudEvent
-from assistant.order_assistant.intent import RetryableFailure, Status
+from assistant.order_assistant.intent import RetryableFailure, Stage, Status
 from assistant.order_assistant.outcomes import done, failed
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.checks import NOT_UNDERSTOOD, check
@@ -113,7 +113,7 @@ class VoiceIntent:
             PipelineState.for_publisher(result.status),
         )
 
-    def crashed(self, case: VoiceCase, stage: str, sent: bool, error: Exception) -> Outcome:
+    def crashed(self, case: VoiceCase, stage: Stage, sent: bool, error: Exception) -> Outcome:
         """A bug must not leave the chef on "working" (V9)."""
         log.error(
             "voice_crashed id=%s error_type=%s trace_id=%s",

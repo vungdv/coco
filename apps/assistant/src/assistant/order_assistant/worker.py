@@ -1,8 +1,7 @@
 """The Order Assistant worker: it tries one inbox event and says how the event ends (ADR-0019 step 4, ADR-0021;
 order-intake 2.design.md "Order Assistant").
 
-The Runner owns the queue and acts on the worker's answer (`Settled`, `Retry`, `Dropped`). The worker knows no queue
-and no channel by name. It owns the event's trace, the decision log line (the only record of an input that made no
+The worker answers `Settled`, `Retry` or `Dropped`. It knows no queue and no channel by name. It owns the event's trace, the decision log line (the only record of an input that made no
 order, ADR-0030), the one retry policy and the limit on tries.
 
 Guarantees: an event is acked only after its line is stored in the ledger or the reason it made none is known; a later
@@ -39,7 +38,8 @@ MIN_CALL_SECONDS = 1.0  # a call with less time than this before the deadline is
 
 @dataclass(frozen=True)
 class Settled:
-    """The event ends: the Runner acks it, publishing `publish`, then calls `OrderAssistant.forget`."""
+    """The event ends. `publish` holds the events to send before the event is acked; `OrderAssistant.forget` is called after
+    the ack."""
 
     outcome: Outcome
     publish: Sequence[tuple[str, CloudEvent]]
@@ -49,13 +49,13 @@ class Settled:
 
 @dataclass(frozen=True)
 class Dropped:
-    """No intent handles the event's type: the Runner acks it, so it is removed. There is no outcome, because an
+    """No intent handles the event's type: it is acked and removed. There is no outcome, because an
     outcome belongs to an intent."""
 
 
 @dataclass(frozen=True)
 class Retry:
-    """The event is tried again: the Runner nacks it, due after `delay` seconds."""
+    """The event is tried again, due after `delay` seconds."""
 
     delay: float
 
@@ -89,9 +89,8 @@ class OrderAssistant:
         clock: Callable[[], float] = time.time,
         state: WorkerState | None = None,
     ) -> None:
-        """`intents` are in priority order: the Runner serves an earlier intent's events first. The worker knows no
-        queue. `models` holds the model
-        each intent's requests go to, by the intent's name."""
+        """`intents` are in priority order: an earlier intent's events are served first. `models` holds the model each
+        intent's requests go to, by the intent's name."""
         self.publisher = publisher
         intents = list(intents)
         if missing := [i.name for i in intents if i.name not in models]:  # at the start, not at the first message
@@ -127,7 +126,7 @@ class OrderAssistant:
         return t.result
 
     def forget(self, result: Settled) -> None:
-        """The Runner acked the event: drop its state and log the decision. Only a `Settled` event has a decision line:
+        """The event was acked: drop its state and log the decision. Only a `Settled` event has a decision line:
         a `Retry` is logged by `_retry`, and a `Dropped` one where it is dropped."""
         t = result._try
         self.state.delete(key_of(t.d))

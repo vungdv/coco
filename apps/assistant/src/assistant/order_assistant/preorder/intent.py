@@ -31,7 +31,7 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue import CloudEvent
-from assistant.order_assistant.intent import RetryableFailure, Status
+from assistant.order_assistant.intent import RetryableFailure, Stage, Status
 from assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.checks import Checked, check
@@ -112,13 +112,13 @@ class PreorderIntent:
             FailureKind.SYSTEMIC, _publisher_reason(result), PipelineState.for_publisher(result.status)
         )
 
-    def crashed(self, case: PreorderCase, stage: str, sent: bool, error: Exception) -> RetryableFailure | None:
+    def crashed(self, case: PreorderCase, stage: Stage, sent: bool, error: Exception) -> RetryableFailure | None:
         """A bug must not lose the message: reading it counts a try; sending its line is retried like an outage."""
         name, key = type(error).__name__, case.message.key
-        if stage == "read":
+        if stage is Stage.READ:
             log.error("extractor_crashed key=%s error_type=%s", key, name, exc_info=error)
             return RetryableFailure(FailureKind.PER_MESSAGE, f"extractor: crash {name}")
-        if stage == "send":
+        if stage is Stage.SEND:
             log.error("publisher_crashed key=%s error_type=%s", key, name, exc_info=error)
             return RetryableFailure(
                 FailureKind.SYSTEMIC, f"publisher network: {name}", PipelineState.PUBLISHER_UNAVAILABLE

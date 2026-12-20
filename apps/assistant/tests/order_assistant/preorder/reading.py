@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from assistant.contracts.model import ModelInvalid, ModelRequest, ModelResponse, ModelTimeout, ModelUnavailable
 from assistant.events import FailureKind, Message, Op, Order
 from assistant.order_assistant import RetryableFailure
+from assistant.order_assistant.intent import Stage
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.reading import read_line
@@ -88,7 +89,7 @@ def extract_now(
     except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
         result = intent.model_failed(case, error)
     except Exception as error:  # as the worker hands a bug to the intent
-        result = intent.crashed(case, "read", False, error)
+        result = intent.crashed(case, Stage.READ, False, error)
     if isinstance(result, Order) and result.unclear:
         assert result.op is Op.NOTE and result.qty is None
         return Unclear(result.key, result.unclear, result)

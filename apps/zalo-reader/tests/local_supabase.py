@@ -55,7 +55,12 @@ class LocalSupabase:
             json={"leased_until": "2000-01-01T00:00:00Z"},
         )
 
+    def login_qr_rows(self) -> list[dict]:
+        """The restaurant's stored login QR code rows, read with the service key."""
+        return self._call("GET", f"zalo_login_qr?restaurant_id=eq.{self.restaurant}").json()
+
     def drop(self) -> None:
         self.empty()
+        self._call("DELETE", f"zalo_login_qr?restaurant_id=eq.{self.restaurant}")
         self._call("DELETE", f"api_keys?restaurant_id=eq.{self.restaurant}")
         self._call("DELETE", f"restaurants?id=eq.{self.restaurant}")

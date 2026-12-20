@@ -62,6 +62,19 @@ def build_reader_script(selectors: dict[str, str]) -> str:
     )
 
 
+def build_login_qr_script(selectors: dict[str, str]) -> str:
+    """Script that returns the login page's QR code as a PNG data URL, and whether Zalo shows it as expired."""
+    src = resources.files(__package__).joinpath("login_qr.js").read_text(encoding="utf-8")
+    return (
+        "() => {\n"
+        f"const SEL = {json.dumps(selectors, ensure_ascii=False)};\n"
+        f"{src}\n"
+        "try { return JSON.stringify(readLoginQr(SEL)); }\n"
+        "catch (e) { return JSON.stringify({qr: null, expired: false, error: true}); }\n"
+        "}"
+    )
+
+
 def build_scroll_script(selectors: dict[str, str], dy: int | None) -> str:
     """Script that scrolls the message list by `dy` pixels (None = to the bottom) and returns its position."""
     target = "el.scrollHeight" if dy is None else f"el.scrollTop + ({int(dy)})"
@@ -105,3 +118,11 @@ class PageState(_Lenient):
     client_height: float = 0
     drift: str | None = None
     error: str | None = None
+
+
+class LoginQrPage(_Lenient):
+    """What `login_qr.js` returns."""
+
+    qr: str | None = None
+    expired: bool = False
+    error: bool = False

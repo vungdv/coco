@@ -23,5 +23,9 @@
   "conv_item_title": ".conv-item-title__name .truncate",
   "conv_item_id_attr": "anim-data-id",
   "conv_item_group_marker": ".community__conv-indicator",
+  "login_qr": "canvas, img[src^=\"data:image/png\"]",
+  "login_qr_expired": "",
+  "login_qr_refresh": "",
+  "_note_login_qr": "login_qr, login_qr_expired and login_qr_refresh are guesses until checked on live Zalo Web (preorder task 22); empty = not set",
   "_note_chat_search": "search_input, chat_list_item, conv_item_* checked read-only on live Zalo Web 2026-11-23; search_result_item is a guess until verified live (T5b)"
 }

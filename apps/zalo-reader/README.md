@@ -30,7 +30,7 @@ Reads the shop's Zalo group chat in Zalo Web and puts each message in the queue 
 
 The first time there is no saved login, so Zalo Web shows its QR code. The reader stores that code in Supabase (the `zalo_login_qr` table) and keeps it up to date; **scan it with the shop's phone** and confirm on the phone if Zalo asks. The login is kept in `data/browser-profile`, so you only do this once, until Zalo logs the reader out. The reader then opens the group chat itself and reads the last `BACKFILL_TIME` (default `01:00`, one hour). The Chrome window stays hidden.
 
-Until the order book shows the code (a later change), read it from the table: in the Supabase dashboard, open `zalo_login_qr`, copy the `image` value into the browser's address bar, and scan it from the screen. Or set `BROWSER_HEADED=true` and scan in the Chrome window, as before.
+The order board shows the code to signed-in staff. If it does not (for example the board is not deployed yet), read it from the table: in the Supabase dashboard, open `zalo_login_qr`, copy the `image` value into the browser's address bar, and scan it from the screen. Or set `BROWSER_HEADED=true` and scan in the Chrome window, as before.
 
 Stop with **Ctrl+C**. A message it could not publish is read again at the next start (within `BACKFILL_TIME`); the Assistant's idempotency key makes a message read twice one order line. If Supabase is down, the reader waits and tries again.
 

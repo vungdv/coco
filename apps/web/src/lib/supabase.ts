@@ -1,5 +1,6 @@
 import { createClient, type RealtimeChannel } from '@supabase/supabase-js'
 import { ORDER_COLUMNS, normalize, type OrderRepo, withTimeout } from './orders'
+import type { LoginQrRepo } from './loginQr'
 import type { ApplyResult } from './rowCommands'
 import type { AddResult } from './walkIn'
 
@@ -59,6 +60,20 @@ export const supabaseRepo: OrderRepo = {
   subscribe(date, onChange) {
     return liveChannel(`orders:${date}`, ch => ch.on('postgres_changes',
       { event: '*', schema: 'public', table: 'orders', filter: `delivery_date=eq.${date}` }, onChange), onChange)
+  },
+}
+
+/** The Zalo login code (order-board 9.x): one row at most, RLS to the restaurant's members. */
+export const supabaseLoginQrRepo: LoginQrRepo = {
+  async get() {
+    const { data, error } = await withTimeout(supabase!.from('zalo_login_qr').select('image, expires_at').limit(1))
+    if (error) throw error
+    const row = (data as { image: string; expires_at: string }[])[0]
+    return row ? { image: row.image, expiresAt: row.expires_at } : null
+  },
+  subscribe(onChange) {
+    return liveChannel('zalo_login_qr', ch => ch.on('postgres_changes',
+      { event: '*', schema: 'public', table: 'zalo_login_qr' }, onChange), onChange)
   },
 }
 

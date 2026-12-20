@@ -99,13 +99,13 @@ The search-box selectors were checked on live Zalo Web, read-only. The search-re
 
 If step 1 shows `scope=search candidates=0`, open the search results in Chrome DevTools, find the element of one result, and set `search_result_item` to a selector matching each result (the result must contain the `.conv-item-title__name .truncate` title and, for groups, an `anim-data-id` starting with `g`).
 
-### Verifying the login QR (open check of preorder task 22)
+### Verifying the login QR (preorder task 22)
 
-`login_qr`, `login_qr_expired` and `login_qr_refresh` in `selectors.json` are guesses, and so are `QR_TTL_SECONDS` and `QR_REFRESH_SECONDS`: the code was tested on a stand-in login page (`pytest -m browser`), not on live Zalo Web. To check, with the Zalo login removed (move `data/browser-profile` away) and the shop's phone at hand:
+Checked on live Zalo Web on 2026-12-20, with a fresh browser profile and the local Supabase:
 
-1. Start the reader. The log should show `reader_state_put state=LOGIN_REQUIRED` and then `login_qr_put`. If it shows `login_qr_missing`, open Zalo Web with `BROWSER_HEADED=true`, find the element that holds the code in DevTools, and set `login_qr` to a selector for it (a canvas, an image, or a wrapper that holds one).
-2. In Supabase, check that `zalo_login_qr` holds one row for the restaurant and that its `image` shows a code the phone can scan.
-3. Wait for Zalo to change the code. The row's `image` should change within one poll. Note how long Zalo keeps a code, and set `QR_TTL_SECONDS` a little below it.
-4. Let a code expire without scanning. Note what Zalo shows, and set `login_qr_expired` to that notice and `login_qr_refresh` to its "new code" control.
-5. Scan the code. Note whether the phone asks to confirm. The log should then show `reader_state_put state=READY` and `login_qr_cleared`, and the table row should be gone.
-6. Stop the reader (Ctrl+C) while a code is stored: the row should be gone (`login_qr_cleared_on_stop`).
+- The login page is `id.zalo.me`, with its own title, so the reader recognises it by `login_host` and `login_dom` (the `.qrcode` box), not by the title.
+- The code is an inline SVG (`.qrcode svg`). The reader draws it on a white canvas and stores a PNG of about 28 KB.
+- Zalo keeps a code for about 5 minutes. Then the page shows `.qrcode-expired`; the reader clicks its "Lấy mã mới" link (`.qrcode-expired a`) and stores the new code on the next poll.
+- A clean stop (Ctrl+C) removes the stored code.
+
+Still to check by hand, with the shop's phone, because only a real scan can show it: that a scan logs the reader in with the window hidden, whether the phone asks to confirm, and that the row is then removed (`login_qr_cleared`). To repeat the whole check, move `data/browser-profile` away, start the reader, and look for `login_qr_put` in the log and one row in `zalo_login_qr`. If Zalo changes its login page, `login_qr_missing` repeats in the log: update `login_qr`, `login_qr_expired` and `login_qr_refresh` in `selectors.json`.

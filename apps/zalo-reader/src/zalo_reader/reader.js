@@ -30,7 +30,8 @@ function readState(SEL) {
   // 1. LOGIN first: both the login title and a logged-in title start with "Zalo - " [R1.2].
   const title = (document.title || "").replace(/^\(\d+\)\s*/, "").trim();
   const loginDom = SEL.login_dom ? document.querySelector(SEL.login_dom) : null;
-  if (title === SEL.login_title || loginDom) {
+  const loginHost = SEL.login_host && location.hostname === SEL.login_host; // Zalo's own login page
+  if (title === SEL.login_title || loginDom || loginHost) {
     result.state = "LOGIN";
     return result;
   }

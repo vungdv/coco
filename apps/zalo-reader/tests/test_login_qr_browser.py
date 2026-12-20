@@ -46,7 +46,7 @@ def capture(driver, **overrides) -> LoginQrPage:
     return LoginQrPage.model_validate(driver.eval_json(build_login_qr_script(selectors)))
 
 
-@pytest.mark.parametrize("mode", ["canvas", "image-data", "image-file", "wrapped"])
+@pytest.mark.parametrize("mode", ["canvas", "image-data", "image-file", "svg", "wrapped"])
 def test_given_the_code_in_any_form_then_a_png_data_url_comes_back(driver, mode):
     """10.1, 10.9. Risk: the reader sees no code because Zalo draws it another way."""
     driver.eval_json(f"() => {{ setMode('{mode}'); return '1'; }}")

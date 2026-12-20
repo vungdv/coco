@@ -1,23 +1,9 @@
-"""The Order Assistant: the one consumer of the `inbox.*` queues (ADR-0019 step 4, ADR-0021; order-intake 2.design.md
-"Order Assistant").
+"""The Order Assistant worker: it tries one inbox event and says how the event ends (ADR-0019 step 4, ADR-0021;
+order-intake 2.design.md "Order Assistant").
 
-One event at a time: the Runner hands it an event, it picks the intent from the event's `type`, runs the intent's
-steps, stores the line in its own state, sends it, and returns how the event ends: `Settled` (the Runner acks it,
-publishing the outcome to the event's `replyto` when it has one, then calls `forget`), `Retry` (the Runner nacks it) or
-`Dropped` (no intent handles the type: the Runner acks it). It never touches the queue. It owns the event's trace, the
-decision log line, the one retry policy and the limit on tries. It reads no source and answers none, and it knows no
-channel by name. The decision log line, written by `forget`, is the only record of an input that made no order
-(ADR-0030).
-
-The steps, in this order (the intent decides at each; see `intent.py`):
-
-1. `open` the event as the intent's case, and ask for its `deadline`;
-2. a line is stored from an earlier try: send it again, with no model; else `read_line` (`get_request`, one model call,
-   `plan`) gives a line or an outcome;
-3. store the line, then send it once, and `conclude` the answer as the outcome;
-4. a failure at any step goes to the intent (`model_failed`, `send_failed`, `crashed`, `expired`, `given_up`), which
-   answers with an outcome or a `RetryableFailure`. The worker only sorts that answer: an outcome settles, a failure
-   retries.
+The Runner owns the queue and acts on the worker's answer (`Settled`, `Retry`, `Dropped`). The worker knows no queue
+and no channel by name. It owns the event's trace, the decision log line (the only record of an input that made no
+order, ADR-0030), the one retry policy and the limit on tries.
 
 Guarantees: an event is acked only after its line is stored in the ledger or the reason it made none is known; a later
 try re-sends the checkpointed line without the model; only a per-message failure counts a try; a systemic failure is

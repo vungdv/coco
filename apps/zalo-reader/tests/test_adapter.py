@@ -244,9 +244,8 @@ def test_given_backfill_time_that_is_not_hh_mm_then_the_start_is_refused_naming_
 
 
 def test_config_from_env():
-    c = ReaderConfig.from_env({"ZALO_CHAT": "  Bếp Phương Bắc ", "BACKFILL_TIME": "02:30", "POLL_INTERVAL_SECONDS": ""})
-    assert (c.zalo_chat, c.backfill_time, c.poll_interval_seconds, c.selectors_path) == (
-        "Bếp Phương Bắc",
+    c = ReaderConfig.from_env({"BACKFILL_TIME": "02:30", "POLL_INTERVAL_SECONDS": ""})
+    assert (c.backfill_time, c.poll_interval_seconds, c.selectors_path) == (
         timedelta(hours=2, minutes=30),
         2.0,
         None,

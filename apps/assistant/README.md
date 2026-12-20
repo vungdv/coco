@@ -128,7 +128,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `HEALTH_PORT` | `8081` | Port of the [health check](#is-it-alive-is-it-ready), on this computer only. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
 
-Rarely changed: `PUBLISH_TIMEOUT_SECONDS`. The reader's settings (`ZALO_CHAT`, `BACKFILL_TIME`, the browser) are in [its manual](../zalo-reader/README.md).
+Rarely changed: `PUBLISH_TIMEOUT_SECONDS`. The reader's settings (`BACKFILL_TIME`, the browser) are in [its manual](../zalo-reader/README.md).
 
 ## 5. Runbook
 

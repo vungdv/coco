@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from assistant.contracts import outcome as outcome_event
+from assistant.contracts.model import ModelError
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.queues import inbox
 from assistant.events import FailureKind, Order, PublishFailed, PublishResult
@@ -31,8 +32,7 @@ from assistant.order_assistant.intent import AnyIntent, RetryableFailure
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.state import WorkerState, key_of
 from assistant.order_line import order_from_line, order_to_line
-from assistant.ports import LinePublisher
-from assistant.shared.model_adapter import ModelError
+from assistant.ports import AnswerModel, LinePublisher
 from assistant.shared.retry import RetryPolicy
 from assistant.shared.trace_context import trace_id, traced
 
@@ -85,6 +85,7 @@ class OrderAssistant:
     def __init__(
         self,
         intents: Iterable[AnyIntent],
+        models: Mapping[str, AnswerModel],
         publisher: LinePublisher,
         *,
         max_attempts: int = 5,
@@ -93,9 +94,13 @@ class OrderAssistant:
         state: WorkerState | None = None,
     ) -> None:
         """`intents` are in priority order: an earlier intent's inbox is served first. A channel with no intent here
-        has its inbox left untouched, so its events wait for a start that has the intent."""
+        has its inbox left untouched, so its events wait for a start that has the intent. `models` holds the model
+        each intent's requests go to, by the intent's name."""
         self.publisher = publisher
         intents = list(intents)
+        if missing := [i.name for i in intents if i.name not in models]:  # at the start, not at the first message
+            raise ValueError(f"no model for intent: {', '.join(missing)}")
+        self.models = models
         self.intents = {i.event_type: i for i in intents}  # routed on the event's `type`, not on its queue
         self._queues = [inbox(i.name) for i in intents]
         self.max_attempts = max_attempts
@@ -164,7 +169,7 @@ class OrderAssistant:
             self._settle(t, t.intent.expired(t.case, t.sent, "deadline"))
             return
         try:
-            read = read_line(t.intent, t.case, left)
+            read = read_line(t.intent, t.case, self.models[t.intent.name], left)
         except ModelError as error:
             self._apply(t, t.intent.model_failed(t.case, error))
             return

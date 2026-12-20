@@ -9,14 +9,15 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from assistant.contracts.model import ModelInvalid, ModelRequest
 from assistant.contracts.voice_command import Command
 from assistant.events import VN_TZ
 from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
-from assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, VOICE_QUERY, VoiceAnswer, parse_answer
+from assistant.order_assistant.voice.prompt import ANSWER_FORMAT, SYSTEM_PROMPT, parse_answer
 from assistant.order_assistant.voice.types import Parsed
-from assistant.shared.model_adapter import ModelInvalid, ModelRuntime, ModelSettings
+from assistant.shared.model_adapter import ModelRuntime, ModelSettings
 
 
 def scripted(text: str):
@@ -29,13 +30,13 @@ def scripted(text: str):
         return ModelResponse(parts=[TextPart(text)])
 
     runtime = ModelRuntime(ModelSettings("ollama", "qwen", 15), FunctionModel(answer))
-    intent = VoiceIntent(runtime, IntentStatus("voice"))
+    intent = VoiceIntent(IntentStatus("voice"))
 
     def read(transcript: str, timeout: float | None = None):
         case = VoiceCase(Command("c1", transcript, "2026-12-13", datetime(2026, 12, 13, tzinfo=VN_TZ)))
         request = intent.get_request(case)
-        answer = intent.model.ask(request.query, request.instructions, request.prompt, timeout=timeout)
-        return parse_answer(answer.model_dump(exclude_unset=True))
+        assert isinstance(request, ModelRequest)
+        return parse_answer(runtime.ask(request, timeout=timeout).answer)
 
     return read, seen
 
@@ -79,8 +80,7 @@ def test_given_an_unusable_answer_then_it_is_invalid_and_never_asked_again(text)
     assert len(seen) == 1
 
 
-def test_given_the_voice_answer_type_then_it_has_no_place_for_the_days_customers():
+def test_given_the_voice_answers_schema_then_it_has_no_place_for_the_days_customers():
     """Risk: the model is handed the customer list and "corrects" a misheard name to the wrong person (V4)."""
-    assert VOICE_QUERY.answer_type is VoiceAnswer and VOICE_QUERY.name == "voice"
-    assert set(VoiceAnswer.model_fields) == {"tool", "customer", "op", "qty", "reason"}
+    assert set(ANSWER_FORMAT.schema["properties"]) == {"tool", "customer", "op", "qty", "reason"}
     assert "orders" not in SYSTEM_PROMPT.lower().replace("order screen", "")

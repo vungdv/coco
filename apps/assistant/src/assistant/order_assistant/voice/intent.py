@@ -13,6 +13,14 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from assistant.contracts.model import (
+    Message,
+    ModelInvalid,
+    ModelRequest,
+    ModelResponse,
+    ModelTimeout,
+    ModelUnavailable,
+)
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.voice_command import CHANNEL, COMMAND_V1, RESULT_UNKNOWN, to_command
@@ -26,23 +34,16 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue import CloudEvent
-from assistant.order_assistant.intent import ModelRequest, RetryableFailure, Status
+from assistant.order_assistant.intent import RetryableFailure, Status
 from assistant.order_assistant.outcomes import done, failed
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.checks import NOT_UNDERSTOOD, check
 from assistant.order_assistant.voice.guards import guard
 from assistant.order_assistant.voice.names import resolve_customer
-from assistant.order_assistant.voice.prompt import (
-    SYSTEM_PROMPT,
-    VOICE_QUERY,
-    VoiceAnswer,
-    parse_answer,
-    user_prompt,
-)
+from assistant.order_assistant.voice.prompt import ANSWER_FORMAT, SYSTEM_PROMPT, parse_answer, user_prompt
 from assistant.order_assistant.voice.resolve import done_result
 from assistant.order_assistant.voice.resolve import plan as order_for
 from assistant.order_assistant.voice.types import VoiceRejection
-from assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
 from assistant.shared.trace_context import trace_id
 
 log = logging.getLogger(__name__)
@@ -55,8 +56,8 @@ class VoiceIntent:
     event_type = COMMAND_V1
     version = 2  # 2: the ledger takes a total's fallback (V8)
 
-    def __init__(self, model: AnswerModel, status: Status) -> None:
-        self.model, self.status = model, status
+    def __init__(self, status: Status) -> None:
+        self.status = status
 
     def open(self, event: CloudEvent) -> VoiceCase:
         return VoiceCase(*to_command(event), traceparent=event.traceparent)
@@ -67,13 +68,14 @@ class VoiceIntent:
     def deadline(self, case: VoiceCase) -> float | None:
         return case.deadline
 
-    def get_request(self, case: VoiceCase) -> ModelRequest[VoiceAnswer] | Outcome:
+    def get_request(self, case: VoiceCase) -> ModelRequest | Outcome:
         if rejected := guard(case.command.transcript):
             return _failed(rejected)
-        return ModelRequest(VOICE_QUERY, SYSTEM_PROMPT, user_prompt(case.command.transcript.strip()))
+        prompt = user_prompt(case.command.transcript.strip())
+        return ModelRequest(self.name, SYSTEM_PROMPT, (Message("user", prompt),), ANSWER_FORMAT)
 
-    def plan(self, case: VoiceCase, answer: VoiceAnswer) -> Order | Outcome:
-        read = parse_answer(answer.model_dump(exclude_unset=True))
+    def plan(self, case: VoiceCase, response: ModelResponse) -> Order | Outcome:
+        read = parse_answer(response.answer)
         if isinstance(read, str):  # not a command, for the reason the model gives
             return _failed(VoiceRejection(NOT_UNDERSTOOD, read))
         command = case.command

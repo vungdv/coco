@@ -35,7 +35,7 @@ class Process:
 
         intent = ScriptedIntent(model, IntentStatus("zalo"))
         self.ended = Ended([intent])
-        self.assistant = OrderAssistant([intent], Publisher())
+        self.assistant = OrderAssistant([intent], {intent.name: intent}, Publisher())
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q)
 

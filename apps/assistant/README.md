@@ -228,7 +228,7 @@ One input's path through `src/assistant/`, in run order. The [Components](../../
 1. The Zalo reader app (`apps/zalo-reader`) reads the group chat in Zalo Web and publishes each message to `inbox.zalo` in the queue in Supabase as a CloudEvent. The app enqueues each spoken command in `inbox.voice` (section 9). `contracts/` holds the shape of each event the intent reads; the Zalo events are defined by the JSON Schemas in `apps/zalo-reader/contracts/`.
 2. `intake_queue/` is the client of that queue.
 3. `order_assistant/worker.py` dequeues one event at a time and picks its intent from the inbox it came from.
-4. The intent, `order_assistant/preorder/` or `order_assistant/voice/`, guards the text, asks the model once through `shared/model_adapter/`, checks the answer and resolves it to one order line.
+4. The intent, `order_assistant/preorder/` or `order_assistant/voice/`, guards the text and says what to ask the model (`contracts/model.py`). The worker asks once, through `shared/model_adapter/`. The intent then checks the answer and resolves it to one order line.
 5. `order_publisher/` sends that line to the Order API.
 6. The worker acks the event and logs its outcome. For a spoken command it also publishes the outcome to the chef's own reply queue, where the board reads the answer.
 

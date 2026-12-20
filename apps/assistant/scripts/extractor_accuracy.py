@@ -15,11 +15,19 @@ import argparse
 import json
 import os
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
 
+from assistant.contracts.model import (
+    ModelInvalid,
+    ModelRequest,
+    ModelResponse,
+    ModelTimeout,
+    ModelUnavailable,
+)
 from assistant.contracts.outcome import Outcome
 from assistant.events import FailureKind, Message, Order
 from assistant.order_assistant import RetryableFailure
@@ -27,24 +35,32 @@ from assistant.order_assistant.preorder import PreorderConfig, PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.status import IntentStatus
-from assistant.shared.model_adapter import (
-    ModelInvalid,
-    ModelTimeout,
-    ModelUnavailable,
-    create_model_runtime,
-)
-from assistant.shared.model_adapter import runtime as model_runtime
+from assistant.ports import AnswerModel
+from assistant.shared.model_adapter import create_model_runtime
 from assistant.shared.model_adapter.settings import PROVIDERS
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests" / "fixtures" / "messages.jsonl"
 
 
+class StrictAnswers:
+    """The same model, asked to hold each answer to the request's schema ("native"). Only to compare: the Assistant
+    asks for "prompted" answers, chosen by measurement (order-intake 2.design.md "Model runtime")."""
+
+    def __init__(self, model: AnswerModel) -> None:
+        self.model = model
+
+    def ask(self, request: ModelRequest, *, timeout: float | None = None) -> ModelResponse:
+        assert request.output_format is not None
+        strict = replace(request, output_format=replace(request.output_format, strict=True))
+        return self.model.ask(strict, timeout=timeout)
+
+
 def load_cases(path: Path = FIXTURES) -> list[dict]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
-def run_case(intent: PreorderIntent, case: dict) -> dict:
+def run_case(intent: PreorderIntent, model: AnswerModel, case: dict) -> dict:
     m = Message(
         f"fixture/{case['id']}", "fixture", "Khách", False, case["text"], datetime.fromisoformat(case["created"])
     )
@@ -52,7 +68,7 @@ def run_case(intent: PreorderIntent, case: dict) -> dict:
     zalo_case = PreorderCase.of(m)  # as PreorderIntent.open() builds it
     e: Order | Outcome | RetryableFailure
     try:
-        e = read_line(intent, zalo_case)
+        e = read_line(intent, zalo_case, model)
     except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
         e = intent.model_failed(zalo_case, error)
     exp = case["expect"]
@@ -88,12 +104,13 @@ def run_case(intent: PreorderIntent, case: dict) -> dict:
     return row
 
 
-def evaluate(config: PreorderConfig | None = None) -> list[dict]:
+def evaluate(config: PreorderConfig | None = None, mode: str = "prompted") -> list[dict]:
     config = config or PreorderConfig.from_env()
-    intent = PreorderIntent(
-        create_model_runtime(config.model_settings), IntentStatus("fixtures"), max_days_ahead=config.max_days_ahead
-    )
-    return [run_case(intent, c) for c in load_cases()]
+    intent = PreorderIntent(IntentStatus("fixtures"), max_days_ahead=config.max_days_ahead)
+    model: AnswerModel = create_model_runtime(config.model_settings)
+    if mode == "native":
+        model = StrictAnswers(model)
+    return [run_case(intent, model, c) for c in load_cases()]
 
 
 def summary(rows: list[dict]) -> dict:
@@ -167,17 +184,18 @@ def main() -> None:
     ap.add_argument("--label", default="first run")
     ap.add_argument("--provider", choices=PROVIDERS, help="model provider; default LLM_PROVIDER, else ollama")
     ap.add_argument(
-        "--mode", choices=("prompted", "native"), help="how the answer is asked for; only to compare (ADR-0019 step 3)"
+        "--mode",
+        choices=("prompted", "native"),
+        default="prompted",
+        help="how the answer is asked for; only to compare (ADR-0019 step 3)",
     )
     args = ap.parse_args()
-    if args.mode:
-        model_runtime.DEFAULT_MODE = args.mode
     env = dict(os.environ)
     if args.provider:
         env["LLM_PROVIDER"] = args.provider
     cfg = PreorderConfig.from_env(env)
     out = args.out or default_out(cfg.provider)
-    rows = evaluate(cfg)
+    rows = evaluate(cfg, args.mode)
     Path(out).write_text(report(rows, cfg.model, args.label, cfg.provider), encoding="utf-8")
     for k, v in summary(rows).items():
         print(f"{k}: {v}")

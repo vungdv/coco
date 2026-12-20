@@ -9,6 +9,7 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from assistant.contracts.model import ModelInvalid, ModelRequest, ModelTimeout, ModelUnavailable
 from assistant.events import VN_TZ, FailureKind, Message, Op
 from assistant.order_assistant.language.calendar import (
     check_range,
@@ -24,13 +25,7 @@ from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.checks import Rejected, Valid, parse_qty, parse_stated_qty, validate
 from assistant.order_assistant.preorder.prompt import ParsedAnswer, parse_answer, system_prompt
 from assistant.order_assistant.status import IntentStatus
-from assistant.shared.model_adapter import (
-    ModelInvalid,
-    ModelRuntime,
-    ModelSettings,
-    ModelTimeout,
-    ModelUnavailable,
-)
+from assistant.shared.model_adapter import ModelRuntime, ModelSettings
 from tests.order_assistant.preorder.reading import (
     Answer,
     ExtractFailed,
@@ -40,6 +35,7 @@ from tests.order_assistant.preorder.reading import (
     Unclear,
     extract_now,
 )
+from tests.wrote import wrote
 from tests.zalo_side import message_event as zalo_event
 
 MON = date(2026, 11, 23)  # Monday
@@ -201,13 +197,13 @@ def scripted(text: str) -> tuple[Callable, list]:
         return ModelResponse(parts=[TextPart(text)])
 
     runtime = ModelRuntime(ModelSettings("ollama", "qwen", 5), FunctionModel(answer))
-    intent = PreorderIntent(runtime, IntentStatus("zalo"))
+    intent = PreorderIntent(IntentStatus("zalo"))
 
     def classify() -> ParsedAnswer:
         case = PreorderCase(message(text="x"), created=MON)
         request = intent.get_request(case)
-        answer = runtime.ask(request.query, request.instructions, request.prompt)
-        return parse_answer(answer.model_dump(exclude_unset=True))
+        assert isinstance(request, ModelRequest)
+        return parse_answer(runtime.ask(request).answer)
 
     return classify, seen
 
@@ -607,22 +603,22 @@ def test_set_with_a_set_word_stays_set_Z11(text):
 
 
 class FakeAnswerModel:
-    """The `AnswerModel` port: records each question and gives the answer, or raises the failure."""
+    """The `AnswerModel` port: records each request and gives the answer, or raises the failure."""
 
     def __init__(self, out):
         self.out, self.calls = out, []
 
-    def ask(self, intent, instructions, prompt, *, timeout=None):
-        self.calls.append((instructions, prompt))
+    def ask(self, request, *, timeout=None):
+        self.calls.append((request.instructions, *(m.content for m in request.input)))
         if isinstance(self.out, Exception):
             raise self.out
-        return intent.answer_type.model_validate(self.out)
+        return wrote(self.out)
 
 
 def test_given_a_model_when_classify_then_prompt_and_text_go_to_it_without_sender():  # 9.5, 9.6
     model = FakeAnswerModel({"tool": "record_order", "qty": 2})
-    intent = PreorderIntent(model, IntentStatus("zalo"))
-    result = extract_now(intent, message(sender="Chị Lan-SENDER", text="mai 2 phần"))
+    intent = PreorderIntent(IntentStatus("zalo"))
+    result = extract_now(intent, message(sender="Chị Lan-SENDER", text="mai 2 phần"), model)
     assert isinstance(result, OrderExtracted)
     ((system, user),) = model.calls
     assert "mai 2 phần" in user and "SENDER" not in system + user
@@ -637,7 +633,7 @@ def test_given_a_model_when_classify_then_prompt_and_text_go_to_it_without_sende
     ],
 )
 def test_given_adapter_failures_then_the_intent_maps_them_to_failure_kinds(exc, kind):  # 9.7-9.9
-    assert extract_now(PreorderIntent(FakeAnswerModel(exc), IntentStatus("zalo")), message()).kind is kind
+    assert extract_now(PreorderIntent(IntentStatus("zalo")), message(), FakeAnswerModel(exc)).kind is kind
 
 
 def test_config_provider_defaults_and_validation():  # 9.2-9.4

@@ -6,14 +6,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from assistant.contracts.model import ModelInvalid, ModelRequest, ModelResponse, ModelTimeout, ModelUnavailable
 from assistant.events import FailureKind, Message, Op, Order
-from assistant.order_assistant import ModelRequest, RetryableFailure
+from assistant.order_assistant import RetryableFailure
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
-from assistant.order_assistant.preorder.prompt import PreorderAnswer
 from assistant.order_assistant.reading import read_line
 from assistant.order_assistant.status import IntentStatus
-from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
+from assistant.ports import AnswerModel
+from tests.wrote import wrote
 
 
 @dataclass(frozen=True)
@@ -56,7 +57,7 @@ class ScriptedPreorder(PreorderIntent):
     is the real intent; it records what the call was asked about."""
 
     def __init__(self, out: Answer | Exception | None = None, **kwargs) -> None:
-        super().__init__(self, IntentStatus("zalo"), **kwargs)  # it is its own model: `ask` below
+        super().__init__(IntentStatus("zalo"), **kwargs)  # it is its own model too: `ask` below
         self.out, self.created, self.day, self.calls = out, None, None, 0
 
     def get_request(self, case: PreorderCase):
@@ -65,19 +66,25 @@ class ScriptedPreorder(PreorderIntent):
             self.created, self.day = case.created, case.day
         return step
 
-    def ask(self, query, instructions, prompt, *, timeout=None) -> PreorderAnswer:
+    def ask(self, request: ModelRequest, *, timeout=None) -> ModelResponse:
         self.calls += 1
         if isinstance(self.out, Exception):
             raise self.out
         assert self.out is not None
         tool = "record_order" if self.out.is_order else "ignore_message"
-        return PreorderAnswer.model_validate({"tool": tool, **self.out.args})
+        return wrote({"tool": tool, **self.out.args})
 
 
-def extract_now(intent: PreorderIntent, message: Message) -> OrderExtracted | Unclear | NotAnOrder | ExtractFailed:
+def extract_now(
+    intent: PreorderIntent, message: Message, model: AnswerModel | None = None
+) -> OrderExtracted | Unclear | NotAnOrder | ExtractFailed:
+    """`model` is the intent itself when none is given: a `ScriptedPreorder`."""
+    if model is None:
+        assert isinstance(intent, ScriptedPreorder)
+        model = intent
     case = PreorderCase.of(message)
     try:
-        result = read_line(intent, case)
+        result = read_line(intent, case, model)
     except (ModelUnavailable, ModelTimeout, ModelInvalid) as error:
         result = intent.model_failed(case, error)
     except Exception as error:  # as the worker hands a bug to the intent

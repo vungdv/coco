@@ -36,7 +36,7 @@ class Flaky(InMemoryEventQueue):
 
 
 def runner(queue, waits: list[float] | None = None) -> Runner:
-    assistant = OrderAssistant([], publisher=None)  # type: ignore[arg-type]
+    assistant = OrderAssistant([], {}, publisher=None)  # type: ignore[arg-type]
     return Runner(queue, assistant, tick_seconds=0.01, sleep=None if waits is None else waits.append)
 
 

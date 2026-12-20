@@ -13,11 +13,11 @@ from datetime import datetime
 
 import pytest
 
+from assistant.contracts.model import ModelUnavailable
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, OrderPublished
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant.voice.types import Parsed
-from assistant.shared.model_adapter import ModelUnavailable
 from tests.order_assistant.voice_rig import VoiceRig
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)

@@ -1,15 +1,15 @@
 # LLM routing
 
-Which language model answers each use of it, how a call is routed, and what is known about the answers' quality. It is for whoever tunes, swaps or measures a model. Everything that names a provider or a model lives here: the specs and the rest of the architecture view say only "the local provider" and "the hosted provider". Why it is built this way: [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md), amended by [ADR-0019](decisions/0019-order-assistant-reads-an-internal-message-queue.md) step 3: every call runs through Pydantic AI ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
+Which language model answers each use of it, how a call is routed, and what is known about the answers' quality. It is for whoever tunes, swaps or measures a model. Everything that names a provider or a model lives here: the specs and the rest of the architecture view say only "the local provider" and "the hosted provider". Why it is built this way: [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md), amended by [ADR-0019](decisions/0019-order-assistant-reads-an-internal-message-queue.md) step 3: every call runs through Pydantic AI ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). What a use sends and gets back, whatever the provider: [model contract](../specs/order-assistant/2.design-model-contract.md).
 
 ## 1. Uses and routing
 
-Two uses call the model, each through the model adapter (`shared/model_adapter/`, see [preorder design](../specs/preorder/2.design.md#model-providers)). Each use is an intent with its own answer type, and keeps its own prompt, answer parser and code checks. Each is routed by its own settings.
+Two uses call the model, each through the model adapter (`shared/model_adapter/`, see [preorder design](../specs/preorder/2.design.md#model-providers)). Each use is an intent, which keeps its own prompt, answer parser and code checks, and knows no model. Each is routed by its own settings.
 
 | Use | Capability | Prompt and parser | Provider setting | Default | Timeout |
 |---|---|---|---|---|---|
-| `zalo` intent: is this Zalo message a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#extraction) | `order_assistant/preorder/prompt.py` (`system_prompt`, intent `zalo`, `PreorderAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
-| `voice` intent: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md) | `order_assistant/voice/prompt.py` (`SYSTEM_PROMPT`, intent `voice`, `VoiceAnswer`, `parse_answer`) | `VOICE_LLM_PROVIDER` | local, whatever `LLM_PROVIDER` is | `VOICE_LLM_TIMEOUT_SECONDS`, 15 s |
+| `zalo` intent: is this Zalo message a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#extraction) | `order_assistant/preorder/prompt.py` (`system_prompt`, `PreorderAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
+| `voice` intent: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md) | `order_assistant/voice/prompt.py` (`SYSTEM_PROMPT`, `VoiceAnswer`, `parse_answer`) | `VOICE_LLM_PROVIDER` | local, whatever `LLM_PROVIDER` is | `VOICE_LLM_TIMEOUT_SECONDS`, 15 s |
 
 ```mermaid
 flowchart LR
@@ -45,15 +45,15 @@ The full list of settings is in the [Assistant's manual](../../apps/assistant/RE
 
 ### Local contract
 
-`POST <address>/v1/chat/completions`, Ollama's OpenAI-compatible endpoint, with `response_format: {"type": "json_object"}`, `temperature: 0`, `stream: false`, and the use's prompt as the system message and the quoted text as the user message. The answer is `choices[0].message.content`, read as the intent's answer type. The body also holds `reasoning_effort: "none"`, which turns thinking off for a model that thinks (`qwen3`) and is ignored by others. Before order-intake slice 3 the endpoint was `/api/chat` with `format: json` and `think: false`, which `/v1` ignores.
+`POST <address>/v1/chat/completions`, Ollama's OpenAI-compatible endpoint, with `response_format: {"type": "json_object"}`, `temperature: 0`, `stream: false`, and the use's prompt as the system message and the quoted text as the user message. The answer is `choices[0].message.content`, read as a JSON object. The body also holds `reasoning_effort: "none"`, which turns thinking off for a model that thinks (`qwen3`) and is ignored by others. Before order-intake slice 3 the endpoint was `/api/chat` with `format: json` and `think: false`, which `/v1` ignores.
 
 ### Hosted contract
 
-`POST https://api.cloudflare.com/client/v4/accounts/<account>/ai/v1/chat/completions`, the OpenAI-compatible endpoint of Workers AI ([its documentation](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/); the URL and JSON mode for the chosen model are to be confirmed, preorder task 15). Header `Authorization: Bearer <token>`. Body: `model`, `temperature: 0`, `response_format: {"type": "json_object"}`, and the same system and user messages as for the local provider. The answer is `choices[0].message.content`, read as the intent's answer type. Unchanged in slice 3.
+`POST https://api.cloudflare.com/client/v4/accounts/<account>/ai/v1/chat/completions`, the OpenAI-compatible endpoint of Workers AI ([its documentation](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/); the URL and JSON mode for the chosen model are to be confirmed, preorder task 15). Header `Authorization: Bearer <token>`. Body: `model`, `temperature: 0`, `response_format: {"type": "json_object"}`, and the same system and user messages as for the local provider. The answer is `choices[0].message.content`, read as a JSON object. Unchanged in slice 3.
 
 ### Structured answers
 
-Every call asks for a JSON object and gives the model its use's prompt unchanged (Pydantic AI `PromptedOutput`, no schema text added). The answer is then read as the intent's answer type: only its `tool` is strict, and the use's own code checks the rest, as before. Asking the provider to hold the answer to a JSON schema (`NativeOutput`) was measured and not chosen ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). Pydantic AI's Workers AI profile claims JSON-schema answers only for `llama-4-scout` and no JSON mode for the default model, so the adapter turns JSON mode on for the hosted route, as the client before did. Live behaviour is still preorder task 15.
+Every call asks for a JSON object and gives the model its use's prompt unchanged (Pydantic AI `PromptedOutput`, no schema text added). The answer is then read as a JSON object, and the use's own code checks what it says, as before. Asking the provider to hold the answer to a JSON schema (`NativeOutput`) was measured and not chosen ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). Pydantic AI's Workers AI profile claims JSON-schema answers only for `llama-4-scout` and no JSON mode for the default model, so the adapter turns JSON mode on for the hosted route, as the client before did. Live behaviour is still preorder task 15.
 
 Every call is one request: no tools, no output retry, no retry inside the provider's SDK, and the use's timeout or the time left if less ([ADR-0019](decisions/0019-order-assistant-reads-an-internal-message-queue.md) rule 8).
 
@@ -70,7 +70,7 @@ Both routes raise the same three kinds, so the Order Assistant treats every prov
 | Gateway or service down: every call would fail alike, giving each up would lose it | n/a | 502, 503, 504 | `SYSTEMIC` |
 | Read timeout | yes | yes | `PER_MESSAGE` |
 | Server error | 5xx | 408 or another 5xx | `PER_MESSAGE` |
-| Other client error, no answer (empty, a tool call, a body that is not JSON), answer that is not JSON, JSON that is not the answer type | yes | yes | `PERMANENT` |
+| Other client error, no answer (empty, a tool call, a body that is not JSON), answer that is not JSON, JSON that is not an object, or an object that names none of the use's tools | yes | yes | `PERMANENT` |
 
 `SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([preorder design](../specs/preorder/2.design.md#failure-kinds), voice-commands 6.3–6.4).
 

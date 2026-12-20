@@ -30,7 +30,7 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0024](0024-the-readers-state-travels-in-the-queue.md) | The reader's state travels in the queue | Accepted; amended by 0027 and 0028; the Assistant's side is superseded by 0029 |
 | [0025](0025-a-delivery-carries-no-receipt.md) | A delivery carries no receipt | Accepted |
 | [0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md) | The event queue lives in Supabase, and voice commands use it | Accepted; amended by 0030 |
-| [0027](0027-the-zalo-reader-runs-as-its-own-app.md) | The Zalo reader runs as its own app | Accepted; amended by 0029 |
+| [0027](0027-the-zalo-reader-runs-as-its-own-app.md) | The Zalo reader runs as its own app | Accepted; amended by 0029 and 0035 |
 | [0028](0028-the-assistant-runs-on-one-thread.md) | The Assistant runs on one thread | Accepted; amended by 0029 and 0033 |
 | [0029](0029-the-assistant-does-not-follow-the-zalo-reader.md) | The Assistant does not follow the Zalo reader's state | Accepted; amended by 0031 |
 | [0030](0030-the-assistant-keeps-no-journal.md) | The Assistant keeps no journal: the log is the only record of an input that made no order | Accepted |
@@ -38,3 +38,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0032](0032-the-start-logs-what-was-wired-and-what-answers.md) | The start logs what was wired and which systems answer | Accepted; amended by 0033 |
 | [0033](0033-the-assistant-answers-liveness-and-readiness.md) | The Assistant answers liveness and readiness over HTTP | Accepted |
 | [0034](0034-an-intent-asks-the-model-through-a-neutral-contract.md) | An intent asks the model through a provider-neutral contract | Accepted |
+| [0035](0035-the-zalo-reader-talks-to-the-event-queue-only.md) | The Zalo reader talks to the event queue only | Accepted |

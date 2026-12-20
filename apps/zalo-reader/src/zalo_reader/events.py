@@ -1,4 +1,4 @@
-"""What the reader produces: Zalo messages and its own state. Data only, no logic."""
+"""What the reader reads and reports: Zalo messages and its own state. Data only, no logic."""
 
 from __future__ import annotations
 
@@ -33,14 +33,6 @@ class Message:
 
 
 @dataclass(frozen=True)
-class MessageReceived:
-    message: Message
-
-
-@dataclass(frozen=True)
 class ReaderState:
     state: ReaderStatus
     fatal: bool = False  # True when the reader gave up (browser restarts exhausted) and exits
-
-
-Event = MessageReceived | ReaderState

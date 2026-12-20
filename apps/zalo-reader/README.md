@@ -82,7 +82,7 @@ uv run ruff check . && uv run mypy
 
 The events the reader publishes are a published contract: `intake.zalo.message.v1` and `intake.zalo.reader-state.v1`, as JSON Schemas with examples in [contracts/](contracts/). The reader's tests check every event it builds against them; the Assistant's tests read the message's. Neither app imports the other.
 
-Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop, repeated states, exit when the browser is lost), `chat.py` and `adapter.py` (open the group, read and backfill it), `browser.py` (`playwright-cli`), `channel.py` (publishes with retry) and `queue.py` (the Event Queue API), `wire.py` (the two events).
+Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop that publishes, repeated states, exit when the browser is lost), `chat.py` and `adapter.py` (open the group, read and backfill it), `browser.py` (`playwright-cli`), `wire.py` (the two events), `ports.py` (the `EventQueue` port, the one thing the reader talks to), `queue.py` (the Event Queue API behind it) and `retry.py` (tries a publish again while the queue is out of reach).
 
 ### Verifying the chat search (open check of T5b)
 

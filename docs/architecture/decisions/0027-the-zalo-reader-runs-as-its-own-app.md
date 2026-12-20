@@ -1,6 +1,6 @@
 # ADR-0027: The Zalo reader runs as its own app
 
-- Status: Accepted; amended by [ADR-0029](0029-the-assistant-does-not-follow-the-zalo-reader.md)
+- Status: Accepted; amended by [ADR-0029](0029-the-assistant-does-not-follow-the-zalo-reader.md) and [ADR-0035](0035-the-zalo-reader-talks-to-the-event-queue-only.md)
 - Date: 2026-12-18
 - Amends: [ADR-0024](0024-the-readers-state-travels-in-the-queue.md) (a fatal reader state stops the run; `drop_stale_states`; states only on a change), [ADR-0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md) (the Zalo reader uses the Assistant's key)
 

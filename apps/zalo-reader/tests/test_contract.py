@@ -42,7 +42,7 @@ def msg(**kw) -> Message:
 
 @pytest.mark.parametrize("m", [msg(), msg(sender_id="", is_self=True), msg(key="a%2Fb/1_2", text="ít cơm")])
 def test_given_a_message_then_its_event_is_valid_by_the_schema(m):
-    """Risk: the reader publishes an event the Assistant's reading, built from the same file, cannot take."""
+    """Risk: the reader publishes an event that breaks the published schema."""
     MESSAGE.validate(message_event(m, new_traceparent()))
 
 

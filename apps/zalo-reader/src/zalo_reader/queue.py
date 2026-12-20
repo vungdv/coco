@@ -1,19 +1,13 @@
-"""The reader's side of the Event Queue API (ADR-0026): it only publishes. `POST /functions/v1/event-queue/publish`
+"""The Event Queue API (ADR-0026) as an `EventQueue`: it only publishes. `POST /functions/v1/event-queue/publish`
 with the restaurant's API key (supabase/functions/event-queue/openapi.yaml)."""
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any
 
 import requests
 
-
-class QueueUnavailable(RuntimeError):
-    """The queue cannot be reached, or refuses our key: every call would fail alike. Try again later."""
-
-
-class Publisher(Protocol):
-    def publish(self, queue: str, event: dict[str, Any]) -> None: ...
+from zalo_reader.ports import QueueUnavailable
 
 
 class SupabaseQueuePublisher:

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onMounted, ref, watch } from 'vue'
 import OrderTable from './components/OrderTable.vue'
+import LoginQrCard from './components/LoginQrCard.vue'
 import SkeletonRows from './components/SkeletonRows.vue'
 import LangSwitch from './components/LangSwitch.vue'
 import TalkBar from './components/TalkBar.vue'
@@ -26,7 +27,8 @@ import { useOrders } from './composables/useOrders'
 import { initSession, sessionState, signOut } from './composables/useSession'
 
 import { addDays, formatLong, formatParts, todayVN } from './lib/date'
-import { checkHealth, hasBackend, supabaseRepo } from './lib/supabase'
+import { useLoginQr } from './composables/useLoginQr'
+import { checkHealth, hasBackend, supabaseLoginQrRepo, supabaseRepo } from './lib/supabase'
 import { demoRepo } from './lib/demoRepo'
 
 const LoginForm = defineAsyncComponent(() => import('./components/LoginForm.vue')) // lazy (M5)
@@ -38,6 +40,7 @@ let toastTimer: ReturnType<typeof setTimeout>
 const showToast = (key: MessageKey) => { toast.value = t(key); clearTimeout(toastTimer); toastTimer = setTimeout(() => (toast.value = ''), 3500) }
 const { orders, summary, loading, error, online, reload, toggle } = useOrders(repo, date, showToast)
 const health = ref<boolean | null>(null)
+const { qr: loginQr } = useLoginQr(hasBackend ? supabaseLoginQrRepo : null, online) // order-board 9.x
 
 // Voice commands (spec v3 §7). Off in production until the Assistant handles them (§9 rollout).
 const speech = speechCtor()
@@ -116,6 +119,8 @@ onMounted(async () => {
 
       <RowResults :results="rowResults" @dismiss="dismissRow" @show="flash" />
       <CommandResults v-if="voiceOn" :results="results" @dismiss="dismiss" @show="showOrder" />
+
+      <LoginQrCard v-if="loginQr" :image="loginQr.image" />
 
       <dl class="stats">
         <div><dt>{{ t('stats.orders') }}</dt><dd>{{ summary.ordersLeft }}<small>/{{ summary.orders }}</small></dd></div>

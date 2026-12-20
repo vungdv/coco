@@ -3,7 +3,7 @@
 Ported from the zalo-adater spike (`adapter.py`). Changes for the push design:
 - the history of a chat is backfilled once each time the chat is opened, not again on every poll until all of it is
   acked: the event queue holds what was emitted, and a restart backfills again;
-- every message read is emitted, also one read before: the Zalo channel enqueues it and the queue stores a known key
+- every message read is emitted, also one read before: it is published again and the queue stores a known key
   once (order-intake 1.2); there is no ack;
 - a sender with no display name is "" (FR-4) instead of the numeric uid; the uid itself is kept apart as
   `sender_id`, a stable customer identity that survives a change of display name;
@@ -197,7 +197,7 @@ class ZaloWebAdapter:
                 raw.sender
                 or senders.get(raw.sender_uid)
                 or (None if raw.is_self or conv.is_group else conv.title)
-                or ""  # only a numeric uid is known: the zalo intent skips and records it (FR-4)
+                or ""  # only a numeric uid is known (FR-4)
             )
             out.append(
                 Message(

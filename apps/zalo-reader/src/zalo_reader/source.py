@@ -1,9 +1,8 @@
-"""ZaloReader colleague: polls Zalo Web on its own thread and pushes each new text message to the Zalo channel.
+"""ZaloReader: polls Zalo Web on its own thread and publishes to the event queue, the one thing it talks to.
 
-Emits `MessageReceived` once per message per run to the Zalo channel, which publishes it to the queue, and
-`ReaderState` on every state change and again every `state_repeat_seconds` (preorder 8.2), so a consumer that starts
-later still learns it. Gives up, with a fatal `ReaderState`, only when the browser cannot be relaunched; `finished` is
-then set and the app exits (preorder 8.5).
+Publishes each new text message once per run to `inbox.zalo`, and its state to `reader.state` on every change and
+again every `state_repeat_seconds` (preorder 8.2). Gives up, with a fatal state, only when the browser cannot be
+relaunched; `finished` is then set and the app exits (preorder 8.5). It never reads from the queue.
 """
 
 from __future__ import annotations
@@ -16,8 +15,10 @@ from typing import Protocol
 
 from zalo_reader.adapter import PollResult
 from zalo_reader.browser import BrowserError, Driver
-from zalo_reader.events import MessageReceived, ReaderState, ReaderStatus
-from zalo_reader.ports import Mediator
+from zalo_reader.events import Message, ReaderState, ReaderStatus
+from zalo_reader.ports import EventQueue, PublishAborted
+from zalo_reader.trace_context import new_traceparent, trace_id
+from zalo_reader.wire import INBOX, READER_STATE, message_event, state_event
 
 log = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ class Poller(Protocol):
 class ZaloReader:
     def __init__(
         self,
-        mediator: Mediator,
+        queue: EventQueue,
         poller: Poller,
         driver: Driver,
         *,
@@ -37,7 +38,7 @@ class ZaloReader:
         state_repeat_seconds: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        self._mediator = mediator
+        self._queue = queue
         self._poller = poller
         self._driver = driver
         self.poll_interval = poll_interval_seconds
@@ -48,8 +49,6 @@ class ZaloReader:
         self._state_repeat, self._clock = state_repeat_seconds, clock
         self._state_at = 0.0
         self.finished = threading.Event()  # set when the loop ends: a stop, or the reader gave up
-
-    # --- MessageSource ----------------------------------------------------------------------------------------------
 
     def start(self) -> None:
         self._stopping.clear()
@@ -66,6 +65,8 @@ class ZaloReader:
     def _loop(self) -> None:
         try:
             self._run_loop()
+        except PublishAborted:  # a stop ended the wait for the queue: the event is read again at the next start
+            log.info("reader_stopped_while_publishing")
         finally:
             self.finished.set()
 
@@ -76,9 +77,11 @@ class ZaloReader:
                 if not self.run_once():
                     return
                 self._stopping.wait(self.poll_interval)
-        except Exception as exc:  # never die silently: tell the Order Assistant
+        except PublishAborted:
+            raise
+        except Exception as exc:  # never die silently: publish the fatal state
             log.exception("reader_crashed error_type=%s", type(exc).__name__)
-            self._mediator.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+            self._publish_state(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
 
     def _open_browser(self) -> None:
         try:
@@ -92,17 +95,27 @@ class ZaloReader:
         self._report(result.state)
         if result.state is ReaderStatus.BROWSER_FAILED:
             if not self._driver.relaunch():
-                self._mediator.notify(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+                self._publish_state(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
                 return False
             return True
         for m in result.messages:  # oldest first
             if m.key not in self._emitted:
                 self._emitted.add(m.key)
-                self._mediator.notify(MessageReceived(m))
+                self._publish_message(m)
         return True
 
     def _report(self, state: ReaderStatus) -> None:
         now = self._clock()
         if state != self._state or now - self._state_at >= self._state_repeat:
             self._state, self._state_at = state, now
-            self._mediator.notify(ReaderState(state))
+            self._publish_state(ReaderState(state))
+
+    def _publish_message(self, m: Message) -> None:
+        traceparent = new_traceparent()
+        self._queue.publish(INBOX, message_event(m, traceparent))
+        log.info("event_put id=%s trace_id=%s", m.key, trace_id(traceparent))
+
+    def _publish_state(self, s: ReaderState) -> None:
+        traceparent = new_traceparent()
+        self._queue.publish(READER_STATE, state_event(s, traceparent))
+        log.info("reader_state_put state=%s fatal=%s trace_id=%s", s.state.value, s.fatal, trace_id(traceparent))

@@ -15,11 +15,10 @@ import threading
 from dotenv import find_dotenv, load_dotenv
 
 from zalo_reader import create_reader
-from zalo_reader.channel import ZaloChannel
 from zalo_reader.config import Config
 from zalo_reader.logs import setup_logging
 from zalo_reader.queue import SupabaseQueuePublisher
-from zalo_reader.retry import RetryPolicy
+from zalo_reader.retry import RetryingQueue, RetryPolicy
 
 log = logging.getLogger("zalo_reader")
 
@@ -37,9 +36,9 @@ def main() -> None:
         "configured" if config.reader.zalo_chat else "the open group",
         config.reader.backfill_time,
     )
-    queue = SupabaseQueuePublisher(config.supabase_url, config.api_key, timeout=config.publish_timeout_seconds)
-    channel = ZaloChannel(queue, retry=RetryPolicy(max_seconds=config.retry_max_backoff_seconds))
-    reader = create_reader(channel, config.reader)
+    http_queue = SupabaseQueuePublisher(config.supabase_url, config.api_key, timeout=config.publish_timeout_seconds)
+    queue = RetryingQueue(http_queue, RetryPolicy(max_seconds=config.retry_max_backoff_seconds))
+    reader = create_reader(queue, config.reader)
     stop = threading.Event()
 
     def on_signal(signum: int, _frame: object) -> None:
@@ -51,9 +50,9 @@ def main() -> None:
     reader.start()
     while not stop.is_set() and not reader.finished.wait(0.5):
         pass
-    channel.stop()  # a publish waiting for the queue ends, so the reader can stop
+    queue.stop()  # a publish waiting for the queue ends, so the reader can stop
     reader.stop()
-    queue.close()
+    http_queue.close()
     gave_up = reader.finished.is_set() and not stop.is_set()
     log.info("stopped gave_up=%s", gave_up)
     if gave_up:

@@ -1,4 +1,4 @@
-"""A restaurant and an API key of their own on the local Supabase, for the tests that run the Assistant against it
+"""A restaurant and an API key of their own on the local Supabase, for the tests that publish to it
 (`pytest -m supabase`; `supabase start`, then `supabase functions serve`)."""
 
 from __future__ import annotations

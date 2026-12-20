@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from zalo_reader.queue import QueueUnavailable
+from zalo_reader.ports import QueueUnavailable
 
 
 class RecordingQueue:

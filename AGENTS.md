@@ -1,6 +1,6 @@
 # Architecture, Design & Code Principles
 
-> **Writing or changing any document?** Before you write or edit a spec, architecture doc, ADR, diagram or any other doc, read [docs/WRITING-RULES.md](docs/WRITING-RULES.md) and follow it. It sets the structure, requirement format, diagram style and plain-language rules for every doc in this repo.
+> **Writing or changing any document?** Before you write or edit a code comment, spec, architecture doc, ADR, diagram or any other doc, read [docs/WRITING-RULES.md](docs/WRITING-RULES.md) and follow it. It sets the structure, requirement format, diagram style and plain-language rules for every doc in this repo.
 
 ## Principle 1: Simplicity via Standardization & Lower-Layer Alignment
 

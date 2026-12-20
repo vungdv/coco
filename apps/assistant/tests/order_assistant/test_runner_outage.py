@@ -73,7 +73,7 @@ def test_given_the_ack_of_a_finished_try_is_lost_then_the_run_goes_on_and_the_ev
     waits: list[float] = []
     q = Flaky(QueueUnreachable("x"), method="ack")
     r = runner(q, waits)
-    r.assistant._queues = ["inbox.zalo"]
+    r._queues = ["inbox.zalo"]
     r.assistant.process = lambda d: Dropped()  # type: ignore[method-assign]
     q.publish("inbox.zalo", CloudEvent(id="a", source="s", type="t", time=datetime.now(UTC)))
     r.turn()

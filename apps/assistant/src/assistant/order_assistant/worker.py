@@ -1,23 +1,8 @@
-"""The Order Assistant: the one consumer of the `inbox.*` queues (ADR-0019 step 4, ADR-0021; order-intake 2.design.md
-"Order Assistant").
+"""The Order Assistant worker: it tries one inbox event and says how the event ends (ADR-0019 step 4, ADR-0021;
+order-intake 2.design.md "Order Assistant").
 
-One event at a time: the Runner hands it an event, it picks the intent from the event's `type`, runs the intent's
-steps, stores the line in its own state, sends it, and returns how the event ends: `Settled` (the Runner acks it,
-publishing the outcome to the event's `replyto` when it has one, then calls `forget`), `Retry` (the Runner nacks it) or
-`Dropped` (no intent handles the type: the Runner acks it). It never touches the queue. It owns the event's trace, the
-decision log line, the one retry policy and the limit on tries. It reads no source and answers none, and it knows no
-channel by name. The decision log line, written by `forget`, is the only record of an input that made no order
-(ADR-0030).
-
-The steps, in this order (the intent decides at each; see `intent.py`):
-
-1. `open` the event as the intent's case, and ask for its `deadline`;
-2. a line is stored from an earlier try: send it again, with no model; else `read_line` (`get_request`, one model call,
-   `plan`) gives a line or an outcome;
-3. store the line, then send it once, and `conclude` the answer as the outcome;
-4. a failure at any step goes to the intent (`model_failed`, `send_failed`, `crashed`, `expired`, `given_up`), which
-   answers with an outcome or a `RetryableFailure`. The worker only sorts that answer: an outcome settles, a failure
-   retries.
+The worker answers `Settled`, `Retry` or `Dropped`. It knows no queue and no channel by name. It owns the event's trace, the decision log line (the only record of an input that made no
+order, ADR-0030), the one retry policy and the limit on tries.
 
 Guarantees: an event is acked only after its line is stored in the ledger or the reason it made none is known; a later
 try re-sends the checkpointed line without the model; only a per-message failure counts a try; a systemic failure is
@@ -36,7 +21,6 @@ from typing import Any
 from assistant.contracts import outcome as outcome_event
 from assistant.contracts.model import ModelError
 from assistant.contracts.outcome import Outcome
-from assistant.contracts.queues import inbox
 from assistant.events import FailureKind, Order, PublishFailed
 from assistant.intake_queue import CloudEvent
 from assistant.order_assistant.intent import AnyIntent, RetryableFailure, Stage
@@ -54,7 +38,8 @@ MIN_CALL_SECONDS = 1.0  # a call with less time than this before the deadline is
 
 @dataclass(frozen=True)
 class Settled:
-    """The event ends: the Runner acks it, publishing `publish`, then calls `OrderAssistant.forget`."""
+    """The event ends. `publish` holds the events to send before the event is acked; `OrderAssistant.forget` is called after
+    the ack."""
 
     outcome: Outcome
     publish: Sequence[tuple[str, CloudEvent]]
@@ -64,13 +49,13 @@ class Settled:
 
 @dataclass(frozen=True)
 class Dropped:
-    """No intent handles the event's type: the Runner acks it, so it is removed. There is no outcome, because an
+    """No intent handles the event's type: it is acked and removed. There is no outcome, because an
     outcome belongs to an intent."""
 
 
 @dataclass(frozen=True)
 class Retry:
-    """The event is tried again: the Runner nacks it, due after `delay` seconds."""
+    """The event is tried again, due after `delay` seconds."""
 
     delay: float
 
@@ -104,26 +89,19 @@ class OrderAssistant:
         clock: Callable[[], float] = time.time,
         state: WorkerState | None = None,
     ) -> None:
-        """`intents` are in priority order: an earlier intent's inbox is served first. A channel with no intent here
-        has its inbox left untouched, so its events wait for a start that has the intent. `models` holds the model
-        each intent's requests go to, by the intent's name."""
+        """`intents` are in priority order: an earlier intent's events are served first. `models` holds the model each
+        intent's requests go to, by the intent's name."""
         self.publisher = publisher
         intents = list(intents)
         if missing := [i.name for i in intents if i.name not in models]:  # at the start, not at the first message
             raise ValueError(f"no model for intent: {', '.join(missing)}")
         self.models = models
         self.intents = {i.event_type: i for i in intents}  # routed on the event's `type`, not on its queue
-        self._queues = [inbox(i.name) for i in intents]
         self.max_attempts = max_attempts
         self.retry = retry or RetryPolicy()
         self._clock = clock
         self.state = state or WorkerState()
         self._systemic: dict[str, int] = {}  # systemic failures in a row, per channel: they count no try
-
-    @property
-    def queues(self) -> list[str]:
-        """The queues this worker serves, in priority order."""
-        return list(self._queues)
 
     def process(self, d: CloudEvent) -> Settled | Retry | Dropped:
         """Try the event once and say how it ends. Raises an error no intent handles: an unclean exit, after which the
@@ -148,7 +126,7 @@ class OrderAssistant:
         return t.result
 
     def forget(self, result: Settled) -> None:
-        """The Runner acked the event: drop its state and log the decision. Only a `Settled` event has a decision line:
+        """The event was acked: drop its state and log the decision. Only a `Settled` event has a decision line:
         a `Retry` is logged by `_retry`, and a `Dropped` one where it is dropped."""
         t = result._try
         self.state.delete(key_of(t.d))

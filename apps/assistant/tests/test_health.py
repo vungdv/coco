@@ -240,7 +240,7 @@ def test_given_several_slow_steps_then_they_do_not_add_up_to_a_hang(clock):
         consume=lambda queues, wait: slow(object()), publish=lambda name, event: slow(), ack=lambda event: slow()
     )
     settled = SimpleNamespace(publish=[("replies.a", None), ("replies.b", None)])
-    assistant = SimpleNamespace(queues=[], process=lambda event: slow(settled), forget=lambda result: None)
+    assistant = SimpleNamespace(intents={}, process=lambda event: slow(settled), forget=lambda result: None)
     runner = Runner(queue, assistant)  # type: ignore[arg-type]
     runner.turn()
     assert silences == [100] * 5  # consume, the try, two outcomes, the ack

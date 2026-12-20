@@ -13,6 +13,7 @@ import logging
 import time
 from collections.abc import Callable
 
+from assistant.contracts.queues import inbox
 from assistant.intake_queue import EventQueue, QueueUnreachable, StateError
 from assistant.order_assistant.worker import Dropped, OrderAssistant, Retry
 from assistant.shared.retry import RetryPolicy
@@ -33,6 +34,8 @@ class Runner:
         self.queue, self.assistant = event_queue, assistant
         self.tick_seconds = tick_seconds
         self._sleep = sleep or self._wait
+        # the inbox of each intent, in priority order; a channel with no intent keeps its inbox untouched
+        self._queues = [inbox(i.name) for i in assistant.intents.values()]
         self.outage_policy = RetryPolicy()  # the wait while the queue is unreachable: 2 s doubling, at most 60 s
         self._outages = 0  # turns in a row that the queue was unreachable
         self._stopping = False
@@ -91,7 +94,7 @@ class Runner:
 
     def step(self, wait: float = 0) -> bool:
         """Take the event that is due, waiting up to `wait` seconds for one, and try it once. False when none is due."""
-        d = self.queue.consume(self.assistant.queues, wait=wait)
+        d = self.queue.consume(self._queues, wait=wait)
         if d is None:
             return False
         self._beat()

@@ -1,5 +1,5 @@
 """The `voice` intent's question to the model: who, what and how many in one chef command (spec v3 §4.1, §4.2). Its
-instructions, its answer type and the shape of the answer.
+instructions, the shape of the answer, and its parser.
 
 It never sees the day's customer list (V4): matching is done in code, so a misheard name cannot be "corrected" to
 the wrong person.
@@ -11,9 +11,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from assistant.contracts.model import JsonFormat, ModelInvalid
 from assistant.order_assistant.voice.checks import OPS
 from assistant.order_assistant.voice.types import Parsed
-from assistant.shared.model_adapter import ModelInvalid, ModelQuery
 
 REASONS = ("unclear", "several")
 
@@ -54,9 +54,8 @@ or {"tool": "not_a_command", "reason": "unclear"|"several"}"""
 
 
 class VoiceAnswer(BaseModel):
-    """The answer type of the voice intent: the JSON object the prompt asks for. Only its shape is checked here; what
-    it says is checked by `parse_answer` and checks.py, as before. It has no field for the day's customers: the
-    model never sees them (V4)."""
+    """The JSON object the prompt asks for, as the request's schema. `parse_answer` and checks.py check the answer. It
+    has no field for the day's customers: the model never sees them (V4)."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -67,7 +66,7 @@ class VoiceAnswer(BaseModel):
     reason: Any = None
 
 
-VOICE_QUERY = ModelQuery("voice", VoiceAnswer)
+ANSWER_FORMAT = JsonFormat(VoiceAnswer.model_json_schema())
 
 
 def parse_answer(obj: object) -> Parsed | str:

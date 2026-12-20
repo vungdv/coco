@@ -21,6 +21,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 import assistant
+from assistant.contracts.model import ModelRequest, ModelTimeout
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.voice_command import Command, DayOrder
@@ -36,7 +37,7 @@ from assistant.events import (
 )
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
+from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.preorder import PreorderIntent
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.state import WorkerState
@@ -44,11 +45,13 @@ from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
 from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.types import Parsed
-from assistant.shared.model_adapter import ModelRuntime, ModelSettings, ModelTimeout
+from assistant.ports import AnswerModel
+from assistant.shared.model_adapter import ModelRuntime, ModelSettings
 from assistant.shared.retry import RetryPolicy
 from tests.ended import Ended
 from tests.imports import resolved_imports
 from tests.order_assistant.voice_rig import VoiceRig, voice_event
+from tests.wrote import wrote
 from tests.zalo_side import message_event as zalo_event
 
 SENT = datetime(2026, 12, 14, 9, 0, tzinfo=VN_TZ)
@@ -62,12 +65,12 @@ class Model:
     def __init__(self, *answers) -> None:
         self.answers, self.asked = list(answers), []
 
-    def ask(self, intent, instructions, prompt, *, timeout=None):
-        self.asked.append((intent.name, instructions, prompt))
+    def ask(self, request, *, timeout=None):
+        self.asked.append((request.name, request.instructions, request.input[-1].content))
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         if isinstance(answer, Exception):
             raise answer
-        return intent.answer_type.model_validate(answer)
+        return wrote(answer)
 
 
 class Ledger:
@@ -93,17 +96,20 @@ def voice_command(cid="c1", text="Lê Hương, 4 suất") -> CloudEvent:
     return voice_event(Command(cid, text, "2026-12-14", SENT, ORDERS), TRACE, time.time() + 60)
 
 
-def zalo(model, **kwargs) -> PreorderIntent:
-    return PreorderIntent(model, IntentStatus("zalo"), **kwargs)
+def zalo(model, **kwargs) -> tuple[PreorderIntent, AnswerModel]:
+    """The intent, and the model the worker asks for it."""
+    return PreorderIntent(IntentStatus("zalo"), **kwargs), model
 
 
-def voice(model) -> VoiceIntent:
-    return VoiceIntent(model, IntentStatus("voice"))
+def voice(model) -> tuple[VoiceIntent, AnswerModel]:
+    return VoiceIntent(IntentStatus("voice")), model
 
 
-def order_assistant(q, intents, ledger, **kwargs) -> Runner:
-    """The Runner over `q` and an Order Assistant whose ended inputs are watched: `outcome` reads them."""
-    runner = Runner(q, OrderAssistant(intents, ledger, **kwargs))
+def order_assistant(q, uses, ledger, **kwargs) -> Runner:
+    """The Runner over `q` and an Order Assistant whose ended inputs are watched: `outcome` reads them. `uses` are
+    the intents, each with its model."""
+    intents = [intent for intent, _ in uses]
+    runner = Runner(q, OrderAssistant(intents, {intent.name: model for intent, model in uses}, ledger, **kwargs))
     runner.ended = Ended(intents)  # type: ignore[attr-defined]
     return runner
 
@@ -168,7 +174,7 @@ def test_given_a_new_channel_with_its_intent_then_the_worker_handles_it_unchange
     q.publish(
         "inbox.phone", CloudEvent(id="p1", source="/channels/phone", type="intake.phone.call.v1", time=SENT, data={})
     )
-    a = order_assistant(q, [PhoneIntent(Model(RECORD), IntentStatus("phone"))], Ledger())
+    a = order_assistant(q, [(PhoneIntent(IntentStatus("phone")), Model(RECORD))], Ledger())
     drain(a)
     assert outcome(a, "phone", "p1") == Outcome(OutcomeStatus.SKIPPED, "not handled yet")
 
@@ -359,23 +365,29 @@ def test_given_the_production_loop_then_a_command_is_handled_and_acked():
 @pytest.mark.parametrize(
     ("intent", "case", "answer"),
     [
-        (zalo, PreorderCase.of(Message("g1/1", "Bếp", "Mai", False, "mai 2 phần", SENT, "42")), RECORD),
-        (voice, VoiceCase(Command("c1", "Lê Hương, 4 suất", "2026-12-14", SENT, ORDERS)), TOTAL),
+        (PreorderIntent, PreorderCase.of(Message("g1/1", "Bếp", "Mai", False, "mai 2 phần", SENT, "42")), RECORD),
+        (VoiceIntent, VoiceCase(Command("c1", "Lê Hương, 4 suất", "2026-12-14", SENT, ORDERS)), TOTAL),
     ],
     ids=["zalo", "voice"],
 )
-def test_given_an_intent_when_it_decides_then_it_never_calls_the_model_and_its_request_hides_the_text(
-    intent, case, answer
-):
+def test_given_an_intent_when_it_decides_then_it_needs_no_model_and_its_request_hides_the_text(intent, case, answer):
     """Risk: an intent asks the model itself, so the worker no longer owns the call and its deadline; or a logged
     request leaks a name or the text (NFR-3)."""
-    model = Model(answer)
-    made = intent(model)
+    made = intent(IntentStatus("x"))  # it is given no model at all
     request = made.get_request(case)
-    assert isinstance(request, ModelRequest)
-    assert isinstance(made.plan(case, request.query.answer_type.model_validate(answer)), Order)
-    assert model.asked == []
+    assert isinstance(request, ModelRequest) and request.name == made.name
+    assert "Lê Hương" in str(request.input[0].content) or "phần" in request.input[0].content
     assert "Lê Hương" not in repr(request) and "phần" not in repr(request)
+    response = wrote(answer)
+    assert "Lê Hương" not in repr(response) and "record_order" not in repr(response)
+    assert isinstance(made.plan(case, response), Order)
+
+
+def test_given_an_intent_with_no_model_then_the_assistant_is_not_built():
+    """Risk: a channel is wired without its model, and each of its messages fails one try at a time."""
+    intents = [PreorderIntent(IntentStatus("zalo")), VoiceIntent(IntentStatus("voice"))]
+    with pytest.raises(ValueError, match="^no model for intent: voice$"):
+        OrderAssistant(intents, {"zalo": Model(RECORD)}, Ledger())
 
 
 def test_given_a_stored_line_when_its_event_is_tried_again_then_it_is_sent_without_asking_the_intent_again():
@@ -469,16 +481,26 @@ def test_given_an_order_then_it_names_its_channel_as_the_order_apis_source():
 def test_an_intent_shares_only_its_own_event_shape_and_the_outcome_with_the_channels():
     """Risk: an intent comes to depend on how its channel claims or answers, so a change to the adapter changes what
     an input means (ADR-0021 "Contracts")."""
-    for mine, shape in (("zalo", "zalo_message"), ("voice", "voice_command")):
-        allowed = (f"contracts.{shape}", "contracts.outcome", "contracts.outcome_status")
+    for mine, shape in (("preorder", "zalo_message"), ("voice", "voice_command")):
+        allowed = (f"contracts.{shape}", "contracts.model", "contracts.outcome", "contracts.outcome_status")
         for path in (ROOT / "order_assistant" / mine).rglob("*.py"):
             for module in resolved_imports(path, package_of(path)):
                 assert not under(module, "channels"), (path.name, module)
                 assert not under(module, "contracts") or under(module, *allowed), (path.name, module)
 
 
+def test_only_the_settings_of_an_intent_know_the_model_adapter():
+    """Risk: an intent comes to depend on the code that calls a provider, or gets a model again (ADR-0034)."""
+    users = {
+        str(path.relative_to(ROOT / "order_assistant"))
+        for path in (ROOT / "order_assistant").rglob("*.py")
+        if any(under(m, "shared.model_adapter") for m in resolved_imports(path, package_of(path)))
+    }
+    assert users == {"preorder/config.py", "voice/config.py"}
+
+
 def test_contracts_import_no_producer_and_no_consumer():
     """Risk: a shared shape pulls in a channel or an intent, so the two depend on each other again."""
     for path in (ROOT / "contracts").rglob("*.py"):
         for module in resolved_imports(path, package_of(path)):
-            assert not under(module, "channels", "order_assistant"), (path.name, module)
+            assert not under(module, "channels", "order_assistant", "shared"), (path.name, module)

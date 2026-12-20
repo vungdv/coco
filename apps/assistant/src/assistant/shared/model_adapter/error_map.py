@@ -9,7 +9,7 @@
 | Connection refused, reset or broken; a proxy that refuses the connection | unavailable ("ConnectionError") | same |
 | Other transport error (decoding, protocol, redirects), invalid address | timeout (its class name) | same |
 | No answer: empty or not JSON, a tool call, a body or response that cannot be read | invalid ("not json") | same |
-| JSON that is not the answer type | invalid ("unknown tool") | same |
+| JSON that is not an object | invalid ("unknown tool") | same |
 
 Workers AI by status: 401, 403, 404, 429, 502, 503, 504 unavailable; 408 and other 5xx timeout; other invalid.
 No other provider is ever tried (ADR-0018, no fallback). The messages are fixed words and status codes, never the
@@ -30,7 +30,7 @@ from pydantic_ai.exceptions import (
     UsageLimitExceeded,
 )
 
-from assistant.shared.model_adapter.errors import ModelError, ModelInvalid, ModelTimeout, ModelUnavailable
+from assistant.contracts.model import ModelError, ModelInvalid, ModelTimeout, ModelUnavailable
 from assistant.shared.model_adapter.settings import CLOUDFLARE
 
 # every call would fail alike: token refused, rate limit or quota, gateway or service down, model missing
@@ -81,7 +81,8 @@ def _status(status: int, provider: str) -> ModelError:
 
 
 def _shape(error: UnexpectedModelBehavior) -> str:
-    """ "not json" when the answer could not be read as JSON, "unknown tool" when it is JSON of another shape."""
+    """ "not json" when the answer could not be read as JSON, "unknown tool" when it is JSON but not an object, as the
+    intents call an answer that names none of theirs."""
     cause = error.__cause__
     if not isinstance(cause, ToolRetryError):
         return NOT_JSON  # the response itself was empty or malformed
@@ -90,7 +91,7 @@ def _shape(error: UnexpectedModelBehavior) -> str:
         return NOT_JSON
     if any(isinstance(d, dict) and d.get("type") == "json_invalid" for d in details):
         return NOT_JSON
-    return UNKNOWN_TOOL  # JSON, but not of the answer type
+    return UNKNOWN_TOOL
 
 
 def _root(error: BaseException) -> str:

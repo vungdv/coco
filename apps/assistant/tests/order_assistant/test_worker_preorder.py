@@ -17,6 +17,8 @@ from datetime import datetime
 
 import pytest
 
+from assistant.contracts.model import Message as ModelMessage
+from assistant.contracts.model import ModelInvalid, ModelRequest, ModelTimeout, ModelUnavailable
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.events import (
@@ -32,12 +34,10 @@ from assistant.events import (
 )
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
+from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
-from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import IntentStatus
-from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
 
@@ -84,7 +84,7 @@ class ScriptedIntent(PreorderIntent):
     }
 
     def __init__(self, status: IntentStatus, **kwargs) -> None:
-        super().__init__(self, status, **kwargs)  # it is its own model: `ask` below
+        super().__init__(status, **kwargs)  # it is its own model too: `ask` below
         self.script: dict[str, list[object]] = {}
         self.calls: list[str] = []
         self.sender_ids: list[str] = []
@@ -94,9 +94,9 @@ class ScriptedIntent(PreorderIntent):
         if isinstance(step, Outcome) and step.status == OutcomeStatus.SKIPPED:
             return step  # the real skips; the text checks are scripted away
         self.case = case
-        return ModelRequest(PREORDER_QUERY, "", "")
+        return ModelRequest(self.name, "", (ModelMessage("user", ""),))
 
-    def ask(self, query, instructions, prompt, *, timeout=None):
+    def ask(self, request, *, timeout=None):
         k = short(self.case.message.key)
         self.calls.append(k)
         self.sender_ids.append(self.case.message.sender_id)
@@ -180,6 +180,7 @@ class Rig:
         self.pub = FakePublisher()
         self.assistant = OrderAssistant(
             [self.ext],
+            {self.ext.name: self.ext},
             self.pub,
             max_attempts=max_attempts,
             clock=self.clock,

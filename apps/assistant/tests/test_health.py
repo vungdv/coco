@@ -24,9 +24,9 @@ from assistant.health import Health, HealthServer
 from assistant.intake_queue import CloudEvent, QueueUnreachable
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant import Runner
-from assistant.order_assistant.preorder.prompt import PreorderAnswer
 from tests.config_env import env
 from tests.outside import MODEL, ORDERS
+from tests.wrote import wrote
 
 FINE = {"event_queue": None, "order_api": None}
 
@@ -260,15 +260,15 @@ def test_given_a_host_with_several_silent_addresses_then_the_loop_is_still_alive
         raise TimeoutError
 
     def ask(*args, **kwargs):
-        clock.t += 2 * app.assistant.intents[MESSAGE_V1].model.settings.timeout  # as slow as it can be: it connects,
-        return PreorderAnswer(tool="record_order", op="add", qty=2)  # and it answers, both at the last moment
+        clock.t += 2 * app.assistant.models["zalo"].settings.timeout  # as slow as it can be: it connects,
+        return wrote({"tool": "record_order", "op": "add", "qty": 2})  # and it answers, both at the last moment
 
     queue = InMemoryEventQueue() if call == "send" else None  # None: the real one, which also calls Supabase
     app = build(Config.from_env(env(SUPABASE_URL="https://shop.example", PUBLISH_TIMEOUT_SECONDS=timeout)), queue=queue)
     if queue:
         data = {"text": "mai 2 phần", "sender": "A", "is_self": False}
         queue.publish(inbox("zalo"), CloudEvent("c/1", "/channels/zalo/c", MESSAGE_V1, datetime.now(UTC), data=data))
-    monkeypatch.setattr(app.assistant.intents[MESSAGE_V1].model, "ask", ask)
+    monkeypatch.setattr(app.assistant.models["zalo"], "ask", ask)
     monkeypatch.setattr(app.runner, "_sleep", lambda seconds: None)
     monkeypatch.setattr(socket, "getaddrinfo", lambda *args, **kwargs: addresses)
     monkeypatch.setattr(socket.socket, "connect", connect)

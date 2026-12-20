@@ -3,21 +3,20 @@
 
 Code picks the intent from the event's `source` alone. The worker runs an intent's steps in this order, for every
 channel: open, get_request, the one model call, plan, then send the line once, conclude. An intent only decides: it
-never calls the model or writes to the Order API or the queue, the worker does. A new channel adds an adapter and an
-intent, and changes nothing in the worker.
+never calls the model or writes to the Order API or the queue, the worker does. It holds no model, and knows only what
+to ask and what came back (`contracts/model.py`, ADR-0034). A new channel adds an adapter and an intent, and changes
+nothing in the worker.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol
 
-from pydantic import BaseModel
-
+from assistant.contracts.model import ModelRequest, ModelResponse
 from assistant.contracts.outcome import Outcome
 from assistant.events import FailureKind, Order, OrderNotApplied, OrderPublished, PublishFailed
 from assistant.intake_queue import CloudEvent
-from assistant.shared.model_adapter import AnswerModel, ModelQuery
 
 
 @dataclass(frozen=True)
@@ -29,27 +28,17 @@ class RetryableFailure:
     state: str | None = None  # the pipeline state to show, for a systemic failure
 
 
-@dataclass(frozen=True)
-class ModelRequest[A: BaseModel]:
-    """The one question an intent wants the model asked. The worker asks it, with no tools and the time left."""
-
-    query: ModelQuery[A]
-    instructions: str = field(repr=False)
-    prompt: str = field(repr=False)  # holds the message or the transcript: never logged (NFR-3)
-
-
 class Status(Protocol):
     """Where an intent's state is kept (order-intake 2.design.md "Failures and the pipeline state")."""
 
     def set(self, state: str) -> None: ...
 
 
-class OrderIntent[Case, Answer: BaseModel](Protocol):
-    name: str  # "zalo" or "voice": the channel it serves, the model span's agent and the log's
+class OrderIntent[Case](Protocol):
+    name: str  # "zalo" or "voice": the channel it serves, its model's key, and its name in spans and logs
     event_type: str  # the CloudEvents `type` it handles: how the worker picks the intent for an event
     version: int  # raised on any change to guards, prompt, answer type, checks or resolver (ADR-0019 rule 10)
     status: Status
-    model: AnswerModel  # this channel's own model settings; only the worker's steps call it
 
     # --- the event ----------------------------------------------------------------------------------------------------
     def open(self, event: CloudEvent) -> Case:
@@ -62,15 +51,15 @@ class OrderIntent[Case, Answer: BaseModel](Protocol):
         ...
 
     # --- understand ---------------------------------------------------------------------------------------------------
-    def get_request(self, case: Case) -> ModelRequest[Answer] | Order | Outcome:
+    def get_request(self, case: Case) -> ModelRequest | Order | Outcome:
         """What to ask the model, after the checks that need no model. An event that is not handled at all settles
         with an outcome, and rejected text never reaches the model: it settles with an outcome or still makes a line
         (the `zalo` intent's unclear note, spec preorder 2.6)."""
         ...
 
-    def plan(self, case: Case, answer: Answer) -> Order | Outcome:
-        """Code checks of the answer, then one line from it and the event's own data; never a runtime validator that
-        asks again. Writes nothing. May raise ModelInvalid."""
+    def plan(self, case: Case, response: ModelResponse) -> Order | Outcome:
+        """Code checks of the model's answer, then one line from it and the event's own data; never a runtime
+        validator that asks again. Writes nothing. May raise ModelInvalid."""
         ...
 
     # --- after the write ----------------------------------------------------------------------------------------------
@@ -105,4 +94,4 @@ class OrderIntent[Case, Answer: BaseModel](Protocol):
         ...
 
 
-AnyIntent = OrderIntent[Any, Any]
+AnyIntent = OrderIntent[Any]

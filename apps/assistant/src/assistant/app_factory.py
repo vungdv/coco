@@ -31,15 +31,19 @@ def build(config: Config, *, queue: EventQueue | None = None) -> App:
     publisher = SupabaseOrderPublisher(config.publisher)
 
     zalo = PreorderIntent(
-        create_model_runtime(config.zalo.model_settings),
         IntentStatus("zalo"),
         include_own_messages=config.pipeline.include_own_messages,
         max_days_ahead=config.zalo.max_days_ahead,
     )
-    voice = VoiceIntent(create_model_runtime(config.voice.model_settings), IntentStatus("voice"))
+    voice = VoiceIntent(IntentStatus("voice"))
+    models = {  # each use has its own route (ADR-0018)
+        voice.name: create_model_runtime(config.voice.model_settings),
+        zalo.name: create_model_runtime(config.zalo.model_settings),
+    }
     # Voice first: a chef is waiting at the board and the command's deadline is running (ADR-0019 rule 4).
     assistant = OrderAssistant(
         [voice, zalo],
+        models,
         publisher,
         max_attempts=config.pipeline.max_attempts,
         retry=retry,

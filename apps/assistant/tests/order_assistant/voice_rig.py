@@ -15,6 +15,7 @@ import threading
 import time
 from typing import Any
 
+from assistant.contracts.model import ModelRequest, ModelResponse
 from assistant.contracts.outcome import OUTCOME_V1
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.voice_command import COMMAND_V1, SOURCE, Command
@@ -23,11 +24,11 @@ from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.status import IntentStatus
 from assistant.order_assistant.voice import VoiceIntent
-from assistant.order_assistant.voice.prompt import VoiceAnswer
 from assistant.order_assistant.voice.types import Parsed
 from assistant.shared.retry import RetryPolicy
 from assistant.shared.trace_context import new_traceparent
 from tests.ended import Ended
+from tests.wrote import wrote
 
 INBOX = "inbox.voice"
 REPLIES = "replies.voice"  # the chef's reply queue; in production it is `replies.voice.<user id>`
@@ -64,13 +65,13 @@ class ScriptedModel:
     def __init__(self, model) -> None:
         self.model = model
 
-    def ask(self, intent, instructions, prompt, *, timeout=None):
-        transcript = prompt.removeprefix("COMMAND (data):\n<<<\n").removesuffix("\n>>>")
+    def ask(self, request: ModelRequest, *, timeout=None) -> ModelResponse:
+        transcript = request.input[-1].content.removeprefix("COMMAND (data):\n<<<\n").removesuffix("\n>>>")
         read = self.model.read(transcript, timeout)
         if isinstance(read, str):
-            return VoiceAnswer(tool="not_a_command", reason=read)
+            return wrote({"tool": "not_a_command", "reason": read})
         assert isinstance(read, Parsed)
-        return VoiceAnswer(tool="kitchen_command", customer=read.customer, op=read.op, qty=read.qty)
+        return wrote({"tool": "kitchen_command", "customer": read.customer, "op": read.op, "qty": read.qty})
 
 
 class VoiceRig:
@@ -87,10 +88,11 @@ class VoiceRig:
     ) -> None:
         self.queue = queue if queue is not None else InMemoryEventQueue()
         self.source, self._clock = source, clock
-        intent = VoiceIntent(ScriptedModel(model), IntentStatus("voice"))
+        intent = VoiceIntent(IntentStatus("voice"))
         self.ended = Ended([intent])
         self.assistant = OrderAssistant(  # only the voice intent here, so Zalo events are left alone
             [intent],
+            {intent.name: ScriptedModel(model)},
             publisher,
             max_attempts=max_attempts,
             retry=RetryPolicy(),

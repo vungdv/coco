@@ -16,7 +16,7 @@ from datetime import date
 from assistant.events import Op
 from assistant.order_assistant.language.calendar import INVALID_DATE
 from assistant.order_assistant.preorder.op_words import check_op
-from assistant.order_assistant.preorder.prompt import IGNORE_REASONS, PreorderAnswer, parse_answer
+from assistant.order_assistant.preorder.prompt import IGNORE_REASONS, parse_answer
 
 log = logging.getLogger(__name__)
 
@@ -117,10 +117,10 @@ def unclear(reason: str) -> Checked:
     return Checked(Op.NOTE, None, None, reason)
 
 
-def check(answer: PreorderAnswer, text: str, key: str) -> Checked:
+def check(answer: object, text: str, key: str) -> Checked:
     """Raises ModelInvalid when the answer is unusable (spec v2 Z10). Every other answer is a line: what the checks
     reject is an unclear note with the reason (spec preorder 2.6)."""
-    parsed = parse_answer(answer.model_dump(exclude_unset=True))  # only the keys the model wrote
+    parsed = parse_answer(answer)
     if not parsed.is_order:
         reason = parsed.args.get("reason")
         return unclear(f"model: {reason if reason in IGNORE_REASONS else 'other'}")

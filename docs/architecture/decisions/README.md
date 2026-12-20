@@ -21,9 +21,9 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0015](0015-delete-is-separate-from-cancel.md) | Delete is a soft delete, separate from cancel | Accepted |
 | [0016](0016-multi-tenant-in-one-database.md) | Several restaurants share one database, separated by `restaurant_id` and Row Level Security | Accepted |
 | [0017](0017-order-extractor-model-is-configurable.md) | The order extractor's model is a setting: local Ollama or Cloudflare Workers AI | Accepted; its voice clause is superseded by 0018 |
-| [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted; amended by 0019 |
+| [0018](0018-one-model-adapter-for-every-use-of-the-model.md) | One model adapter serves every use of the language model, routed per use | Accepted; amended by 0019 and 0034 |
 | [0019](0019-order-assistant-reads-an-internal-message-queue.md) | One Order Assistant reads an internal message queue; channels such as Zalo and voice commands feed it | Accepted; amended by 0021, 0023 and 0024 |
-| [0020](0020-one-name-per-idea-and-one-job-per-module-in-the-assistant.md) | One name per idea, and one job per module, in the Assistant's code | Accepted |
+| [0020](0020-one-name-per-idea-and-one-job-per-module-in-the-assistant.md) | One name per idea, and one job per module, in the Assistant's code | Accepted; amended by 0034 |
 | [0021](0021-intake-queue-is-a-generic-event-queue.md) | Apply event-driven architecture to the Assistant | Accepted; amended by 0022, 0023, 0024, 0025, 0026 and 0030 |
 | [0022](0022-voice-is-always-on.md) | Voice is always on in the Assistant | Accepted |
 | [0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) | The queue is a standard queue, and the worker owns its state | Accepted; amended by 0025 |
@@ -37,3 +37,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0031](0031-one-status-per-intent.md) | One status per intent, and the status line does not ask the queue | Accepted; amended by 0032 |
 | [0032](0032-the-start-logs-what-was-wired-and-what-answers.md) | The start logs what was wired and which systems answer | Accepted; amended by 0033 |
 | [0033](0033-the-assistant-answers-liveness-and-readiness.md) | The Assistant answers liveness and readiness over HTTP | Accepted |
+| [0034](0034-an-intent-asks-the-model-through-a-neutral-contract.md) | An intent asks the model through a provider-neutral contract | Accepted |

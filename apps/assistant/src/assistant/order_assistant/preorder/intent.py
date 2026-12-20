@@ -11,6 +11,14 @@ from __future__ import annotations
 
 import logging
 
+from assistant.contracts.model import (
+    Message,
+    ModelInvalid,
+    ModelRequest,
+    ModelResponse,
+    ModelTimeout,
+    ModelUnavailable,
+)
 from assistant.contracts.outcome import Outcome
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.zalo_message import CHANNEL, MESSAGE_V1, to_message
@@ -23,14 +31,13 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue import CloudEvent
-from assistant.order_assistant.intent import ModelRequest, RetryableFailure, Status
+from assistant.order_assistant.intent import RetryableFailure, Status
 from assistant.order_assistant.outcomes import done, failed, not_applied, skipped
 from assistant.order_assistant.preorder.case import PreorderCase
 from assistant.order_assistant.preorder.checks import Checked, check
 from assistant.order_assistant.preorder.guards import guard
-from assistant.order_assistant.preorder.prompt import PREORDER_QUERY, PreorderAnswer, system_prompt, user_prompt
+from assistant.order_assistant.preorder.prompt import ANSWER_FORMAT, system_prompt, user_prompt
 from assistant.order_assistant.preorder.resolve import resolve
-from assistant.shared.model_adapter import AnswerModel, ModelInvalid, ModelTimeout, ModelUnavailable
 from assistant.shared.trace_context import trace_id
 
 log = logging.getLogger(__name__)
@@ -44,10 +51,8 @@ class PreorderIntent:
     # 2: an unclear message is a note that opens the order (2.6); 3: the ledger takes the fallback (4.9)
     version = 4  # 4: a "reduce" of "hủy" with no number is a cancel (4.4)
 
-    def __init__(
-        self, model: AnswerModel, status: Status, *, include_own_messages: bool = False, max_days_ahead: int = 31
-    ) -> None:
-        self.model, self.status = model, status
+    def __init__(self, status: Status, *, include_own_messages: bool = False, max_days_ahead: int = 31) -> None:
+        self.status = status
         self.include_own_messages, self.max_days_ahead = include_own_messages, max_days_ahead
 
     def open(self, event: CloudEvent) -> PreorderCase:
@@ -59,7 +64,7 @@ class PreorderIntent:
     def deadline(self, case: PreorderCase) -> float | None:
         return None
 
-    def get_request(self, case: PreorderCase) -> ModelRequest[PreorderAnswer] | Order | Outcome:
+    def get_request(self, case: PreorderCase) -> ModelRequest | Order | Outcome:
         if case.message.is_self and not self.include_own_messages:
             return skipped("own message")
         if not case.message.sender.strip():
@@ -69,10 +74,15 @@ class PreorderIntent:
             return resolve(case, rejected)
         if rejected is not None:
             return rejected
-        return ModelRequest(PREORDER_QUERY, system_prompt(case.created, case.day), user_prompt(case.message.text))
+        return ModelRequest(
+            self.name,
+            system_prompt(case.created, case.day),
+            (Message("user", user_prompt(case.message.text)),),
+            ANSWER_FORMAT,
+        )
 
-    def plan(self, case: PreorderCase, answer: PreorderAnswer) -> Order | Outcome:
-        return resolve(case, check(answer, case.message.text, case.message.key))
+    def plan(self, case: PreorderCase, response: ModelResponse) -> Order | Outcome:
+        return resolve(case, check(response.answer, case.message.text, case.message.key))
 
     def conclude(
         self, case: PreorderCase, order: Order, result: OrderPublished | OrderNotApplied | PublishFailed

@@ -11,13 +11,13 @@ from __future__ import annotations
 import threading
 from datetime import datetime
 
+from assistant.contracts.model import ModelTimeout, ModelUnavailable
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, FailureKind, Op, OrderPublished, PublishFailed
 from assistant.intake_queue import CloudEvent
 from assistant.intake_queue.testing import InMemoryEventQueue
 from assistant.order_assistant.voice.types import Parsed
-from assistant.shared.model_adapter import ModelTimeout, ModelUnavailable
 from tests.order_assistant.voice_rig import VoiceRig, voice_event
 
 CREATED = datetime(2026, 12, 13, 9, 12, tzinfo=VN_TZ)

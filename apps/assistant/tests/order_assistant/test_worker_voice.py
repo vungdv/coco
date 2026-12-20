@@ -11,6 +11,7 @@ from datetime import datetime
 
 import pytest
 
+from assistant.contracts.model import ModelInvalid, ModelRequest, ModelTimeout, ModelUnavailable
 from assistant.contracts.voice_command import Command, DayOrder
 from assistant.events import VN_TZ, FailureKind, Op, OrderNotApplied, OrderPublished, PublishFailed
 from assistant.order_assistant.status import IntentStatus
@@ -19,8 +20,8 @@ from assistant.order_assistant.voice.case import VoiceCase
 from assistant.order_assistant.voice.prompt import SYSTEM_PROMPT, parse_answer
 from assistant.order_assistant.voice.types import Parsed
 from assistant.order_publisher.publisher import build_payload
-from assistant.shared.model_adapter import ModelInvalid, ModelTimeout, ModelUnavailable
 from tests.order_assistant.voice_rig import VoiceRig
+from tests.wrote import wrote
 
 CREATED = datetime(2026, 11, 28, 9, 12, tzinfo=VN_TZ)
 ORDERS = (DayOrder("zalo:111", "Lê Hương", 7), DayOrder("zalo:222", "Hương Giang", 2))
@@ -232,25 +233,25 @@ def test_model_answers():
 
 
 class FakeAnswerModel:
-    """The `AnswerModel` port: records each question and gives the answer, or raises the failure."""
+    """The `AnswerModel` port: records each request and gives the answer, or raises the failure."""
 
     def __init__(self, out):
         self.out, self.calls = out, []
 
-    def ask(self, intent, instructions, prompt, *, timeout=None):
-        self.calls.append((instructions, prompt))
+    def ask(self, request, *, timeout=None):
+        self.calls.append((request.instructions, *(m.content for m in request.input)))
         if isinstance(self.out, Exception):
             raise self.out
-        return intent.answer_type.model_validate(self.out)
+        return wrote(self.out)
 
 
 def read(model, transcript="x"):
     """The intent's use of the model: ask about a command and read the answer, as the worker does."""
-    intent = VoiceIntent(model, IntentStatus("voice"))
+    intent = VoiceIntent(IntentStatus("voice"))
     case = VoiceCase(command(transcript))
     request = intent.get_request(case)
-    answer = model.ask(request.query, request.instructions, request.prompt)
-    return parse_answer(answer.model_dump(exclude_unset=True))
+    assert isinstance(request, ModelRequest)
+    return parse_answer(model.ask(request).answer)
 
 
 def test_given_a_model_when_the_voice_intent_asks_then_only_the_transcript_goes_and_it_is_parsed():  # 9.4, 9.5

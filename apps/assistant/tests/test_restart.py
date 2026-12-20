@@ -14,6 +14,8 @@ from datetime import datetime
 
 import pytest
 
+from assistant.contracts.model import Message as ModelMessage
+from assistant.contracts.model import ModelRequest
 from assistant.contracts.outcome_status import OutcomeStatus
 from assistant.contracts.zalo_message import MESSAGE_V1
 from assistant.events import (
@@ -25,10 +27,9 @@ from assistant.events import (
     PublishFailed,
 )
 from assistant.intake_queue.testing import InMemoryEventQueue
-from assistant.order_assistant import ModelRequest, OrderAssistant, Runner
+from assistant.order_assistant import OrderAssistant, Runner
 from assistant.order_assistant.outcomes import not_an_order
 from assistant.order_assistant.preorder import PreorderIntent
-from assistant.order_assistant.preorder.prompt import PREORDER_QUERY
 from assistant.order_assistant.status import IntentStatus
 from tests.ended import Ended
 from tests.zalo_side import ZaloChannel
@@ -83,14 +84,14 @@ class ScriptedIntent(PreorderIntent):
     """The real `zalo` intent, with what it reads from a message given by `Model`."""
 
     def __init__(self, model: Model, status: IntentStatus) -> None:
-        super().__init__(self, status)  # it is its own model: `ask` below
+        super().__init__(status)  # it is its own model too: `ask` below
         self.scripted = model
 
     def get_request(self, case):
         self.case = case
-        return ModelRequest(PREORDER_QUERY, "", "")
+        return ModelRequest(self.name, "", (ModelMessage("user", ""),))
 
-    def ask(self, query, instructions, prompt, *, timeout=None):
+    def ask(self, request, *, timeout=None):
         return self.scripted.answer(self.case.message)
 
     def plan(self, case, qty):
@@ -125,7 +126,7 @@ class Process:
         board = IntentStatus("zalo")
         intent = ScriptedIntent(model, board)
         self.ended = Ended([intent])  # in this process
-        self.assistant = OrderAssistant([intent], Publisher(), max_attempts=max_attempts)
+        self.assistant = OrderAssistant([intent], {intent.name: intent}, Publisher(), max_attempts=max_attempts)
         self.runner = Runner(self.q, self.assistant, tick_seconds=0.01)
         self.channel = ZaloChannel(self.q)
 

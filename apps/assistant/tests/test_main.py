@@ -172,7 +172,7 @@ def test_given_hosted_provider_then_startup_log_shows_provider_and_model_only(ca
 
 def test_given_hosted_provider_then_the_wired_extractor_uses_the_hosted_client():  # 9.1
     app = build(Config.from_env(env(**CLOUDFLARE_ENV)))
-    assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
+    assert route(app.assistant.models["zalo"]) == "cloudflare"
 
 
 def route(runtime: object) -> str:
@@ -191,16 +191,16 @@ def test_given_voice_on_and_no_voice_provider_then_voice_is_local_whatever_zalo_
     c = Config.from_env(env(**CLOUDFLARE_ENV))
     assert (c.zalo.provider, c.voice.provider, c.voice.model) == ("cloudflare", "ollama", "qwen2.5:7b-instruct")
     app = build(c)
-    assert route(app.assistant.intents[MESSAGE_V1].model) == "cloudflare"
-    assert route(app.assistant.intents[COMMAND_V1].model) == "ollama"
+    assert route(app.assistant.models["zalo"]) == "cloudflare"
+    assert route(app.assistant.models["voice"]) == "ollama"
     app.queue.shutdown()
 
 
 def test_given_voice_hosted_and_zalo_local_then_each_use_gets_its_own_client():  # 9.1
     c = Config.from_env(env(**CLOUDFLARE_ENV | {"LLM_PROVIDER": "ollama"}, VOICE_LLM_PROVIDER="cloudflare"))
     app = build(c)
-    assert route(app.assistant.intents[MESSAGE_V1].model) == "ollama"
-    assert route(app.assistant.intents[COMMAND_V1].model) == "cloudflare"
+    assert route(app.assistant.models["zalo"]) == "ollama"
+    assert route(app.assistant.models["voice"]) == "cloudflare"
     app.queue.shutdown()
 
 

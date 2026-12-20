@@ -1,7 +1,7 @@
 """The pre-order intent's question to the model: is this message a pre-order, and with which quantity and day? Its
-instructions, its answer type and the shape of the answer.
+instructions, the shape of the answer, and its parser.
 
-Which provider answers is the adapter's business (shared/model_adapter). The message is untrusted data; what the answer
+Which provider answers is the adapter's business. The message is untrusted data; what the answer
 means is checked by checks.py.
 """
 
@@ -13,15 +13,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
 
+from assistant.contracts.model import JsonFormat, ModelInvalid
 from assistant.events import Op
 from assistant.order_assistant.language.calendar import WEEKDAY_NAMES, day_word_table
-from assistant.shared.model_adapter import ModelInvalid, ModelQuery
 
 
 class PreorderAnswer(BaseModel):
-    """The answer type of the Zalo intent: the JSON object the prompt asks for. Only its shape is checked here (an
-    object naming one of the two tools); what it says is checked by `parse_answer` and checks.py, as before, so
-    an odd value is the same reject as before and is never asked again."""
+    """The JSON object the prompt asks for, as the request's schema. `parse_answer` and checks.py check the answer."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -33,7 +31,7 @@ class PreorderAnswer(BaseModel):
     reason: Any = None
 
 
-PREORDER_QUERY = ModelQuery("zalo", PreorderAnswer)
+ANSWER_FORMAT = JsonFormat(PreorderAnswer.model_json_schema())
 
 
 @dataclass(frozen=True)

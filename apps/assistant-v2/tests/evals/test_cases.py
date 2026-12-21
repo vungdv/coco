@@ -40,12 +40,15 @@ def test_the_prompt_quotes_no_case(name: str) -> None:
     assert quoted == []
 
 
-def test_no_held_out_message_is_also_a_tuning_message() -> None:
-    """Given the held-out messages, when they are compared with the others, then none is in both: protects the one set
-    the prompt was never tuned on."""
-    tuning, held_out = ({plain(c.inputs.words) for c in load(n).cases} for n in ("zalo-messages", "zalo-held-out"))
+@pytest.mark.parametrize(
+    ("tuning", "held_out"), [("zalo-messages", "zalo-held-out"), ("voice-commands", "voice-held-out")]
+)
+def test_no_held_out_case_is_also_a_tuning_case(tuning: str, held_out: str) -> None:
+    """Given a held-out set, when it is compared with the set its prompt is tuned on, then no case is in both: protects
+    the cases the prompt was never tuned on."""
+    tuned_on, never_seen = ({plain(c.inputs.words) for c in load(name).cases} for name in (tuning, held_out))
 
-    assert tuning & held_out == set()
+    assert tuned_on & never_seen == set()
 
 
 @pytest.mark.parametrize("name", SETS)

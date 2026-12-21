@@ -87,6 +87,7 @@ SETS: dict[str, type[ZaloCases] | type[VoiceCases]] = {
     "zalo-messages": ZaloCases,
     "zalo-held-out": ZaloCases,
     "voice-commands": VoiceCases,
+    "voice-held-out": VoiceCases,
 }
 
 

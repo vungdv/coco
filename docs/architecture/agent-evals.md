@@ -54,17 +54,17 @@ The redesigned assistant (`apps/assistant-v2`) makes one decision per event. For
 
 The first run of the test set, on 2026-12-21 with `qwen2.5:7b-instruct` and one run per case:
 
-| Result | Zalo messages | Held-out messages | Voice commands |
-| --- | --- | --- | --- |
-| Fully right | 72 of 109 (66%) | 30 of 40 (75%) | 69 of 81 (85%) |
-| **Wrong actions** | **21** | **6** | **9** |
-| Missed orders and commands | 0 | 1 | 0 |
-| No usable answer, the run raised an error | 8 | 2 | 2 |
-| False alarms, which change no order | 1 | 0 | 1 |
-| Rightly ignored, but for the wrong reason | 7 | 1 | 0 |
+| Result | Zalo messages | Held-out messages | Voice commands | Held-out commands |
+| --- | --- | --- | --- | --- |
+| Fully right | 72 of 109 (66%) | 30 of 40 (75%) | 69 of 81 (85%) | 30 of 40 (75%) |
+| **Wrong actions** | **21** | **6** | **9** | **9** |
+| Missed orders and commands | 0 | 1 | 0 | 0 |
+| No usable answer, the run raised an error | 8 | 2 | 2 | 1 |
+| False alarms, which change no order | 1 | 0 | 1 | 0 |
+| Rightly ignored, but for the wrong reason | 7 | 1 | 0 | 0 |
 
 - **Zalo:** 15 of the 21 wrong actions are only a wrong day. One is a prompt injection, which was recorded as an order for 50 portions. A held-out injection was recorded for 99.
-- **Voice:** all nine come from commands that the current assistant’s code checks refuse or, in one case, miss safely. Examples are a command for another day, "thêm" with no number, and 150 portions. The current assistant gets 79 of its 81 commands right with no wrong action. v2 does not have those checks yet.
+- **Voice:** all nine in the tuning set come from commands that the current assistant’s code checks refuse or, in one case, miss safely. Examples are a command for another day, "thêm" with no number, and 150 portions. The current assistant gets 79 of its 81 commands right with no wrong action. v2 does not have those checks yet. They would refuse all nine held-out wrong actions too.
 
 Four facts about this product limit the choice:
 
@@ -120,14 +120,14 @@ Choosing Pydantic Evals does not lock us in. The cases are plain files, the grad
 
 ## Evals in development
 
-Every change to the prompt, the tools or the model runs against a fixed set of cases before it is merged. A full run of all three sets takes about 10 minutes on a developer’s computer, so it is a check before each pull request, not after every edit.
+Every change to the prompt, the tools or the model runs against a fixed set of cases before it is merged. A full run of all four sets takes about 11 minutes on a developer’s computer, so it is a check before each pull request, not after every edit.
 
 **Cases.** Each case holds the input, the expected decision and tags. The input is a Zalo message with the day it was written, or a spoken command.
 
-There are three sets, each reported on its own. How to run them and add to them is in the [assistant v2 README](../../apps/assistant-v2/README.md#check-how-well-the-model-answers).
+There are four sets, each reported on its own. How to run them and add to them is in the [assistant v2 README](../../apps/assistant-v2/README.md#check-how-well-the-model-answers).
 
 - **109 Zalo messages** and **81 voice commands**, taken over from the current assistant. The right answers are the model’s own. For example, a name that fits two customers is still a correct reading, because code looks the name up later.
-- **40 held-out Zalo messages**, never used to tune the prompt.
+- **40 held-out Zalo messages** and **40 held-out voice commands**, never used to tune the prompts. A test checks that none is also in the set used for tuning.
 - No case is quoted in the prompt as an example, because that tests memory, not understanding. A test checks this. For that reason 16 of the messages and 1 of the commands were reworded.
 - Add every real failure, once a person has removed names and other personal details.
 

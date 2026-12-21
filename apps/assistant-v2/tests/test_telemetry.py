@@ -1,10 +1,11 @@
+import json
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
 import pytest
 from pydantic_ai.exceptions import UnexpectedModelBehavior
-from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant.event import CloudEvent
@@ -24,6 +25,9 @@ EVENT = CloudEvent.model_validate(
         "data": {"text": TEXT, "sender": "Mai", "is_self": False},
     }
 )
+
+TRANSCRIPT = "Hương thêm 2"
+SPOKEN = EVENT.model_copy(update={"type": "intake.voice.command.v1", "data": {"transcript": TRANSCRIPT}})
 
 
 @pytest.fixture
@@ -84,3 +88,20 @@ def test_the_customers_words_are_never_sent(collector: dict[str, bytes]) -> None
 
     assert b"UnexpectedModelBehavior" in collector["/v1/traces"]
     assert TEXT.encode() not in b"".join(collector.values())
+
+
+def test_the_chefs_words_are_never_sent(collector: dict[str, bytes]) -> None:
+    """Given a spoken command whose words the model repeats, when the run succeeds or its answer is refused, then the
+    words are in nothing sent: protects customers' names (Q-SEC-4), also inside a recorded error."""
+
+    def speak(op: str) -> None:
+        answer = json.dumps({"tool": "kitchen_command", "customer": TRANSCRIPT, "op": op}, ensure_ascii=False)
+        with telemetry():
+            run_turn(FunctionModel(lambda messages, info: ModelResponse(parts=[TextPart(answer)])), SPOKEN)
+
+    speak("add")
+    with pytest.raises(UnexpectedModelBehavior):
+        speak(TRANSCRIPT)
+
+    assert b"UnexpectedModelBehavior" in collector["/v1/traces"]
+    assert TRANSCRIPT.encode() not in b"".join(collector.values())

@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 from pydantic import ValidationError
-from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, ToolCallPart, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant.event import CloudEvent
@@ -12,6 +12,24 @@ from assistant.turn import run_turn
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "zalo-reader" / "contracts" / "examples"
 IGNORE = ToolCallPart("ignore_message", {"reason": "chat"})
+NO_COMMAND = TextPart('{"tool": "not_a_command", "reason": "unclear"}')
+
+# What `send_voice_command` stores when the chef speaks (supabase/migrations/20261218010000_voice_command_queue.sql).
+SPOKEN = {
+    "specversion": "1.0",
+    "id": "8f7f4535-06cf-4917-aeea-355ce3086e50",
+    "source": "/channels/voice",
+    "type": "intake.voice.command.v1",
+    "time": "2026-12-21T07:00:00.123456Z",
+    "traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+    "replyto": "replies.voice.b58d54b9-1fdf-4b29-aef8-2c8eb1234857",
+    "data": {
+        "transcript": "Hương thêm 2",
+        "delivery_date": "2026-12-21",
+        "deadline": 1797836505.5,
+        "orders": [{"customer_id": "zalo:42", "customer_name": "Lê Hường", "quantity": 3, "delivered": False}],
+    },
+}
 
 
 def example(name: str, **changes: Any) -> CloudEvent:
@@ -19,11 +37,16 @@ def example(name: str, **changes: Any) -> CloudEvent:
     return CloudEvent.model_validate(json.loads((EXAMPLES / f"{name}.json").read_text()) | changes)
 
 
-class ScriptedModel:
-    """Answers every request with one tool call, and keeps what it was asked."""
+def spoken(**changes: Any) -> CloudEvent:
+    """A command the chef spoke, with some attributes changed."""
+    return CloudEvent.model_validate(SPOKEN | changes)
 
-    def __init__(self, call: ToolCallPart) -> None:
-        self.call = call
+
+class ScriptedModel:
+    """Gives every request the same answer, and keeps what it was asked."""
+
+    def __init__(self, answer: ToolCallPart | TextPart) -> None:
+        self.answer = answer
         self.requests: list[tuple[str, str, list[str]]] = []  # instructions, user prompt, tool names
         self.model = FunctionModel(self._answer)
 
@@ -32,7 +55,7 @@ class ScriptedModel:
         assert isinstance(request, ModelRequest)
         (prompt,) = [p.content for p in request.parts if isinstance(p, UserPromptPart)]
         self.requests.append((info.instructions or "", str(prompt), [t.name for t in info.output_tools]))
-        return ModelResponse(parts=[self.call])
+        return ModelResponse(parts=[self.answer])
 
 
 @pytest.mark.parametrize(
@@ -72,6 +95,61 @@ def test_the_model_is_given_the_events_text_and_nothing_about_the_sender() -> No
         assert private not in instructions + prompt
 
 
+@pytest.mark.parametrize(
+    ("answer", "printed"),
+    [
+        (
+            '{"tool": "kitchen_command", "customer": "Hương", "op": "add", "qty": 2}',
+            "kitchen_command: customer='Hương' op=add qty=2\n",
+        ),
+        (
+            '{"tool": "kitchen_command", "customer": "Hương", "op": "cancel"}',
+            "kitchen_command: customer='Hương' op=cancel qty=None\n",
+        ),
+        ('{"tool": "not_a_command", "reason": "several"}', "not_a_command: reason=several\n"),
+    ],
+    ids=["a change", "no number", "not a command"],
+)
+def test_the_answer_to_a_spoken_command_prints_once(
+    answer: str, printed: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Given a command the chef spoke, when the model answers with the JSON object its prompt asks for, then the answer
+    prints and the model is asked only once, with no tools: protects against a prompt and an answer format that
+    disagree. Offered tools, the model calls one per customer and only the first runs."""
+    scripted = ScriptedModel(TextPart(answer))
+
+    run_turn(scripted.model, spoken())
+
+    assert capsys.readouterr().out == printed
+    ((instructions, _, tools),) = scripted.requests
+    assert "the CHEF of a Vietnamese home kitchen spoke" in instructions
+    assert tools == []
+
+
+def test_the_model_never_sees_the_days_customers() -> None:
+    """Given a spoken command that lists the day's orders, when the turn runs, then the model reads the transcript
+    only: protects against a misheard name that the model "corrects" to the wrong customer."""
+    scripted = ScriptedModel(NO_COMMAND)
+
+    run_turn(scripted.model, spoken())
+
+    ((instructions, prompt, _),) = scripted.requests
+    assert prompt == "COMMAND (data):\n<<<\nHương thêm 2\n>>>"
+    for private in ("Lê Hường", "zalo:42"):
+        assert private not in instructions + prompt
+
+
+def test_a_command_without_a_customer_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given the model names no customer, when the turn runs, then it fails and prints no command: protects against a
+    change to nobody's order."""
+    scripted = ScriptedModel(TextPart('{"tool": "kitchen_command", "op": "cancel"}'))
+
+    with pytest.raises(ValueError, match="needs a customer"):
+        run_turn(scripted.model, spoken())
+
+    assert capsys.readouterr().out == ""
+
+
 def test_day_words_count_from_the_day_in_vietnam_the_message_was_sent() -> None:
     """Given a message sent at 01:00 in Vietnam, written in UTC as the day before, when the turn runs, then "today" is
     the day in Vietnam: protects against orders for the wrong day, also when an event waited in the queue."""
@@ -84,20 +162,21 @@ def test_day_words_count_from_the_day_in_vietnam_the_message_was_sent() -> None:
 
 
 @pytest.mark.parametrize(
-    "event",
+    ("event", "named"),
     [
-        example("reader-state-ready"),
-        example("message", time=None),
-        example("message", data={"sender": "Mai"}),
+        (example("reader-state-ready"), "intake.zalo.reader-state.v1"),
+        (example("message", time=None), "intake.zalo.message.v1"),
+        (example("message", data={"sender": "Mai"}), "intake.zalo.message.v1"),
+        (spoken(data={"delivery_date": "2026-12-21"}), "intake.voice.command.v1"),
     ],
-    ids=["another type", "no time", "no text"],
+    ids=["another type", "no time", "no text", "no transcript"],
 )
-def test_an_event_that_is_not_a_zalo_message_never_reaches_the_model(event: CloudEvent) -> None:
+def test_an_event_the_agent_cannot_read_never_reaches_the_model(event: CloudEvent, named: str) -> None:
     """Given an event the agent cannot read, when the turn runs, then it fails before the model is asked: protects
-    against an order made from something no customer wrote."""
+    against an order made from something nobody wrote or said."""
     scripted = ScriptedModel(IGNORE)
 
-    with pytest.raises(ValueError, match="intake.zalo.message.v1"):
+    with pytest.raises(ValueError, match=named):
         run_turn(scripted.model, event)
 
     assert scripted.requests == []

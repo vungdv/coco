@@ -1,7 +1,10 @@
 from pathlib import Path
 
 import pytest
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from assistant import main
 from assistant.main import INPUT, load_events
 from assistant.prompt import MESSAGE_V1
 from assistant.turn import question
@@ -31,3 +34,29 @@ def test_a_missing_input_file_is_an_error(tmp_path: Path) -> None:
     """Given no input file, when it is loaded, then it fails: protects against a run that silently does nothing."""
     with pytest.raises(FileNotFoundError):
         list(load_events(tmp_path / "input.jsonl"))
+
+
+def test_the_command_prints_one_decision_for_each_event(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Given the input file in this repo, when the command runs, then it prints one line for each event, in order:
+    protects against a run that decides and shows nothing."""
+
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if info.output_tools:
+            return ModelResponse(parts=[ToolCallPart("record_order", {"op": "add", "qty": 2, "date": "2026-12-22"})])
+        command = '{"tool": "kitchen_command", "customer": "Mai", "op": "total", "qty": 4}'
+        return ModelResponse(parts=[TextPart(command)])
+
+    path = Path(__file__).resolve().parents[1] / INPUT
+    printed = {
+        MESSAGE_V1: "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False",
+        COMMAND_V1: "kitchen_command: customer='Mai' op=total qty=4",
+    }
+    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.setattr(main, "INPUT", path)
+    monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
+
+    main.main()
+
+    assert capsys.readouterr().out.splitlines() == [printed[e.type] for e in load_events(path)]

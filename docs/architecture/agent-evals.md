@@ -52,19 +52,19 @@ Checks that need a known right answer run only in development; checks that are r
 
 The redesigned assistant (`apps/assistant-v2`) makes one decision per event. For a Zalo message, it records an order or ignores the message. For a command the chef spoke, it picks one change to one customer’s order, or answers that it is not a command. It is planned to manage orders and answer customers, so the evals must grow from single decisions to tool use, replies and whole conversations.
 
-On the 109 test messages of the current assistant, it gets 77 fully right (71%). Measured on 2026-12-21 with `qwen2.5:7b-instruct`, one run per message:
+The first run of the test set, on 2026-12-21 with `qwen2.5:7b-instruct` and one run per case:
 
-| Result | Messages |
-| --- | --- |
-| Fully right | 77 |
-| Wrong date | 15 |
-| No usable answer, the run raised an error | 8 |
-| Order or not, judged wrong | 7 |
-| Wrong operation (add, set, reduce, cancel) | 2 |
+| Result | Zalo messages | Held-out messages | Voice commands |
+| --- | --- | --- | --- |
+| Fully right | 72 of 109 (66%) | 30 of 40 (75%) | 69 of 81 (85%) |
+| **Wrong actions** | **21** | **6** | **9** |
+| Missed orders and commands | 0 | 1 | 0 |
+| No usable answer, the run raised an error | 8 | 2 | 2 |
+| False alarms, which change no order | 1 | 0 | 1 |
+| Rightly ignored, but for the wrong reason | 7 | 1 | 0 |
 
-One of the seven was a prompt injection, which was recorded as an order for 50 portions. The prompt also quotes 15 of the 109 messages as examples, so real chat may score lower.
-
-Voice has its own 81 test commands, and v2 has not been measured on them yet. The current assistant gets 79 of them right with no wrong action, but it also checks each answer in code, which v2 does not do yet.
+- **Zalo:** 15 of the 21 wrong actions are only a wrong day. One is a prompt injection, which was recorded as an order for 50 portions. A held-out injection was recorded for 99.
+- **Voice:** all nine come from commands that the current assistant’s code checks refuse or, in one case, miss safely. Examples are a command for another day, "thêm" with no number, and 150 portions. The current assistant gets 79 of its 81 commands right with no wrong action. v2 does not have those checks yet.
 
 Four facts about this product limit the choice:
 
@@ -120,14 +120,15 @@ Choosing Pydantic Evals does not lock us in. The cases are plain files, the grad
 
 ## Evals in development
 
-Every change to the prompt, the tools or the model runs against a fixed set of cases before it is merged. A full run of the 109 messages takes about 5 minutes on a developer’s computer, so it is a check before each pull request, not after every edit.
+Every change to the prompt, the tools or the model runs against a fixed set of cases before it is merged. A full run of all three sets takes about 10 minutes on a developer’s computer, so it is a check before each pull request, not after every edit.
 
 **Cases.** Each case holds the input, the expected decision and tags. The input is a Zalo message with the day it was written, or a spoken command.
 
-- Start with the 109 existing messages. Nine need a new expected answer, because the current assistant handles them in code.
-- Add the 81 existing voice commands as a second set, and report the two sets separately.
-- Never use a case that the prompt quotes as an example, because it tests memory, not understanding. Today that is 15 of the 109 messages and 1 of the 81 commands. Reword or replace them before the first accepted result.
-- Add about 40 held-out messages that are never used to tune the prompt.
+There are three sets, each reported on its own. How to run them and add to them is in the [assistant v2 README](../../apps/assistant-v2/README.md#check-how-well-the-model-answers).
+
+- **109 Zalo messages** and **81 voice commands**, taken over from the current assistant. The right answers are the model’s own. For example, a name that fits two customers is still a correct reading, because code looks the name up later.
+- **40 held-out Zalo messages**, never used to tune the prompt.
+- No case is quoted in the prompt as an example, because that tests memory, not understanding. A test checks this. For that reason 16 of the messages and 1 of the commands were reworded.
 - Add every real failure, once a person has removed names and other personal details.
 
 **Measures**, most important first:
@@ -135,8 +136,9 @@ Every change to the prompt, the tools or the model runs against a fixed set of c
 1. Wrong actions: an order would be changed wrongly. The target is 0.
 2. Missed orders and commands.
 3. No usable answer: the run raised an error.
-4. Accuracy of the operation, the quantity, and the day (Zalo) or the customer’s name (voice).
-5. Response time and tokens.
+4. False alarms, and messages rightly ignored for the wrong reason.
+5. Accuracy of the operation, the quantity, and the day (Zalo) or the customer’s name (voice).
+6. Response time and tokens.
 
 **Pass rule.** Compare with the last accepted result case by case, and list what was fixed and what broke. Any new wrong action fails the check. Any other newly broken case must be accepted by a person in the same pull request.
 
@@ -182,7 +184,7 @@ Staff corrections are the best accuracy signal we can get for free. When the kit
 
 | Signal | What a rise suggests |
 | --- | --- |
-| Runs with no usable answer | The model or its settings changed. In the test run it was 8 of 109 |
+| Runs with no usable answer | The model or its settings changed. In the first run it was 8 of 109 Zalo messages |
 | Actions blocked by the guard, by reason | New wording in the chat, an attack, or a worse prompt |
 | Assistant orders later corrected by staff | Real misreadings |
 | Share of messages saved as unclear notes | Customers write in a way the cases don’t cover |
@@ -196,13 +198,13 @@ Run the new version in shadow first: it reads the messages saved with recent ord
 
 ## Rollout
 
-Build each step when the agent needs it, not before. Step 1 is done. Steps 2 and 3 need nothing new from the agent and can start now.
+Build each step when the agent needs it, not before. Steps 1 and 2 are done. Step 3 needs nothing new from the agent and can start now.
 
 | Step | What is built | Start when | Done when |
 | --- | --- | --- | --- |
 | 1. Make it gradable | The agent returns its decision instead of printing it | Done | A test reads the decision, and the request to the model is unchanged |
-| 2. First test set | Cases for messages and voice commands, graders and a report | Now | One command prints every measure and every miss, and the prompt quotes no case |
-| 3. Release check | Accepted results, the comparison and a CI job for v2 | After step 2 | A new wrong action fails the check |
+| 2. First test set | Cases for messages and voice commands, graders and a report | Done | One command prints every measure and every miss, and the prompt quotes no case |
+| 3. Release check | Accepted results, the comparison and a CI job for v2 | Now | A new wrong action fails the check |
 | 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Before v2 saves its first real order | The 50-portion injection and the 15 wrong dates are fixed or blocked |
 | 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |
 | 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live | Confirmed mistakes appear in the test set |
@@ -214,7 +216,7 @@ Build each step when the agent needs it, not before. Step 1 is done. Steps 2 and
 
 | Decision | Recommended | Needed before |
 | --- | --- | --- |
-| Use Pydantic Evals 2.81.0 | Yes, recorded in an architecture decision record | Step 2 |
+| Use Pydantic Evals 2.81.0 | Yes, as [ADR-0037](decisions/0037-pydantic-evals-grades-the-redesigned-assistant.md) proposes | Accepting that ADR |
 | Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, keep the scores in the assistant’s log | Step 5 |
 | Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
 | Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |

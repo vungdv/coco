@@ -48,6 +48,38 @@ The words of a message or command are never sent, so a trace shows which tool wa
 
 Without the stack, a run still answers, but it prints export errors and takes several seconds longer to end. To send nothing, set `OTEL_SDK_DISABLED=true`. To send elsewhere, set `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
+## Check how well the model answers
+
+After a change to a prompt, a tool or the model, ask the real model about every test case. Ollama must be running, as for a normal run.
+
+```bash
+uv run python -m evals                 # all three sets
+uv run python -m evals zalo-messages   # one set
+```
+
+It prints a report for each set: every measure, the most important first, then every miss with the right answer beside it. A full run takes about 10 minutes. Nothing is sent to the observability stack.
+
+| Set | Cases | What it is for |
+|---|---|---|
+| [zalo-messages](evals/cases/zalo-messages.yaml) | 109 Zalo messages | Tuning the prompt |
+| [zalo-held-out](evals/cases/zalo-held-out.yaml) | 40 Zalo messages | Checking that the tuning also helps messages it never saw. Never change the prompt because of a miss here |
+| [voice-commands](evals/cases/voice-commands.yaml) | 81 spoken commands | Tuning the voice prompt |
+
+Each case gets one result:
+
+| Result | Meaning |
+|---|---|
+| right | It would do the right thing to the order book. For example, no day and today's date are the same |
+| **wrong action** | It would change an order wrongly. The target is 0 |
+| missed | The customer or the chef asked for something, and it would not be done |
+| no usable answer | The run raised an error |
+| false alarm | Nothing was asked for, but it reads a request. No order would change: it is a note, or a command with no number |
+| wrong reason | It rightly changes nothing, but for the wrong reason |
+
+To add a case, copy one in the YAML file and change it. Use invented words only, because the file is in git. `also_right` lists other answers that are just as good. The tests fail if the prompt quotes a case, because the score would then show memory, not understanding.
+
+The wording of a note is not graded. Why we check this way is in [Evals for the order assistant](../../docs/architecture/agent-evals.md).
+
 ## Checks
 
 ```bash

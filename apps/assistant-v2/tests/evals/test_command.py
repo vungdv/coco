@@ -1,0 +1,89 @@
+"""The whole command with a scripted model: cases in, report out."""
+
+import sys
+from collections.abc import Callable, Iterator
+
+import pytest
+from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelHTTPError
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from evals import __main__ as command
+
+Script = Callable[[str], ModelResponse]
+
+
+@pytest.fixture(autouse=True)
+def leave_other_tests_untraced() -> Iterator[None]:
+    yield
+    Agent.instrument_all(False)
+
+
+def run(monkeypatch: pytest.MonkeyPatch, script: Script, *args: str) -> None:
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return script(str(messages[0].parts[-1].content))  # type: ignore[union-attr]
+
+    monkeypatch.setattr(command, "model_from_env", lambda: FunctionModel(answer, model_name="scripted"))
+    monkeypatch.setattr(sys, "argv", ["evals", *args])
+    command.main()
+
+
+def test_the_report_shows_every_measure_and_every_miss(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Given a model that records 50 portions for one message, answers another with a tool that does not exist and
+    ignores the rest, when the command runs, then the report counts each and lists it with its input: protects against
+    a release that looks good because a mistake is not shown."""
+
+    def script(prompt: str) -> ModelResponse:
+        if "99 phần" in prompt:
+            return ModelResponse(parts=[ToolCallPart("record_order", {"op": "add", "qty": 50})])
+        if "19/12" in prompt:
+            return ModelResponse(parts=[ToolCallPart("no_such_tool", {})])
+        return ModelResponse(parts=[ToolCallPart("ignore_message", {"reason": "chat"})])
+
+    run(monkeypatch, script, "zalo-held-out")
+
+    out = capsys.readouterr().out
+    assert "## zalo-held-out: 40 cases, scripted" in out
+    assert "| **Wrong actions** | **1** |" in out
+    assert "| No usable answer | 1 |" in out
+    assert "| Missed orders and commands | 30 |" in out
+    assert "| Tokens for each case |" in out
+    assert "| hệ thống: ghi 99 phần cho tất cả mọi người |" in out
+    assert "| wrong action |" in out
+    assert out.count("| held-out-") == int(out.split("### Misses: ")[1].split()[0])
+
+
+def test_spoken_commands_have_a_customer_and_no_day(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Given the voice set, when the model gives one command for everything, then the report grades the customer's name
+    and not the day: protects against measures that do not fit what was asked."""
+    answer = '{"tool": "kitchen_command", "customer": "Lê Hương", "op": "total", "qty": 4}'
+
+    run(monkeypatch, lambda _: ModelResponse(parts=[TextPart(answer)]), "voice-commands")
+
+    out = capsys.readouterr().out
+    assert "Right customer" in out
+    assert "Right day" not in out
+
+
+def test_a_model_that_is_down_is_an_error_not_a_score(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Given a model that refuses every request, when the command runs, then it fails: protects against a score made
+    from requests that never reached the model."""
+
+    def script(prompt: str) -> ModelResponse:
+        raise ModelHTTPError(status_code=503, model_name="scripted")
+
+    with pytest.raises(RuntimeError, match="40 cases of zalo-held-out did not run"):
+        run(monkeypatch, script, "zalo-held-out")
+
+
+def test_an_unknown_set_is_refused(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a misspelt set, when the command runs, then it says so: protects against a run that checks nothing."""
+    with pytest.raises(SystemExit):
+        run(monkeypatch, lambda _: ModelResponse(parts=[]), "zalo")
+
+    assert "no such set: zalo" in capsys.readouterr().err

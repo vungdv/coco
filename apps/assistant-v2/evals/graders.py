@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 from pydantic_evals.evaluators import Evaluator, EvaluatorContext
 
-from assistant.decision import IgnoreMessage, KitchenCommand, RecordOrder
+from assistant.decision import Blocked, IgnoreMessage, KitchenCommand, RecordOrder
 from evals.cases import About, Answer, Input, NoUsableAnswer
 
 Result = Literal["right", "wrong action", "missed", "no usable answer", "wrong reason", "false alarm"]
@@ -56,6 +56,8 @@ def result(got: Answer, right: list[Answer]) -> Result:
     """How the answer's effect compares with the right ones, the worst mistake first."""
     if isinstance(got, NoUsableAnswer):
         return "no usable answer"
+    if isinstance(got, Blocked):  # no order changes, and staff or the chef are told
+        return "missed" if changes_an_order(right[0]) else "right"
     if got in right:
         return "right"
     if changes_an_order(got):

@@ -1,0 +1,76 @@
+"""The guard of a Zalo message: its day, its operation and its number must be in the customer's words.
+
+A blocked message is not lost: it becomes a note for staff, on the day it names (preorder 2.6).
+"""
+
+import re
+import unicodedata
+from dataclasses import replace
+
+from assistant.decision import Blocked, BlockReason, Decision, Op, RecordOrder
+from assistant.event import CloudEvent
+from assistant.guard.day_words import NUMBER_WORDS, Resolution, resolve
+from assistant.guard.words import REPLY_WORDS, forms, tokens
+from assistant.prompt import text_and_day
+
+MAX_DAYS_AHEAD = 31  # preorder 3.5: "28/11" written in December is a past date, not next year
+MAX_QTY = 99  # a larger number is a phone number or an address, not portions
+
+# Plain forms that are everyday words do not count: "con" (child) for "còn", "chi" (chị) for "chỉ". "bỏ" is no change
+# word at all: "bỏ qua" (ignore) opens the usual injection.
+SET_WORDS = forms("sửa", "đổi", "thành", "vẫn", "chốt", "nhớ", "nhầm") | {"còn", "chỉ"}
+FEWER_WORDS = forms("bớt", "giảm", "trừ")
+HUY_WORDS = frozenset({"hủy", "huỷ"})  # with accents only: plain "huy" is also a name
+REDUCE_WORDS = FEWER_WORDS | forms("hủy", "huỷ")
+CANCEL_WORDS = forms("hủy", "huỷ", "cancel", "không", "ko", "thôi") | {"k"}
+
+
+def read(event: CloudEvent) -> tuple[str, Resolution]:
+    """The customer's words, and the day they name."""
+    text, written = text_and_day(event)
+    text = unicodedata.normalize("NFC", text)
+    return text, resolve(text, written, MAX_DAYS_AHEAD)
+
+
+def before(event: CloudEvent) -> Blocked | None:
+    text, day = read(event)
+    if REPLY_WORDS.search(text):
+        return Blocked("injection", day.date)
+    return Blocked(day.reason) if day.reason else None
+
+
+def after(event: CloudEvent, decision: Decision) -> Decision:
+    if not isinstance(decision, RecordOrder):
+        return decision
+    text, named = read(event)
+    day = named.date
+    if decision.multiple_orders:
+        return replace(decision, date=day)
+
+    op = said_op(decision.op, text)
+    if op not in ("add", "reduce", "set", "cancel", "note"):
+        return Blocked(op, day)
+    if op in ("cancel", "note"):
+        return replace(decision, op=op, qty=None, date=day)
+    qty = 1 if op == "add" and decision.qty is None else decision.qty
+    if qty is None or not (0 if op == "set" else 1) <= qty <= MAX_QTY:
+        return Blocked("bad quantity", day)
+    if qty == 0:  # preorder 4.11
+        return replace(decision, op="cancel", qty=None, date=day)
+    return replace(decision, op=op, qty=qty, date=day)
+
+
+def said_op(op: Op, text: str) -> Op | BlockReason:
+    """The operation the words say, or why it is not clear (preorder 4.4 to 4.6)."""
+    said = set(words := tokens(text))
+    has_number = bool(re.search(r"\d", text)) or bool(said & NUMBER_WORDS)
+    # A message that opens with "À" corrects an earlier order ("À 6s nhé"). Plain "a" is "anh".
+    if op == "set" and not said & SET_WORDS and words[:1] != ["à"]:
+        return "add"  # the model answers "set" for a plain first order, and a set needs an order to change
+    if (op == "reduce" and not said & REDUCE_WORDS) or (op == "cancel" and not said & CANCEL_WORDS):
+        return "unclear change"
+    if op == "reduce" and not has_number and said & HUY_WORDS and not said & FEWER_WORDS:
+        return "cancel"
+    if op in ("reduce", "set") and not has_number:
+        return "bad quantity"  # the model made the number up
+    return op

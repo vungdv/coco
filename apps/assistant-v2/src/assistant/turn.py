@@ -6,7 +6,7 @@ from pydantic_ai import Agent, NativeOutput, ToolOutput
 from pydantic_ai.models import Model
 from pydantic_ai.output import OutputSpec
 
-from assistant import prompt, voice_prompt
+from assistant import guard, prompt, voice_prompt
 from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.tools import ignore_message, record_order, voice_answer
@@ -26,8 +26,11 @@ def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision]]:
 
 
 def run_turn(model: Model, event: CloudEvent) -> Decision:
-    """Ask the model about one event. Raises when the event cannot be read, or the model's answer cannot be used."""
+    """Ask the model about one event, with the guard before and after it. Raises when the event cannot be read, or the
+    model's answer cannot be used."""
     instructions, user_message, answer = question(event)
+    if blocked := guard.before(event):
+        return blocked
 
     # The agent is the LLM with its prompts and the form of its answer. It runs one turn for one event.
     agent = Agent(model, name="order_assistant", output_type=answer, instructions=instructions, retries=0)
@@ -36,6 +39,6 @@ def run_turn(model: Model, event: CloudEvent) -> Decision:
     carrier = {"traceparent": event.traceparent} if event.traceparent else {}
     token = context.attach(TraceContextTextMapPropagator().extract(carrier))
     try:
-        return agent.run_sync(user_message, model_settings={"temperature": 0}).output
+        return guard.after(event, agent.run_sync(user_message, model_settings={"temperature": 0}).output)
     finally:
         context.detach(token)

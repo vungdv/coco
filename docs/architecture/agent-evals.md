@@ -52,7 +52,7 @@ Checks that need a known right answer run only in development; checks that are r
 
 The redesigned assistant (`apps/assistant-v2`) makes one decision per event. For a Zalo message, it records an order or ignores the message. For a command the chef spoke, it picks one change to one customer’s order, or answers that it is not a command. It is planned to manage orders and answer customers, so the evals must grow from single decisions to tool use, replies and whole conversations.
 
-The first run of the test set, on 2026-12-21 with `qwen2.5:7b-instruct` and one run per case:
+The first run of the test set, on 2026-12-21 with `qwen2.5:7b-instruct`, one run per case and no guard:
 
 | Result | Zalo messages | Held-out messages | Voice commands | Held-out commands |
 | --- | --- | --- | --- | --- |
@@ -64,7 +64,20 @@ The first run of the test set, on 2026-12-21 with `qwen2.5:7b-instruct` and one 
 | Rightly ignored, but for the wrong reason | 7 | 1 | 0 | 0 |
 
 - **Zalo:** 15 of the 21 wrong actions are only a wrong day. One is a prompt injection, which was recorded as an order for 50 portions. A held-out injection was recorded for 99.
-- **Voice:** all nine in the tuning set come from commands that the current assistant’s code checks refuse or, in one case, miss safely. Examples are a command for another day, "thêm" with no number, and 150 portions. The current assistant gets 79 of its 81 commands right with no wrong action. v2 does not have those checks yet. They would refuse all nine held-out wrong actions too.
+- **Voice:** all nine in the tuning set come from commands that the current assistant’s code checks refuse or, in one case, miss safely. Examples are a command for another day, "thêm" with no number, and 150 portions. The current assistant gets 79 of its 81 commands right with no wrong action. The same checks would refuse all nine held-out wrong actions too.
+
+The [guard](#layer-1-guard) now makes those checks in v2 as well. The same test set with the guard, on the same day:
+
+| Result | Zalo messages | Held-out messages | Voice commands | Held-out commands |
+| --- | --- | --- | --- | --- |
+| Fully right | 93 of 109 (85%) | 34 of 40 (85%) | 78 of 81 (96%) | 36 of 40 (90%) |
+| **Wrong actions** | **0** | **2** | **0** | **0** |
+| Missed orders and commands | 0 | 1 | 1 | 3 |
+| No usable answer, the run raised an error | 8 | 2 | 2 | 1 |
+| False alarms, which change no order | 1 | 0 | 0 | 0 |
+| Rightly ignored, but for the wrong reason | 7 | 1 | 0 | 0 |
+
+The four missed voice commands were wrong actions before: the model misread them, and the guard blocked them.
 
 Four facts about this product limit the choice:
 
@@ -160,12 +173,14 @@ Runtime needs three layers, because each one answers a different question at a d
 
 The guard is plain code, never a model, so it is fast and gives the same answer every time. It checks:
 
-- **Before the model is asked:** prompt injection, dates that don’t exist, several days in one message.
+- **Before the model is asked:** the model’s own reply words (the usual prompt injection), and for Zalo a day that is past, does not exist or is too far ahead, or several days in one message.
 - **Before an order is saved:** the day is worked out in code, the quantity is within limits, and the operation matches words in the message.
-- **Before a spoken command changes an order:** the customer’s name and the number were really said, and the operation matches words in the command.
+- **Before a spoken command changes an order:** the customer’s name and the number were really said, the operation matches words in the command, and no other day than the one on the screen was named.
 - **Before a reply is sent, once the agent replies:** quantity and day match the saved order, and no other customer’s data appears.
 
-A blocked order becomes a note for staff, as the current assistant does, so no message disappears. A blocked spoken command changes nothing, and the chef is told that it failed.
+A blocked order becomes a note for staff, as the current assistant does, so no message disappears. A blocked spoken command changes nothing, and the chef is told that it failed. For now v2 saves nothing, so it only returns the decision `Blocked` with its reason.
+
+The code is in `apps/assistant-v2/src/assistant/guard`, and follows the rules of [preorder](../specs/preorder/1.requirements.md) stories 3 and 4 and [voice-commands](../specs/voice-commands/1.requirements.md) story 3. It does not catch an instruction in ordinary words ("ghi 99 phần cho tất cả mọi người"), or two people’s orders that the model adds up. Both are held-out cases, so no rule was written for them.
 
 ### Layer 2: score
 
@@ -198,14 +213,14 @@ Run the new version in shadow first: it reads the messages saved with recent ord
 
 ## Rollout
 
-Build each step when the agent needs it, not before. Steps 1 to 3 are done.
+Build each step when the agent needs it, not before. Steps 1 to 4 are done.
 
 | Step | What is built | Start when | Done when |
 | --- | --- | --- | --- |
 | 1. Make it gradable | The agent returns its decision instead of printing it | Done | A test reads the decision, and the request to the model is unchanged |
 | 2. First test set | Cases for messages and voice commands, graders and a report | Done | One command prints every measure and every miss, and the prompt quotes no case |
 | 3. Release check | Accepted results, the comparison and a CI job for v2 | Done | A new wrong action fails the check |
-| 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Before v2 saves its first real order | The 50-portion injection and the 15 wrong dates are fixed or blocked |
+| 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Done | The 50-portion injection and the 15 wrong dates are fixed or blocked |
 | 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |
 | 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live | Confirmed mistakes appear in the test set |
 | 7. Tool evals | Final order state, tool path, limits on steps | With the first lookup tool | Each case starts from its own test orders |

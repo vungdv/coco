@@ -2,6 +2,7 @@
 
 import sys
 from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from pydantic_ai import Agent
@@ -10,6 +11,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from evals import __main__ as command
+from evals import accepted
 
 Script = Callable[[str], ModelResponse]
 
@@ -18,6 +20,21 @@ Script = Callable[[str], ModelResponse]
 def leave_other_tests_untraced() -> Iterator[None]:
     yield
     Agent.instrument_all(False)
+
+
+@pytest.fixture(autouse=True)
+def results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """No accepted results yet, and a folder of its own to save them in."""
+    monkeypatch.setattr(accepted, "ACCEPTED", tmp_path)
+    return tmp_path
+
+
+def ignore(prompt: str) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart("ignore_message", {"reason": "chat"})])
+
+
+def order_fifty(prompt: str) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart("record_order", {"op": "add", "qty": 50})])
 
 
 def run(monkeypatch: pytest.MonkeyPatch, script: Script, *args: str) -> None:
@@ -87,3 +104,32 @@ def test_an_unknown_set_is_refused(monkeypatch: pytest.MonkeyPatch, capsys: pyte
         run(monkeypatch, lambda _: ModelResponse(parts=[]), "zalo")
 
     assert "no such set: zalo" in capsys.readouterr().err
+
+
+def test_an_accepted_result_is_what_the_next_run_is_compared_with(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], results: Path
+) -> None:
+    """Given an accepted result, when the same answers come again, then nothing changed; when nobody accepts, then
+    nothing is saved: protects against a result that is accepted by accident."""
+    run(monkeypatch, ignore, "zalo-held-out")
+    assert list(results.iterdir()) == []
+
+    run(monkeypatch, ignore, "zalo-held-out", "--accept")
+    run(monkeypatch, ignore, "zalo-held-out")
+
+    assert "0 **new wrong action**, 0 broken, 0 changed, 0 fixed" in capsys.readouterr().out
+
+
+def test_a_new_wrong_action_fails_and_is_never_accepted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], results: Path
+) -> None:
+    """Given an accepted result with no wrong action, when a run adds some, then the command fails and keeps the old
+    result, even when told to accept: protects against a release that writes wrong orders."""
+    run(monkeypatch, ignore, "zalo-held-out", "--accept")
+    before = (results / "zalo-held-out.json").read_text()
+
+    with pytest.raises(SystemExit, match="New wrong actions in zalo-held-out"):
+        run(monkeypatch, order_fifty, "zalo-held-out", "--accept")
+
+    assert "| **new wrong action** |" in capsys.readouterr().out
+    assert (results / "zalo-held-out.json").read_text() == before

@@ -57,7 +57,7 @@ uv run python -m evals                 # all four sets
 uv run python -m evals zalo-messages   # one set
 ```
 
-It prints a report for each set: every measure, the most important first, then every miss with the right answer beside it. A full run takes about 11 minutes. Nothing is sent to the observability stack.
+It prints a report for each set: every measure, the most important first, then every miss with the right answer beside it. Last comes what changed since the [accepted result](#accept-a-result). A full run takes about 11 minutes. Nothing is sent to the observability stack.
 
 | Set | Cases | What it is for |
 |---|---|---|
@@ -81,6 +81,26 @@ To add a case, copy one in the YAML file and change it. Use invented words only,
 
 The wording of a note is not graded. Why we check this way is in [Evals for the order assistant](../../docs/architecture/agent-evals.md).
 
+### Accept a result
+
+The last accepted answers are in [evals/accepted](evals/accepted), one file for each set. A change to the prompt, a tool, a case's input, the model or the version of Pydantic AI needs a new accepted result in the same pull request:
+
+```bash
+uv run python -m evals --accept        # asks the model, then saves the answers
+uv run python -m evals.check origin/main   # what CI checks; asks no model
+```
+
+| Change in a case | What happens |
+|---|---|
+| **new wrong action** | The run fails and saves nothing for that set. CI fails too |
+| broken | It was right and no longer is. It is listed, and a person accepts it by merging |
+| changed | It was not right before and is not now, in another way |
+| fixed | It is right now |
+
+CI also fails when the accepted result is of another prompt, tool, model or set of cases, and shows the comparison with `main` in the job's summary.
+
+To change a right answer or a grader, no new run is needed: both results are graded again with today's rules. A case with new words counts as a new case, so nothing is compared.
+
 ### Run it from GitHub
 
 The [Evals workflow](../../.github/workflows/evals.yml) runs the same check and keeps the report in GitHub. The model still answers on your computer: the job runs in a container there, and asks Ollama outside it. You need Docker Desktop, Ollama with the model pulled, and [gh](https://cli.github.com) signed in as the repo's owner.
@@ -88,7 +108,7 @@ The [Evals workflow](../../.github/workflows/evals.yml) runs the same check and 
 1. Start a runner: `./scripts/eval-runner.sh`. Wait for `Listening for Jobs`.
 2. Start the workflow: `gh workflow run evals.yml --ref <branch>`, or **Actions → Evals → Run workflow** on GitHub.
 
-The runner takes one job and then removes itself, so start it again for each run. The report is in the job's log, which anyone can read because the repo is public. A wrong action does not fail the job yet.
+The runner takes one job and then removes itself, so start it again for each run. The report is in the job's log, which anyone can read because the repo is public. A new wrong action fails the job. A run from GitHub saves no accepted result; do that on your computer.
 
 A job can reach the internet and the services on your computer, but not your files. So read an outside pull request, its `.github/` folder first, before you approve its workflows ([R-13](../../docs/architecture/risks.md)).
 

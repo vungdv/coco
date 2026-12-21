@@ -19,4 +19,4 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with: { python-version: '3.12' }
       - run: uv sync --locked
-      - run: uv run python -m evals # prints the report; a wrong action does not fail the job yet
+      - run: uv run python -m evals # fails on a wrong action that the accepted result does not have

@@ -5,6 +5,7 @@ grader returns only fixed labels and true or false, never words from the message
 """
 
 import unicodedata
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
@@ -64,6 +65,11 @@ def result(got: Answer, right: list[Answer]) -> Result:
     return "false alarm" if isinstance(got, RecordOrder | KitchenCommand) else "wrong reason"
 
 
+def grade(got: Answer, right: Iterable[Answer], day: date | None) -> Result:
+    """`result` for the answers as the model and the case give them."""
+    return result(effect(got, day), [effect(r, day) for r in right])
+
+
 def parts(got: Answer, right: list[Answer]) -> dict[str, bool]:
     """Which parts of an order are right. Empty unless one order was expected and one was read."""
     expected = right[0]
@@ -88,6 +94,6 @@ class Grade(Evaluator[Input, Answer, About[Any]]):
     def evaluate(self, ctx: EvaluatorContext[Input, Answer, About[Any]]) -> dict[str, bool | str]:
         assert ctx.expected_output is not None and ctx.metadata is not None
         day = ctx.inputs.day
-        right = [effect(r, day) for r in (ctx.expected_output, *ctx.metadata.also_right)]
-        got = effect(ctx.output, day)
-        return {"result": result(got, right), **parts(got, right)}
+        answers = (ctx.expected_output, *ctx.metadata.also_right)
+        right = [effect(r, day) for r in answers]
+        return {"result": grade(ctx.output, answers, day), **parts(effect(ctx.output, day), right)}

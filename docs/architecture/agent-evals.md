@@ -140,9 +140,9 @@ There are four sets, each reported on its own. How to run them and add to them i
 5. Accuracy of the operation, the quantity, and the day (Zalo) or the customer’s name (voice).
 6. Response time and tokens.
 
-**Pass rule.** Compare with the last accepted result case by case, and list what was fixed and what broke. Any new wrong action fails the check. Any other newly broken case must be accepted by a person in the same pull request.
+**Pass rule.** Compare with the last accepted result case by case, and list what was fixed and what broke. Any new wrong action fails the check. Any other newly broken case must be accepted by a person in the same pull request. How to accept a result is in the [README](../../apps/assistant-v2/README.md#accept-a-result).
 
-**Where it runs.** GitHub’s CI tests the graders with a fake model. It also fails if the prompt, tools or cases changed without a new accepted result. The real model runs on the developer’s computer. The developer starts it there, or from GitHub with the [Evals workflow](../../apps/assistant-v2/README.md#run-it-from-github).
+**Where it runs.** GitHub’s CI tests the graders with a fake model. It also fails if the prompt, tools, model or cases changed without a new accepted result, or if that result has a new wrong action. The real model runs on the developer’s computer. The developer starts it there, or from GitHub with the [Evals workflow](../../apps/assistant-v2/README.md#run-it-from-github).
 
 **What this can’t show.** Even 0 wrong actions in 109 cases only means the true rate is probably below about 3% (the statistical “rule of three”). That is why runtime checks are needed as well.
 
@@ -198,13 +198,13 @@ Run the new version in shadow first: it reads the messages saved with recent ord
 
 ## Rollout
 
-Build each step when the agent needs it, not before. Steps 1 and 2 are done. Step 3 needs nothing new from the agent and can start now.
+Build each step when the agent needs it, not before. Steps 1 to 3 are done.
 
 | Step | What is built | Start when | Done when |
 | --- | --- | --- | --- |
 | 1. Make it gradable | The agent returns its decision instead of printing it | Done | A test reads the decision, and the request to the model is unchanged |
 | 2. First test set | Cases for messages and voice commands, graders and a report | Done | One command prints every measure and every miss, and the prompt quotes no case |
-| 3. Release check | Accepted results, the comparison and a CI job for v2 | Now | A new wrong action fails the check |
+| 3. Release check | Accepted results, the comparison and a CI job for v2 | Done | A new wrong action fails the check |
 | 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Before v2 saves its first real order | The 50-portion injection and the 15 wrong dates are fixed or blocked |
 | 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |
 | 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live | Confirmed mistakes appear in the test set |

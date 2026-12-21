@@ -1,8 +1,9 @@
 """The Order Assistant worker: it tries one inbox event and says how the event ends (ADR-0019 step 4, ADR-0021;
 order-intake 2.design.md "Order Assistant").
 
-The worker answers `Settled`, `Retry` or `Dropped`. It knows no queue and no channel by name. It owns the event's trace, the decision log line (the only record of an input that made no
-order, ADR-0030), the one retry policy and the limit on tries.
+The worker answers `Settled`, `Retry` or `Dropped`. It knows no queue and no channel by name. It owns the event's
+trace, the decision log line (the only record of an input that made no order, ADR-0030), the one retry policy and the
+limit on tries.
 
 Guarantees: an event is acked only after its line is stored in the ledger or the reason it made none is known; a later
 try re-sends the checkpointed line without the model; only a per-message failure counts a try; a systemic failure is
@@ -38,8 +39,8 @@ MIN_CALL_SECONDS = 1.0  # a call with less time than this before the deadline is
 
 @dataclass(frozen=True)
 class Settled:
-    """The event ends. `publish` holds the events to send before the event is acked; `OrderAssistant.forget` is called after
-    the ack."""
+    """The event ends. `publish` holds the events to send before the event is acked; `OrderAssistant.forget` is called
+    after the ack."""
 
     outcome: Outcome
     publish: Sequence[tuple[str, CloudEvent]]

@@ -49,6 +49,7 @@ All settings go in `.env` (see [.env.example](.env.example)).
 | `QR_REFRESH_SECONDS` | `60` | An unchanged code is stored again after this long. A new code is stored at once. |
 | `LOGIN_QR_TIMEOUT_SECONDS` | `10` | How long a store or remove of the code may take. |
 | `LOG_LEVEL` | `INFO` | `DEBUG` for more detail. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | Where to send traces, metrics and logs, such as `http://localhost:4318` for the [local stack](../../local/obs/README.md). Unset sends nothing. See [Telemetry](#telemetry). |
 
 Chrome runs headless. To see the window, set `BROWSER_HEADED=true`; the login stays in the profile.
 
@@ -68,6 +69,16 @@ Message text, the API key and the login QR code are never written to the log.
 | `SELECTOR_DRIFT` | Zalo changed its web page and messages can no longer be read. | Developer task: update `src/zalo_reader/selectors.json` (see section 6). |
 | `BROWSER_FAILED` | The Chrome window could not be reached. It is relaunched up to `BROWSER_MAX_RESTARTS` times, then the reader publishes `BROWSER_FAILED` and exits (the Assistant keeps running). | Close any stuck Chrome window of the assistant and run `./start.sh` again in the reader's folder. |
 
+
+### Telemetry
+
+With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the reader sends its traces, metrics and logs over [OTLP](https://opentelemetry.io/docs/specs/otlp/). Start the [local stack](../../local/obs/README.md), set the variable to `http://localhost:4318`, restart the reader, and open Grafana (http://localhost:3000, **Explore**). Nothing is sent, and nothing fails, when the variable is unset or the stack is stopped. The service name is `zalo-reader`.
+
+- **Traces**: one trace per event put on the queue, named `publish inbox.zalo` or `publish reader.state`. The event carries that trace's `traceparent`, so the Assistant's work on the message can join it. A failed publish records its error type on the span.
+- **Metrics**: `zalo_reader.polls` and `zalo_reader.poll.duration` (by the state a poll found), `zalo_reader.events.published` and `zalo_reader.publish.duration` (by queue, and by `error.type` when it failed). A publish's time includes the waits while the queue is out of reach.
+- **Logs**: the lines the console shows, each tied to the trace it was written in.
+
+Message text, chat titles and the API key are never sent.
 
 ## 5. Do not wipe `data/`
 

@@ -20,6 +20,7 @@ from zalo_reader.logs import setup_logging
 from zalo_reader.qr_store import SupabaseLoginQrStore
 from zalo_reader.queue import SupabaseQueuePublisher
 from zalo_reader.retry import RetryingQueue, RetryPolicy
+from zalo_reader.telemetry import Telemetry, telemetry
 
 log = logging.getLogger("zalo_reader")
 
@@ -32,11 +33,16 @@ def main() -> None:
         print(f"configuration error: {exc} (see .env.example)", file=sys.stderr)
         raise SystemExit(2) from exc
     setup_logging(config.secrets, os.environ.get("LOG_LEVEL", "INFO"))
+    with telemetry(config.secrets) as tel:  # the block ends after the last event, so what is left is sent
+        run(config, tel)
+
+
+def run(config: Config, tel: Telemetry) -> None:
     log.info("starting backfill_time=%s", config.reader.backfill_time)
     http_queue = SupabaseQueuePublisher(config.supabase_url, config.api_key, timeout=config.publish_timeout_seconds)
     queue = RetryingQueue(http_queue, RetryPolicy(max_seconds=config.retry_max_backoff_seconds))
     qr_store = SupabaseLoginQrStore(config.supabase_url, config.api_key, timeout=config.login_qr_timeout_seconds)
-    reader = create_reader(queue, config.reader, qr_store)
+    reader = create_reader(queue, config.reader, qr_store, tel)
     stop = threading.Event()
 
     def on_signal(signum: int, _frame: object) -> None:

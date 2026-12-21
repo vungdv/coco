@@ -10,9 +10,12 @@ from zalo_reader.login import LoginWatcher
 from zalo_reader.ports import EventQueue, LoginQrStore
 from zalo_reader.reader import build_login_qr_script, build_reader_script, build_scroll_script, load_selectors
 from zalo_reader.source import ZaloReader
+from zalo_reader.telemetry import NOOP, Telemetry
 
 
-def create_reader(queue: EventQueue, config: ReaderConfig, login_qr: LoginQrStore | None = None) -> ZaloReader:
+def create_reader(
+    queue: EventQueue, config: ReaderConfig, login_qr: LoginQrStore | None = None, telemetry: Telemetry = NOOP
+) -> ZaloReader:
     selectors = load_selectors(config.selectors_path)
     driver = BrowserDriver(config)
     adapter = ZaloWebAdapter(
@@ -36,7 +39,9 @@ def create_reader(queue: EventQueue, config: ReaderConfig, login_qr: LoginQrStor
         if login_qr is not None
         else None
     )
-    return ZaloReader(queue, poller, driver, poll_interval_seconds=config.poll_interval_seconds, login=login)
+    return ZaloReader(
+        queue, poller, driver, poll_interval_seconds=config.poll_interval_seconds, login=login, telemetry=telemetry
+    )
 
 
 __all__ = ["Config", "ReaderConfig", "ZaloReader", "create_reader"]

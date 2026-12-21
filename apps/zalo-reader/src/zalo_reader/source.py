@@ -10,14 +10,18 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable
-from typing import Protocol
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from typing import Any, Protocol
+
+from opentelemetry.trace import SpanKind
 
 from zalo_reader.adapter import PollResult
 from zalo_reader.browser import BrowserError, Driver
 from zalo_reader.events import Message, ReaderState, ReaderStatus
 from zalo_reader.ports import EventQueue, PublishAborted
-from zalo_reader.trace_context import new_traceparent, trace_id
+from zalo_reader.telemetry import NOOP, Telemetry
+from zalo_reader.trace_context import current_traceparent, trace_id
 from zalo_reader.wire import INBOX, READER_STATE, message_event, state_event
 
 log = logging.getLogger(__name__)
@@ -46,7 +50,9 @@ class ZaloReader:
         state_repeat_seconds: float = 60.0,
         clock: Callable[[], float] = time.monotonic,
         login: LoginPort | None = None,
+        telemetry: Telemetry = NOOP,
     ) -> None:
+        self._tel = telemetry
         self._queue = queue
         self._poller = poller
         self._driver = driver
@@ -102,7 +108,11 @@ class ZaloReader:
 
     def run_once(self) -> bool:
         """One poll. False when the Reader gave up (browser restarts exhausted)."""
+        started = self._clock()
         result = self._poller.poll()
+        attrs = {"state": result.state.value}
+        self._tel.polls.add(1, attrs)
+        self._tel.poll_duration.record(self._clock() - started, attrs)
         self._report(result.state)
         self._keep_login_qr(result.state)
         if result.state is ReaderStatus.BROWSER_FAILED:
@@ -142,11 +152,32 @@ class ZaloReader:
             self._publish_state(ReaderState(state))
 
     def _publish_message(self, m: Message) -> None:
-        traceparent = new_traceparent()
-        self._queue.publish(INBOX, message_event(m, traceparent))
-        log.info("event_put id=%s trace_id=%s", m.key, trace_id(traceparent))
+        with self._publish_span(INBOX) as traceparent:
+            self._put(INBOX, message_event(m, traceparent))
+            log.info("event_put id=%s trace_id=%s", m.key, trace_id(traceparent))
 
     def _publish_state(self, s: ReaderState) -> None:
-        traceparent = new_traceparent()
-        self._queue.publish(READER_STATE, state_event(s, traceparent))
-        log.info("reader_state_put state=%s fatal=%s trace_id=%s", s.state.value, s.fatal, trace_id(traceparent))
+        with self._publish_span(READER_STATE) as traceparent:
+            self._put(READER_STATE, state_event(s, traceparent))
+            log.info("reader_state_put state=%s fatal=%s trace_id=%s", s.state.value, s.fatal, trace_id(traceparent))
+
+    @contextmanager
+    def _publish_span(self, queue: str) -> Iterator[str]:
+        """One trace per event: the event carries its `traceparent`, so the Assistant's work on it joins this trace."""
+        attrs = {"messaging.system": "supabase", "messaging.destination.name": queue}
+        with self._tel.tracer.start_as_current_span(
+            f"publish {queue}", kind=SpanKind.PRODUCER, attributes={**attrs, "messaging.operation.type": "publish"}
+        ):
+            yield current_traceparent()
+
+    def _put(self, queue: str, event: dict[str, Any]) -> None:
+        attrs = {"messaging.destination.name": queue}
+        started = self._clock()
+        try:
+            self._queue.publish(queue, event)
+        except Exception as exc:
+            attrs["error.type"] = type(exc).__name__
+            raise
+        finally:
+            self._tel.published.add(1, attrs)
+            self._tel.publish_duration.record(self._clock() - started, attrs)

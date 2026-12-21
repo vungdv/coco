@@ -16,6 +16,14 @@ def new_traceparent() -> str:
     return f"00-{secrets.token_hex(16)}-{secrets.token_hex(8)}-01"
 
 
+def current_traceparent() -> str:
+    """The `traceparent` of the current span, so whoever reads the event continues this trace; a new trace when no span
+    is recording (telemetry off)."""
+    carrier: dict[str, str] = {}
+    TraceContextTextMapPropagator().inject(carrier)
+    return carrier.get("traceparent") or new_traceparent()
+
+
 def trace_id(traceparent: str | None) -> str:
     """The trace id of a `traceparent`, or "-" when there is none or it is malformed."""
     parts = (traceparent or "").split("-")

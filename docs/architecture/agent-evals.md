@@ -211,7 +211,7 @@ As of 2026-12-21. "Current" is the Assistant that runs today; "v2" is its redesi
 
 | Level | Current Assistant | v2 |
 |---|---|---|
-| 1. Code checks | In place, in CI | Started: 1.1 and 1.5 have tests, and 1.2 partly. CI does not run them |
+| 1. Code checks | In place, in CI | Started, in CI: 1.1 and 1.5 have tests, and 1.2 partly |
 | 2. Decision evals | Two case sets (109 messages, 81 commands), one trial each, run by hand | None. The turn returns nothing, so an eval cannot read the decision |
 | 3. Release evals | Replayed chat, restart and refused key, against a stand-in for the order book or a test project | None |
 | 4. Shadow evals | None | None |
@@ -227,7 +227,7 @@ As of 2026-12-21. "Current" is the Assistant that runs today; "v2" is its redesi
 
 ### Order of work for v2
 
-1. **Now, while the main flow is built**: level 1 in CI; then level 2 with the 109 cases, after moving out those in the prompt and adding attack cases.
+1. **Now, while the main flow is built**: the rest of level 1; then level 2 with the 109 cases, after moving out those in the prompt and adding attack cases.
 2. **Before v2 writes its first real order**: level 5, then level 3 without 3.7.
 3. **Before v2 replaces the current Assistant**: level 4, then the watch and review parts of level 6.
 4. **When failure handling is built**: 3.7.

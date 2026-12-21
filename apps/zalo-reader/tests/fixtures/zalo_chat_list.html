@@ -1,22 +1,49 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>Zalo - fixture</title></head>
 <body>
-<!-- Shape of Zalo Web's conversation list as probed read-only on 2026-11-23 (names are made up). -->
-<div id="contact-search"><input id="contact-search-input" type="text"></div>
-<div id="conversationList">
-  <div class="msg-item" anim-data-id="1234567890123456789">
-    <div class="conv-item"><div class="conv-item-title__name truncate"><div class="truncate">Bếp Phương Bắc - Đặt cơm</div></div></div>
+<!-- Shape of Zalo Web's conversation list as seen on 2026-12-21 (names are made up): only the rows near the scroll
+     position are in the page. The sync popup follows Zalo's own scripts. -->
+<div id="sync"></div>
+<div id="conversationListId" style="height:400px;width:344px"><div>
+  <div class="virtualized-scroll" style="height:400px;overflow:hidden;position:relative">
+    <div style="height:400px;overflow-y:scroll"><div id="conversationList" style="position:relative"></div></div>
   </div>
-  <div class="msg-item" anim-data-id="g1111111111111111111">
-    <div class="conv-item"><div class="conv-item-title__name truncate"><i class="fa fa-Community_16_Filled community__conv-indicator"></i><div class="truncate">Gia đình</div></div></div>
-  </div>
-  <div class="msg-item" anim-data-id="g2222222222222222222">
-    <div class="conv-item"><div class="conv-item-title__name truncate"><i class="fa fa-Community_16_Filled community__conv-indicator"></i><div class="truncate">Bếp Phương Bắc - Đặt cơm</div></div></div>
-  </div>
-</div>
+</div></div>
 <div id="clicked"></div>
 <script>
-  document.querySelectorAll('#conversationList .msg-item').forEach(e =>
-    e.addEventListener('click', () => { document.getElementById('clicked').textContent = e.getAttribute('anim-data-id'); }));
+  const ROW = 78, OVERSCAN = 2;
+  const chats = Array.from({length: 14}, (_, n) => ({id: (n % 2 ? 'g' : '') + (1000 + n), unread: n === 3, last: 'tin ' + n}));
+  const list = document.getElementById('conversationList');
+  const scroller = list.parentElement;
+  function render() {
+    const first = Math.max(0, Math.floor(scroller.scrollTop / ROW) - OVERSCAN);
+    const last = Math.min(chats.length, Math.ceil((scroller.scrollTop + 400) / ROW) + OVERSCAN);
+    list.style.height = chats.length * ROW + 'px';
+    list.replaceChildren(...chats.slice(first, last).map((c, k) => {
+      const e = document.createElement('div');
+      e.className = 'msg-item ';
+      e.setAttribute('anim-data-id', c.id);
+      e.style.cssText = `position:absolute;height:${ROW}px;width:100%;top:${(first + k) * ROW}px`;
+      e.innerHTML = `<div class="conv-item"><div class="conv-item-title__name truncate"><div class="truncate">${c.title || 'Khách'}</div></div>`
+        + `<div class="z-conv-message${c.unread ? ' --unread' : ''}">${c.last}</div>`
+        + (c.unread ? '<div class="conv-action__unread-v2 flx flx-al-c"></div>' : '') + '</div>';
+      e.addEventListener('click', () => { document.getElementById('clicked').textContent += c.id + ' '; c.unread = false; render(); });
+      return e;
+    }));
+  }
+  scroller.addEventListener('scroll', () => requestAnimationFrame(render));
+  render();
+
+  function setSync(mode) {
+    const said = (t) => `onclick="document.getElementById('clicked').textContent += '${t} '"`;
+    const popup = (body) => `<div class="sync-message-popup" style="position:fixed;inset:0;z-index:99;background:#fff">${body}</div>`;
+    document.getElementById('sync').innerHTML = {
+      none: '',
+      banner: `<div class="sync-v2-banner suggestNewSync is-compact"><div class="z--btn--v2 btn-primary small sync-v2-ok suggestNewSync" ${said('start')}>Đồng bộ</div></div>`,
+      running: '<div class="sync-v2-banner syncOtherMessages is-compact">…</div>',
+      confirm: popup(`<div class="sync-message-popup-footer"><div class="z--btn--v2 btn-tertiary-neutral" ${said('refuse')}>Không đồng bộ</div></div>`),
+      failed: popup(`<img class="mobile-sync-db-error"><div class="sync-message-popup-footer"><div class="z--btn--v2 btn-secondary" ${said('retry')}>Thử lại</div><div class="z--btn--v2 btn-tertiary-neutral" ${said('close')}>Đóng</div></div>`),
+    }[mode];
+  }
 </script>
 </body></html>

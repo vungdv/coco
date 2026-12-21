@@ -243,6 +243,20 @@ def test_given_backfill_time_that_is_not_hh_mm_then_the_start_is_refused_naming_
         ReaderConfig.from_env({"BACKFILL_TIME": value})
 
 
+@pytest.mark.parametrize(
+    ("value", "groups"),
+    [
+        (" Cơm Phương Bắc 😍0900000000 ", ("Cơm Phương Bắc 😍0900000000",)),
+        ("Cơm Phương Bắc 😍0900000000, Order 2", ("Cơm Phương Bắc 😍0900000000", "Order 2")),
+        ("Order 2,", ("Order 2",)),
+        ("", ()),
+    ],
+)
+def test_given_group_titles_in_the_env_then_they_are_split_at_commas_and_empty_means_every_group(value, groups):
+    assert ReaderConfig.from_env({"ZALO_CHAT": value}).zalo_groups == groups
+    assert ReaderConfig.from_env({}).zalo_groups == ()
+
+
 def test_config_from_env():
     c = ReaderConfig.from_env({"BACKFILL_TIME": "02:30", "POLL_INTERVAL_SECONDS": ""})
     assert (c.backfill_time, c.poll_interval_seconds, c.selectors_path) == (

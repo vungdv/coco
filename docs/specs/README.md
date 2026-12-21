@@ -132,7 +132,7 @@ The order book and restaurants serve every activity. The order book stays one ca
 - Prices, payments and bills.
 - Menus, dishes and stock: an order is a number of portions.
 - An app or account for customers.
-- Replying to customers in Zalo, or reading more than one group.
+- Replying to customers in Zalo.
 - Images, stickers and voice messages sent by customers.
 - Delivery addresses, routes and times of day.
 - Signing up a restaurant without the operator, one person in several restaurants, and settings per restaurant ([restaurants](restaurants/1.requirements.md) non-goals).

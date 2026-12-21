@@ -25,6 +25,7 @@ class ReaderConfig:
     backfill_time: timedelta = timedelta(hours=1)  # only read this far back; 0 = the whole history
     poll_interval_seconds: float = 2.0
     selectors_path: Path | None = None  # None = the selectors.json shipped with this package
+    zalo_groups: tuple[str, ...] = ()  # titles of the groups to read, next to every private chat; () = every group
     zalo_url: str = "https://chat.zalo.me"
     pw_session: str = "zalo"
     pw_profile_dir: Path = Path("./data/browser-profile")
@@ -49,6 +50,7 @@ class ReaderConfig:
             backfill_time=parse_time_span("BACKFILL_TIME", e.get("BACKFILL_TIME"), d.backfill_time),
             poll_interval_seconds=float(get("POLL_INTERVAL_SECONDS", d.poll_interval_seconds)),
             selectors_path=Path(sel) if sel else None,
+            zalo_groups=tuple(t.strip() for t in (e.get("ZALO_CHAT") or "").split(",") if t.strip()),
             zalo_url=get("ZALO_URL", d.zalo_url),
             pw_session=get("PW_SESSION", d.pw_session),
             pw_profile_dir=Path(get("PW_PROFILE_DIR", d.pw_profile_dir)),

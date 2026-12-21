@@ -1,11 +1,11 @@
-"""The Zalo reader (ADR-0027): reads every chat of the restaurant's Zalo account in Zalo Web through playwright-cli
-and publishes each message to the event queue, the only thing it
-talks to. Only this package knows the browser and the selectors."""
+"""The Zalo reader (ADR-0027): reads the private chats and the wanted groups of the restaurant's Zalo account in
+Zalo Web through playwright-cli and publishes each message to the event queue, the only thing it talks to. Only this
+package knows the browser and the selectors."""
 
 from zalo_reader.adapter import ZaloWebAdapter
 from zalo_reader.browser import BrowserDriver
 from zalo_reader.config import Config, ReaderConfig
-from zalo_reader.inbox import AllChatsPoller, ChatSwitcher
+from zalo_reader.inbox import AllChatsPoller, ChatFilter, ChatSwitcher
 from zalo_reader.login import LoginWatcher
 from zalo_reader.ports import EventQueue, LoginQrStore
 from zalo_reader.reader import build_login_qr_script, build_reader_script, build_scroll_script, load_selectors
@@ -23,7 +23,7 @@ def create_reader(queue: EventQueue, config: ReaderConfig, login_qr: LoginQrStor
         backfill_time=config.backfill_time,
         settle_seconds=config.backfill_settle_seconds,
     )
-    poller = AllChatsPoller(adapter, ChatSwitcher(driver, selectors))
+    poller = AllChatsPoller(adapter, ChatSwitcher(driver, selectors, chats=ChatFilter(config.zalo_groups)))
     login = (
         LoginWatcher(
             driver,

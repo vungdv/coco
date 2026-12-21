@@ -46,6 +46,7 @@ def _sender_id(raw: ReaderMessage) -> str:
 class PollResult:
     state: ReaderStatus
     messages: list[Message] = field(default_factory=list)
+    complete: bool = True  # False: the history was not read to the end, so stay on this chat
 
 
 class ZaloWebAdapter:
@@ -103,6 +104,10 @@ class ZaloWebAdapter:
             return None, PollResult(ReaderStatus.SELECTOR_DRIFT)
         return page, None
 
+    def forget_chat(self) -> None:
+        """The chat read last was left: read its history again when it is opened again."""
+        self._synced = None
+
     def poll(self) -> PollResult:
         page, failure = self.read_page()
         if failure is not None:
@@ -129,7 +134,7 @@ class ZaloWebAdapter:
             except BrowserError as exc:
                 return PollResult(self._browser_failed(exc))
             if full is None:  # the user switched chat while reading; start over on the next poll
-                return PollResult(ReaderStatus.READY)
+                return PollResult(ReaderStatus.READY, complete=False)
             raws = full
             self._synced = conv.key
             unknown = sum(1 for m in full if m.kind == "text" and m.sent_at_ms < EARLIEST_MS)

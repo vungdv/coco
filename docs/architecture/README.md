@@ -42,7 +42,7 @@ end
 
 systemBoundary outsideBox["Outside this repo"]:::outsideGroup
   zalo["`Zalo
-*group chat*`"]:::outside
+*group and private chats*`"]:::outside
   speech["`Speech service
 *Google, Apple via the browser*`"]:::outside
   supa["`Hosting: Supabase
@@ -52,7 +52,7 @@ systemBoundary outsideBox["Outside this repo"]:::outsideGroup
 end
 
 customer -- "writes pre-orders" --> zalo
-product -- "reads the group" --> zalo
+product -- "reads the wanted chats" --> zalo
 staff -- "uses on a phone" --> product
 owner -- "runs the Assistant" --> product
 operator -- "creates restaurants, staff and keys" --> product

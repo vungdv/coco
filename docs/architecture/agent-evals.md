@@ -196,12 +196,12 @@ Run the new version in shadow first: it reads the messages saved with recent ord
 
 ## Rollout
 
-Build each step when the agent needs it, not before. Steps 1 to 3 need nothing new from the agent and can start now.
+Build each step when the agent needs it, not before. Step 1 is done. Steps 2 and 3 need nothing new from the agent and can start now.
 
 | Step | What is built | Start when | Done when |
 | --- | --- | --- | --- |
-| 1. Make it gradable | The agent returns its decision instead of printing it | Now | A test reads the decision, and the request to the model is unchanged |
-| 2. First test set | Cases for messages and voice commands, graders and a report | After step 1 | One command prints every measure and every miss, and the prompt quotes no case |
+| 1. Make it gradable | The agent returns its decision instead of printing it | Done | A test reads the decision, and the request to the model is unchanged |
+| 2. First test set | Cases for messages and voice commands, graders and a report | Now | One command prints every measure and every miss, and the prompt quotes no case |
 | 3. Release check | Accepted results, the comparison and a CI job for v2 | After step 2 | A new wrong action fails the check |
 | 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Before v2 saves its first real order | The 50-portion injection and the 15 wrong dates are fixed or blocked |
 | 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |

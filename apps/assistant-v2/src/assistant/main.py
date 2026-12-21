@@ -1,4 +1,5 @@
-"""Command line: `uv run assistant` handles the events in `tests/data/input.jsonl`, in order."""
+"""Command line: `uv run assistant` handles the events in `tests/data/input.jsonl`, in order, and prints
+each decision."""
 
 import os
 from collections.abc import Iterator
@@ -29,4 +30,4 @@ def main() -> None:
 
     with telemetry():
         for event in load_events(INPUT):
-            run_turn(model, event)
+            print(run_turn(model, event))

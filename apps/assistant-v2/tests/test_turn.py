@@ -1,4 +1,5 @@
 import json
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -7,6 +8,7 @@ from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage, ModelRequest, ModelResponse, TextPart, ToolCallPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
 from assistant.turn import run_turn
 
@@ -59,25 +61,22 @@ class ScriptedModel:
 
 
 @pytest.mark.parametrize(
-    ("call", "printed"),
+    ("call", "decision"),
     [
         (
             ToolCallPart("record_order", {"op": "add", "qty": 2, "date": "2026-12-14"}),
-            "record_order: op=add qty=2 date=2026-12-14 note=None multiple_orders=False\n",
+            RecordOrder(op="add", qty=2, date=date(2026, 12, 14)),
         ),
-        (ToolCallPart("ignore_message", {"reason": "thanks"}), "ignore_message: reason=thanks\n"),
+        (ToolCallPart("ignore_message", {"reason": "thanks"}), IgnoreMessage(reason="thanks")),
     ],
 )
-def test_the_tool_the_model_calls_prints_once(
-    call: ToolCallPart, printed: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Given the model picks a tool, when the turn runs, then that tool prints and the model is asked only once:
-    protects against tools the model cannot reach, and against a second paid request."""
+def test_the_tool_the_model_calls_becomes_the_decision(call: ToolCallPart, decision: Decision) -> None:
+    """Given the model picks a tool, when the turn runs, then it returns that decision and the model is asked only
+    once: protects against tools the model cannot reach, and against a second paid request."""
     scripted = ScriptedModel(call)
 
-    run_turn(scripted.model, example("message"))
+    assert run_turn(scripted.model, example("message")) == decision
 
-    assert capsys.readouterr().out == printed
     ((_, _, tools),) = scripted.requests
     assert tools == ["record_order", "ignore_message"]  # the prompt's names
 
@@ -96,31 +95,28 @@ def test_the_model_is_given_the_events_text_and_nothing_about_the_sender() -> No
 
 
 @pytest.mark.parametrize(
-    ("answer", "printed"),
+    ("answer", "decision"),
     [
         (
             '{"tool": "kitchen_command", "customer": "Hương", "op": "add", "qty": 2}',
-            "kitchen_command: customer='Hương' op=add qty=2\n",
+            KitchenCommand(customer="Hương", op="add", qty=2),
         ),
         (
             '{"tool": "kitchen_command", "customer": "Hương", "op": "cancel"}',
-            "kitchen_command: customer='Hương' op=cancel qty=None\n",
+            KitchenCommand(customer="Hương", op="cancel"),
         ),
-        ('{"tool": "not_a_command", "reason": "several"}', "not_a_command: reason=several\n"),
+        ('{"tool": "not_a_command", "reason": "several"}', NotACommand(reason="several")),
     ],
     ids=["a change", "no number", "not a command"],
 )
-def test_the_answer_to_a_spoken_command_prints_once(
-    answer: str, printed: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """Given a command the chef spoke, when the model answers with the JSON object its prompt asks for, then the answer
-    prints and the model is asked only once, with no tools: protects against a prompt and an answer format that
-    disagree. Offered tools, the model calls one per customer and only the first runs."""
+def test_the_answer_to_a_spoken_command_becomes_the_decision(answer: str, decision: Decision) -> None:
+    """Given a command the chef spoke, when the model answers with the JSON object its prompt asks for, then the turn
+    returns that decision and the model is asked only once, with no tools: protects against a prompt and an answer
+    format that disagree. Offered tools, the model calls one per customer and only the first runs."""
     scripted = ScriptedModel(TextPart(answer))
 
-    run_turn(scripted.model, spoken())
+    assert run_turn(scripted.model, spoken()) == decision
 
-    assert capsys.readouterr().out == printed
     ((instructions, _, tools),) = scripted.requests
     assert "the CHEF of a Vietnamese home kitchen spoke" in instructions
     assert tools == []
@@ -139,15 +135,13 @@ def test_the_model_never_sees_the_days_customers() -> None:
         assert private not in instructions + prompt
 
 
-def test_a_command_without_a_customer_is_refused(capsys: pytest.CaptureFixture[str]) -> None:
-    """Given the model names no customer, when the turn runs, then it fails and prints no command: protects against a
+def test_a_command_without_a_customer_is_refused() -> None:
+    """Given the model names no customer, when the turn runs, then it fails and returns no command: protects against a
     change to nobody's order."""
     scripted = ScriptedModel(TextPart('{"tool": "kitchen_command", "op": "cancel"}'))
 
     with pytest.raises(ValueError, match="needs a customer"):
         run_turn(scripted.model, spoken())
-
-    assert capsys.readouterr().out == ""
 
 
 def test_day_words_count_from_the_day_in_vietnam_the_message_was_sent() -> None:

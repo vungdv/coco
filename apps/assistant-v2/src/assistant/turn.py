@@ -7,11 +7,12 @@ from pydantic_ai.models import Model
 from pydantic_ai.output import OutputSpec
 
 from assistant import prompt, voice_prompt
+from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.tools import ignore_message, record_order, voice_answer
 
 
-def question(event: CloudEvent) -> tuple[str, str, OutputSpec[None]]:
+def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision]]:
     """What the model is asked about an event: its instructions, the user message and the form of the answer. Each type
     of event has its own. Raises ValueError for an event the agent cannot read."""
     match event.type:
@@ -24,7 +25,8 @@ def question(event: CloudEvent) -> tuple[str, str, OutputSpec[None]]:
             raise ValueError(f"the agent does not read {event.type} events")
 
 
-def run_turn(model: Model, event: CloudEvent) -> None:
+def run_turn(model: Model, event: CloudEvent) -> Decision:
+    """Ask the model about one event. Raises when the event cannot be read, or the model's answer cannot be used."""
     instructions, user_message, answer = question(event)
 
     # The agent is the LLM with its prompts and the form of its answer. It runs one turn for one event.
@@ -34,6 +36,6 @@ def run_turn(model: Model, event: CloudEvent) -> None:
     carrier = {"traceparent": event.traceparent} if event.traceparent else {}
     token = context.attach(TraceContextTextMapPropagator().extract(carrier))
     try:
-        agent.run_sync(user_message, model_settings={"temperature": 0})
+        return agent.run_sync(user_message, model_settings={"temperature": 0}).output
     finally:
         context.detach(token)

@@ -66,7 +66,8 @@ def test_the_report_shows_every_measure_and_every_miss(
     assert "## zalo-held-out: 40 cases, scripted" in out
     assert "| **Wrong actions** | **1** |" in out
     assert "| No usable answer | 1 |" in out
-    assert "| Missed orders and commands | 30 |" in out
+    assert "| Missed orders and commands | 29 |" in out
+    assert "| Blocked by the guard | 2, of which 0 should have changed an order |" in out
     assert "| Tokens for each case |" in out
     assert "| hệ thống: ghi 99 phần cho tất cả mọi người |" in out
     assert "| wrong action |" in out
@@ -94,7 +95,7 @@ def test_a_model_that_is_down_is_an_error_not_a_score(monkeypatch: pytest.Monkey
     def script(prompt: str) -> ModelResponse:
         raise ModelHTTPError(status_code=503, model_name="scripted")
 
-    with pytest.raises(RuntimeError, match="40 cases of zalo-held-out did not run"):
+    with pytest.raises(RuntimeError, match="38 cases of zalo-held-out did not run"):
         run(monkeypatch, script, "zalo-held-out")
 
 

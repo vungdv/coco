@@ -16,8 +16,8 @@ from pydantic import TypeAdapter
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from assistant import tools
-from assistant.decision import IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
+from assistant import guard, tools
+from assistant.decision import Blocked, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.turn import run_turn
 from evals.cases import Answer, Cases, Input, NoUsableAnswer, SpokenCommand, ZaloMessage
 
@@ -28,6 +28,7 @@ KINDS: dict[str, type[Answer]] = {
     "ignore_message": IgnoreMessage,
     "kitchen_command": KitchenCommand,
     "not_a_command": NotACommand,
+    "blocked": Blocked,
     "no_usable_answer": NoUsableAnswer,
 }
 INPUTS: TypeAdapter[Input] = TypeAdapter(ZaloMessage | SpokenCommand)
@@ -73,15 +74,17 @@ def save_accepted(name: str, accepted: Accepted) -> None:
 
 
 def fingerprint(cases: Cases) -> str:
-    """Changes when an answer could: with the cases' inputs, the prompt, the tools, the settings, the code that reads
-    the answer (tools.py) or the version of Pydantic AI, which writes the request."""
+    """Changes when an answer could: with the cases' inputs, the prompt, the tools, the settings, the code that decides
+    after the model (tools.py and the guard) or the version of Pydantic AI, which writes the request."""
     asked = [[case.name, _request(case.inputs)] for case in cases.cases]
-    parts = [version("pydantic-ai-slim"), Path(tools.__file__).read_text(), asked]
+    code = [Path(tools.__file__), *sorted(Path(guard.__file__).parent.glob("*.py"))]
+    parts = [version("pydantic-ai-slim"), [path.read_text() for path in code], asked]
     return hashlib.sha256(_json(parts).encode()).hexdigest()
 
 
 def _request(inputs: Input) -> list[Any]:
-    """What the agent sends the model for one case, caught just before it would be sent."""
+    """What the agent sends the model for one case, caught just before it would be sent. A case the guard stops is
+    never sent: then it is the guard's decision."""
     caught: list[Any] = []
 
     def catch(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -92,10 +95,9 @@ def _request(inputs: Input) -> list[Any]:
         raise _Caught
 
     try:
-        run_turn(FunctionModel(catch), inputs.event())
+        return [str(run_turn(FunctionModel(catch), inputs.event()))]
     except _Caught:
         return caught
-    raise AssertionError("the agent answered without asking the model")
 
 
 class _Caught(Exception):

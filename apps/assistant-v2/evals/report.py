@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic_evals.reporting import EvaluationReport, ReportCase
 
+from assistant.decision import Blocked
 from evals.cases import About, Answer, Input
 
 Report = EvaluationReport[Input, Answer, About[Any]]
@@ -36,6 +37,10 @@ def measures(rows: list[Row]) -> list[tuple[str, str]]:
         ("False alarms", str(results["false alarm"])),
         ("Not an order or command, but for another reason", str(results["wrong reason"])),
     ]
+    blocked = [r for r in rows if isinstance(r.output, Blocked)]
+    if blocked:
+        missed = sum(result_of(r) == "missed" for r in blocked)
+        found.append(("Blocked by the guard", f"{len(blocked)}, of which {missed} should have changed an order"))
     for part in ("operation", "quantity", "day", "customer"):
         graded = [r.assertions[part].value for r in rows if part in r.assertions]
         if graded:

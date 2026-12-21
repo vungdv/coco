@@ -5,7 +5,7 @@ goes in.
 """
 
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,6 +18,7 @@ from assistant.prompt import MESSAGE_V1, VN_TZ
 from assistant.voice_prompt import COMMAND_V1
 
 CASES = Path(__file__).parent / "cases"
+SPOKEN_AT = datetime(2026, 11, 23, 10, tzinfo=VN_TZ)  # every command is for the day on the screen, a Monday
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,12 @@ class SpokenCommand:
 
     def event(self) -> CloudEvent:
         return CloudEvent(
-            specversion="1.0", id="case", source="/evals", type=COMMAND_V1, data={"transcript": self.transcript}
+            specversion="1.0",
+            id="case",
+            source="/evals",
+            type=COMMAND_V1,
+            time=SPOKEN_AT,
+            data={"transcript": self.transcript, "delivery_date": SPOKEN_AT.date().isoformat()},
         )
 
 

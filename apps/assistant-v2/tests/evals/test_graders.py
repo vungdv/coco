@@ -2,7 +2,7 @@ from datetime import date
 
 import pytest
 
-from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
+from assistant.decision import Blocked, Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from evals.cases import Answer, NoUsableAnswer
 from evals.graders import effect, parts, result
 
@@ -104,3 +104,19 @@ def test_the_parts_show_what_was_misread() -> None:
 
     assert parts(got, [TWO_TOMORROW]) == {"day": False, "operation": True, "quantity": True}
     assert parts(IgnoreMessage(reason="chat"), [TWO_TOMORROW]) == {}
+
+
+@pytest.mark.parametrize(
+    ("right", "expected"),
+    [
+        (IgnoreMessage(reason="other"), "right"),
+        (RecordOrder(op="add", multiple_orders=True), "right"),
+        (TWO_TOMORROW, "missed"),
+        (MAI_FOUR, "missed"),
+    ],
+    ids=["no order", "staff split the orders", "an order", "a command"],
+)
+def test_a_blocked_answer_is_right_only_when_no_order_should_change(right: Decision, expected: str) -> None:
+    """Given an answer the guard blocked, when it is graded, then blocking a real order is a miss: protects against a
+    guard that looks perfect because it blocks everything."""
+    assert grade(Blocked("unclear change"), right) == expected

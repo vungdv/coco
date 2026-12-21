@@ -9,6 +9,17 @@ Op = Literal["add", "reduce", "set", "cancel", "note"]
 IgnoreReason = Literal["chat", "question", "receipt", "thanks", "past", "several", "other"]
 VoiceOp = Literal["total", "add", "reduce", "cancel", "delete"]
 NoCommandReason = Literal["unclear", "several"]
+BlockReason = Literal[
+    "injection",
+    "past day",
+    "invalid date",
+    "several dates",
+    "beyond horizon",
+    "another day",
+    "name not said",
+    "unclear change",
+    "bad quantity",
+]
 
 
 @dataclass(frozen=True)
@@ -60,4 +71,16 @@ class NotACommand:
         return f"not_a_command: reason={self.reason}"
 
 
-Decision = RecordOrder | IgnoreMessage | KitchenCommand | NotACommand
+@dataclass(frozen=True)
+class Blocked:
+    """The guard stopped the event: no order may change. A Zalo message becomes a note for staff, on the day it names
+    if it names one; the chef is told that the command failed. The reason is a fixed phrase, never anyone's words."""
+
+    reason: BlockReason
+    date: dt.date | None = None
+
+    def __str__(self) -> str:
+        return f"blocked: reason={self.reason} date={self.date}"
+
+
+Decision = RecordOrder | IgnoreMessage | KitchenCommand | NotACommand | Blocked

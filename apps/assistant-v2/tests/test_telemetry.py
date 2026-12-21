@@ -27,7 +27,9 @@ EVENT = CloudEvent.model_validate(
 )
 
 TRANSCRIPT = "Hương thêm 2"
-SPOKEN = EVENT.model_copy(update={"type": "intake.voice.command.v1", "data": {"transcript": TRANSCRIPT}})
+SPOKEN = EVENT.model_copy(
+    update={"type": "intake.voice.command.v1", "data": {"transcript": TRANSCRIPT, "delivery_date": "2026-12-21"}}
+)
 
 
 @pytest.fixture

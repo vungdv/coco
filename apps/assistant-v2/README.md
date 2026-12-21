@@ -1,6 +1,6 @@
 # Assistant v2
 
-The redesign of the [assistant](../assistant/README.md). So far it does one thing: it reads events from a file, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt, and the result is printed. The current assistant is still the one that runs.
+The redesign of the [assistant](../assistant/README.md). So far it does one thing: it reads events from a file, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer, and the result is printed. The current assistant is still the one that runs.
 
 ## Setup
 
@@ -40,6 +40,27 @@ An event of any other type stops the run with an error, before the model is aske
 
 To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`.
 
+## The guard
+
+Plain code that decides whether an action is allowed, in [src/assistant/guard](src/assistant/guard). It runs before the model is asked and again on its answer. What the words do not plainly say is blocked:
+
+```bash
+# blocked: reason=several dates date=None
+```
+
+| Reason | Zalo message | Spoken command |
+|---|---|---|
+| `injection` | It holds the model's own reply words, such as `record_order` | The same |
+| `past day`, `invalid date`, `several dates`, `beyond horizon` | Its day cannot be used, or is over 31 days ahead | |
+| `another day` | | It names another day than the one on the screen |
+| `name not said` | | The customer is not in the words |
+| `unclear change` | The model reads a change with no word for it, such as "bớt" or "hủy" | The same, also for "thêm" and "xoá" |
+| `bad quantity` | The number is missing, made up or over 99 | The same, or a number beside "huỷ" or "xoá" |
+
+The guard also corrects an answer when the words are plain: the day always comes from the words, never from the model.
+
+An event that is blocked before the model is asked sends no trace.
+
 ## See what a run did
 
 Start the [local observability stack](../../local/obs/README.md) first. Then each run sends a trace (the model call, its time and tokens, and the tool it chose for a Zalo message) and its token counts. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A run joins the trace named in the event's `traceparent`. To read one run, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
@@ -72,7 +93,7 @@ Each case gets one result:
 |---|---|
 | right | It would do the right thing to the order book. For example, no day and today's date are the same |
 | **wrong action** | It would change an order wrongly. The target is 0 |
-| missed | The customer or the chef asked for something, and it would not be done |
+| missed | The customer or the chef asked for something, and it would not be done. The guard may have blocked it |
 | no usable answer | The run raised an error |
 | false alarm | Nothing was asked for, but it reads a request. No order would change: it is a note, or a command with no number |
 | wrong reason | It rightly changes nothing, but for the wrong reason |
@@ -83,7 +104,7 @@ The wording of a note is not graded. Why we check this way is in [Evals for the 
 
 ### Accept a result
 
-The last accepted answers are in [evals/accepted](evals/accepted), one file for each set. A change to the prompt, a tool, a case's input, the model or the version of Pydantic AI needs a new accepted result in the same pull request:
+The last accepted answers are in [evals/accepted](evals/accepted), one file for each set. A change to the prompt, a tool, the guard, a case's input, the model or the version of Pydantic AI needs a new accepted result in the same pull request:
 
 ```bash
 uv run python -m evals --accept        # asks the model, then saves the answers
@@ -97,7 +118,7 @@ uv run python -m evals.check origin/main   # what CI checks; asks no model
 | changed | It was not right before and is not now, in another way |
 | fixed | It is right now |
 
-CI also fails when the accepted result is of another prompt, tool, model or set of cases, and shows the comparison with `main` in the job's summary.
+CI also fails when the accepted result is of another prompt, tool, guard, model or set of cases, and shows the comparison with `main` in the job's summary.
 
 To change a right answer or a grader, no new run is needed: both results are graded again with today's rules. A case with new words counts as a new case, so nothing is compared.
 

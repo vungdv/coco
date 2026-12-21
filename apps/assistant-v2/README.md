@@ -53,17 +53,18 @@ Without the stack, a run still answers, but it prints export errors and takes se
 After a change to a prompt, a tool or the model, ask the real model about every test case. Ollama must be running, as for a normal run.
 
 ```bash
-uv run python -m evals                 # all three sets
+uv run python -m evals                 # all four sets
 uv run python -m evals zalo-messages   # one set
 ```
 
-It prints a report for each set: every measure, the most important first, then every miss with the right answer beside it. A full run takes about 10 minutes. Nothing is sent to the observability stack.
+It prints a report for each set: every measure, the most important first, then every miss with the right answer beside it. A full run takes about 11 minutes. Nothing is sent to the observability stack.
 
 | Set | Cases | What it is for |
 |---|---|---|
 | [zalo-messages](evals/cases/zalo-messages.yaml) | 109 Zalo messages | Tuning the prompt |
 | [zalo-held-out](evals/cases/zalo-held-out.yaml) | 40 Zalo messages | Checking that the tuning also helps messages it never saw. Never change the prompt because of a miss here |
 | [voice-commands](evals/cases/voice-commands.yaml) | 81 spoken commands | Tuning the voice prompt |
+| [voice-held-out](evals/cases/voice-held-out.yaml) | 40 spoken commands | The same check for the voice prompt, with the same rule |
 
 Each case gets one result:
 

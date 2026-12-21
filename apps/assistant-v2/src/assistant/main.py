@@ -1,25 +1,32 @@
-"""Command line: `uv run assistant "mai cho chị 2 phần"`."""
+"""Command line: `uv run assistant` handles the events in `tests/data/input.jsonl`, in order."""
 
 import os
-import sys
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from collections.abc import Iterator
+from pathlib import Path
 
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
 
+from assistant.event import CloudEvent
 from assistant.telemetry import telemetry
 from assistant.turn import run_turn
 
+INPUT = Path("tests/data/input.jsonl")  # from apps/assistant-v2, where the command runs
+
+
+def load_events(path: Path) -> Iterator[CloudEvent]:
+    """The events of a JSON Lines file: one CloudEvent on each line."""
+    for line in path.read_bytes().splitlines():
+        if line.strip():
+            yield CloudEvent.model_validate_json(line)
+
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        sys.exit('usage: assistant "<message>"')
     url = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")
     model = OpenAIChatModel(
         os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct"), provider=OllamaProvider(base_url=f"{url}/v1")
     )
-    user_message = sys.argv[1]
 
     with telemetry():
-        run_turn(model, user_message, datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date())
+        for event in load_events(INPUT):
+            run_turn(model, event)

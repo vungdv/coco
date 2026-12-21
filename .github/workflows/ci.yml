@@ -27,7 +27,7 @@ jobs:
             web: ['apps/web/**', '.github/workflows/ci.yml']
             supabase: ['supabase/**', '.github/workflows/ci.yml']
             assistant: ['apps/assistant/**', 'apps/zalo-reader/contracts/**', '.github/workflows/ci.yml']
-            assistant-v2: ['apps/assistant-v2/**', '.github/workflows/ci.yml']
+            assistant-v2: ['apps/assistant-v2/**', 'apps/zalo-reader/contracts/**', '.github/workflows/ci.yml']
             zalo-reader: ['apps/zalo-reader/**', '.github/workflows/ci.yml']
 
   web:

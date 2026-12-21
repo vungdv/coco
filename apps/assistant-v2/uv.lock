@@ -35,6 +35,7 @@ source = { editable = "." }
 dependencies = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
+    { name = "pydantic" },
     { name = "pydantic-ai-slim", extra = ["openai"] },
 ]
 
@@ -49,6 +50,7 @@ dev = [
 requires-dist = [
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.46" },
     { name = "opentelemetry-sdk", specifier = ">=1.46" },
+    { name = "pydantic", specifier = ">=2.12" },
     { name = "pydantic-ai-slim", extras = ["openai"], specifier = "==2.81.0" },
 ]
 

@@ -1,8 +1,10 @@
 """Page-state machine over Zalo Web: read the open chat, backfill its history, map bubbles to `Message`s.
 
 Ported from the zalo-adater spike (`adapter.py`). Changes for the push design:
-- the history of a chat is backfilled once each time the chat is opened, not again on every poll until all of it is
-  acked: the event queue holds what was emitted, and a restart backfills again;
+- the history of a chat is backfilled when it is first seen, down to the start of the window. Later, only the part
+  after the newest message already read is scrolled (the watermark of that chat): coming back to a chat, or messages
+  that arrived while the history was being read, never cost a whole window again and never leave a hole. The event
+  queue holds what was emitted, and a restart backfills again;
 - every message read is emitted, also one read before: it is published again and the queue stores a known key
   once (order-intake 1.2); there is no ack;
 - a sender with no display name is "" (FR-4) instead of the numeric uid; the uid itself is kept apart as
@@ -29,6 +31,7 @@ from zalo_reader.reader import Conversation, PageState, ReaderMessage
 log = logging.getLogger(__name__)
 
 EARLIEST_MS = 1_577_811_600_000  # 2020-01-01 00:00 +07:00: anything earlier is not a real Zalo message time
+WATERMARK_OVERLAP_MS = 60_000  # a catch-up scrolls this far past the newest message read, so no message is missed
 
 
 def _sender_id(raw: ReaderMessage) -> str:
@@ -71,7 +74,7 @@ class ZaloWebAdapter:
         self.settle_seconds = settle_seconds
         self.sleep = sleep
         self.rebackfill_seconds = rebackfill_seconds
-        self._synced: str | None = None  # conversation key whose history has been read since it was opened
+        self._watermark: dict[str, int] = {}  # conversation key -> time of the newest message read (0 = chat was empty)
         self._rebackfill_at: float | None = None  # set when the history held bubbles with no readable time
 
     def read_page(self) -> tuple[PageState | None, PollResult | None]:
@@ -117,23 +120,25 @@ class ZaloWebAdapter:
         raws: list[ReaderMessage] = list(page.messages)
         senders = dict(page.senders)
         due = self._rebackfill_at is not None and self.clock() >= self._rebackfill_at
-        if self.scroll_script is not None and (conv.key != self._synced or due):
-            log.info(
-                "history_read key=%s window=%s reason=%s",
-                conv.key,
-                self.backfill_time,
-                "time_unknown_retry" if conv.key == self._synced else "chat_opened",
-            )
+        mark = self._watermark.get(conv.key)
+        times = [m.sent_at_ms for m in raws if m.sent_at_ms >= EARLIEST_MS]
+        gap = mark is not None and bool(times) and min(times) > mark  # what is on screen starts after what was read
+        if self.scroll_script is not None and (mark is None or gap or due):
+            reason = "chat_opened" if mark is None else "time_unknown_retry" if due else "catch_up"
+            log.info("history_read key=%s window=%s reason=%s", conv.key, self.backfill_time, reason)
+            catch_up = mark is not None and not due
+            cutoff_ms = max(self._cutoff_ms(), mark - WATERMARK_OVERLAP_MS) if catch_up and mark else None
             try:
-                full, senders = self._backfill(page)
+                full, senders = self._backfill(page, cutoff_ms)
             except BrowserError as exc:
                 return PollResult(self._browser_failed(exc))
             if full is None:  # the user switched chat while reading; start over on the next poll
                 return PollResult(ReaderStatus.READY)
             raws = full
-            self._synced = conv.key
             unknown = sum(1 for m in full if m.kind == "text" and m.sent_at_ms < EARLIEST_MS)
             self._rebackfill_at = self.clock() + self.rebackfill_seconds if unknown else None
+        read = [m.sent_at_ms for m in raws if m.sent_at_ms >= EARLIEST_MS]
+        self._watermark[conv.key] = max([mark or 0, *read])
         raws = self._within_window(raws)  # the visible messages too: a quiet chat shows old bubbles
         return PollResult(ReaderStatus.READY, self._to_messages(conv, senders, raws))
 
@@ -145,14 +150,17 @@ class ZaloWebAdapter:
         # messages without a timestamp (0) are kept: their age is unknown
         return [m for m in raws if m.sent_at_ms == 0 or m.sent_at_ms >= cutoff_ms]
 
-    def _backfill(self, first: PageState) -> tuple[list[ReaderMessage] | None, dict[str, str]]:
-        """Scroll up to the first message, collecting every bubble the virtualized list mounts on the way."""
+    def _backfill(
+        self, first: PageState, cutoff_ms: int | None = None
+    ) -> tuple[list[ReaderMessage] | None, dict[str, str]]:
+        """Scroll up to `cutoff_ms` (default: the start of the window), collecting every bubble the virtualized list
+        mounts on the way."""
         assert self.scroll_script is not None and first.conversation is not None
         key = first.conversation.key
         collected = {m.message_key: m for m in first.messages}
         senders = dict(first.senders)
         step_px = -max(int(first.client_height * 0.8), 200)
-        cutoff_ms = self._cutoff_ms()
+        cutoff_ms = self._cutoff_ms() if cutoff_ms is None else cutoff_ms
         stalls = 0
         try:
             for _ in range(self.backfill_max_steps):

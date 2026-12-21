@@ -27,7 +27,7 @@ Reads every chat of the restaurant's Zalo account in Zalo Web, groups and privat
 ./start.sh
 ```
 
-The first time there is no saved login, so Zalo Web shows its QR code. The reader stores that code in Supabase (the `zalo_login_qr` table) and keeps it up to date; **scan it with the shop's phone** and confirm on the phone if Zalo asks. The login is kept in `data/browser-profile`, so you only do this once, until Zalo logs the reader out. The reader then reads the open chat, and visits each chat that shows an unread mark in turn, reading the last `BACKFILL_TIME` (default `01:00`, one hour) of each. Every message that reaches the account is read, so log in with the restaurant's own Zalo account, not a personal one. The Chrome window stays hidden.
+The first time there is no saved login, so Zalo Web shows its QR code. The reader stores that code in Supabase (the `zalo_login_qr` table) and keeps it up to date; **scan it with the shop's phone** and confirm on the phone if Zalo asks. The login is kept in `data/browser-profile`, so you only do this once, until Zalo logs the reader out. The reader then reads the open chat, and visits each chat that shows an unread mark in turn, reading the last `BACKFILL_TIME` (default `01:00`, one hour) of a chat the first time it sees it. When it comes back to a chat it reads only what is newer than the last message it read from it, so a busy group does not keep the other chats waiting and no message falls in between. It lists the unread chats from Zalo's "Chưa đọc" tab (the full list shows only the chats in view), and it opens "Tin nhắn từ người lạ" when strangers have written, reads their chats, and then shows the whole list again. Every message that reaches the account is read, so log in with the restaurant's own Zalo account, not a personal one. The Chrome window stays hidden.
 
 The order board shows the code to signed-in staff. If it does not (for example the board is not deployed yet), read it from the table: in the Supabase dashboard, open `zalo_login_qr`, copy the `image` value into the browser's address bar, and scan it from the screen. Or set `BROWSER_HEADED=true` and scan in the Chrome window, as before.
 
@@ -64,7 +64,7 @@ Message text, the API key and the login QR code are never written to the log.
 |---|---|---|
 | `READY` | Reading the chats of the account. | Nothing. |
 | `LOGIN_REQUIRED` | Zalo Web is logged out. The reader stores its QR code (`login_qr_put` in the log) and removes it when the login works. | Scan the stored QR code with the shop's phone (see section 2). If the log says `login_qr_missing`, Zalo changed its login page: a developer task like `SELECTOR_DRIFT`. |
-| `NO_CHAT_OPEN` | No chat is open yet; the reader is opening one. | Wait a few seconds. |
+| `NO_CHAT_OPEN` | No chat is open yet; the reader is opening one. With no chat open and nothing unread the state is `READY`. | Wait a few seconds. |
 | `SELECTOR_DRIFT` | Zalo changed its web page and messages can no longer be read. | Developer task: update `src/zalo_reader/selectors.json` (see section 6). |
 | `BROWSER_FAILED` | The Chrome window could not be reached. It is relaunched up to `BROWSER_MAX_RESTARTS` times, then the reader publishes `BROWSER_FAILED` and exits (the Assistant keeps running). | Close any stuck Chrome window of the assistant and run `./start.sh` again in the reader's folder. |
 
@@ -86,13 +86,13 @@ The events the reader publishes are a published contract: `intake.zalo.message.v
 
 Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop that publishes, repeated states, exit when the browser is lost), `inbox.py` and `adapter.py` (open the next unread chat, read and backfill it), `browser.py` (`playwright-cli`), `wire.py` (the two events), `ports.py` (the `EventQueue` and `LoginQrStore` ports, the two things the reader talks to), `queue.py` (the Event Queue API behind the first) and `retry.py` (tries a publish again while the queue is out of reach), `login.py` and `qr_store.py` (keep the login QR code in the Zalo Login API while a login is needed; the code is a latest value, so a failed call is dropped, never retried in a loop).
 
-### Verifying the unread mark (open check)
+### Verifying the unread mark and the strangers' box
 
-`conv_item_unread` in `selectors.json` is a guess: it was not checked on live Zalo Web. To check it, with the restaurant account logged in:
+Checked on live Zalo Web on 2026-12-21: `conv_item_unread` matches the unread mark of a chat, the "Chưa đọc" tab lists only unread chats (muted groups too), and opening `stranger_box` ("Tin nhắn từ người lạ") filters the list to the strangers' chats until the filter chip is closed. Not yet seen: the unread mark of `stranger_box` itself. To check it, with the restaurant account logged in:
 
-1. Open one chat. From another phone, send a message to the account in a different chat (a private one, then a group).
-2. The log should show `chat_switch ... unread=1 chosen=True`, then the new message as `event_put`.
-3. If it shows `unread=0`, open Chrome DevTools, find the unread badge of that conversation in the list and set `conv_item_unread` to a selector for it.
+1. Open one chat. From a phone that is not in the account's contacts, send a message to the account.
+2. The log should show `chat_switch ... stranger_box=True`, then the message as `event_put`, then the list whole again (`filtered=False`).
+3. If the box is never chosen, find its unread mark in Chrome DevTools and adjust `conv_item_unread` or the selectors next to it in `selectors.json`.
 
 ### Verifying the login QR (preorder task 22)
 

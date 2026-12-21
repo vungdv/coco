@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
 
+from assistant.telemetry import telemetry
 from assistant.turn import run_turn
 
 
@@ -18,4 +19,5 @@ def main() -> None:
     model = OpenAIChatModel(
         os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct"), provider=OllamaProvider(base_url=f"{url}/v1")
     )
-    run_turn(model, sys.argv[1], datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date())
+    with telemetry():
+        run_turn(model, sys.argv[1], datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date())

@@ -22,6 +22,14 @@ uv run assistant "mai cho chị 2 phần"
 
 To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`.
 
+## See what a run did
+
+Start the [local observability stack](../../local/obs/README.md) first. Then each run sends a trace (the model call, its time and tokens, and the tool it chose) and its token counts. In Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+
+The message text is never sent, so a trace shows which tool was called but not with what values.
+
+Without the stack, a run still answers, but it prints export errors and takes several seconds longer to end. To send nothing, set `OTEL_SDK_DISABLED=true`. To send elsewhere, set `OTEL_EXPORTER_OTLP_ENDPOINT`.
+
 ## Checks
 
 ```bash

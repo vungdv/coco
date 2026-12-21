@@ -16,6 +16,7 @@ This page is for whoever develops the product or sets it up.
 | [`apps/zalo-reader`](apps/zalo-reader) | The Zalo reader: reads the Zalo group in Zalo Web and puts each message in the queue. Python 3.12, uv, playwright-cli. [Operator manual](apps/zalo-reader/README.md). | The shop's computer |
 | [`apps/assistant`](apps/assistant) | The Assistant: turns the queued messages into orders and carries out spoken commands. Python 3.12, uv, local Ollama model. [Operator manual](apps/assistant/README.md). | The shop's computer |
 | [`supabase`](supabase) | Database migrations, seed, pgTAP tests; Edge Functions `orders` ([Order API](supabase/functions/orders/openapi.yaml)) and `voice-commands` ([Voice Command API](supabase/functions/voice-commands/openapi.yaml)) | Hosted Supabase |
+| [`local/obs`](local/obs) | Local observability stack: OpenTelemetry Collector, Tempo, Loki, Prometheus and Grafana. [How to use it](local/obs/README.md). | A developer's computer, in Docker |
 | [`docs`](docs) | Specs and architecture | |
 
 ## Develop

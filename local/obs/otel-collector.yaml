@@ -1,0 +1,24 @@
+# The one address apps send to. It passes each signal on to the store that keeps it.
+receivers:
+  otlp:
+    protocols:
+      grpc: { endpoint: "0.0.0.0:4317" }
+      http: { endpoint: "0.0.0.0:4318" }
+
+processors:
+  batch: { timeout: 1s }
+
+exporters:
+  otlp_grpc/tempo:
+    endpoint: tempo:4317
+    tls: { insecure: true }
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+  otlp_http/prometheus:
+    endpoint: http://prometheus:9090/api/v1/otlp
+
+service:
+  pipelines:
+    traces: { receivers: [otlp], processors: [batch], exporters: [otlp_grpc/tempo] }
+    logs: { receivers: [otlp], processors: [batch], exporters: [otlp_http/loki] }
+    metrics: { receivers: [otlp], processors: [batch], exporters: [otlp_http/prometheus] }

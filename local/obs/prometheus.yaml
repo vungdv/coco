@@ -1,0 +1,4 @@
+# Scrapes nothing: the Collector and Tempo push to it.
+storage:
+  tsdb:
+    out_of_order_time_window: 10m # pushed samples can arrive late

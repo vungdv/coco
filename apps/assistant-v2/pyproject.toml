@@ -4,7 +4,12 @@ version = "0.1.0"
 description = "The redesigned assistant of the Bếp Phương Bắc app"
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "pydantic-ai-slim[openai]==2.81.0",
+]
+
+[project.scripts]
+assistant = "assistant.main:main"
 
 [dependency-groups]
 dev = [

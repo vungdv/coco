@@ -2,6 +2,16 @@
 
 > **Writing or changing any document?** Before you write or edit a code comment, spec, architecture doc, ADR, diagram or any other doc, read [docs/WRITING-RULES.md](docs/WRITING-RULES.md) and follow it. It sets the structure, requirement format, diagram style and plain-language rules for every doc in this repo.
 
+## Rule Zero: Follow the Standard — No Unapproved Workarounds
+
+You must follow the standard approach. **Never work around it.** This covers industry standards and specifications, the documented way to use a tool or framework, and the principles in this file.
+
+- **A human must approve every workaround**, however small or temporary. Get the approval before you write the code or change the config.
+- **When the standard approach is blocked, stop and ask.** Say which standard it is, why you cannot follow it, what workaround you propose and what it costs.
+- **No approval, no workaround.** Silence is not approval, and an approval for one case does not cover another.
+
+---
+
 ## Principle 1: Simplicity via Standardization & Lower-Layer Alignment
 
 > **Core Tenet:** For every problem, align directly with standard, established lower-layer protocols and industry specifications rather than bespoke abstractions.

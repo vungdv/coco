@@ -24,7 +24,7 @@ To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the
 
 ## See what a run did
 
-Start the [local observability stack](../../local/obs/README.md) first. Then each run sends a trace (the model call, its time and tokens, and the tool it chose) and its token counts. In Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+Start the [local observability stack](../../local/obs/README.md) first. Then each run sends a trace (the model call, its time and tokens, and the tool it chose) and its token counts. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. To read one run, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
 
 The message text is never sent, so a trace shows which tool was called but not with what values.
 

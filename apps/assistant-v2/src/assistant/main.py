@@ -19,5 +19,7 @@ def main() -> None:
     model = OpenAIChatModel(
         os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct"), provider=OllamaProvider(base_url=f"{url}/v1")
     )
+    user_message = sys.argv[1]
+
     with telemetry():
-        run_turn(model, sys.argv[1], datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date())
+        run_turn(model, user_message, datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date())

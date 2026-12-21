@@ -2,7 +2,7 @@
 
 Traces, logs and metrics of the apps you run on your own computer, in one Grafana. For developers only: it has no login, so it listens on `127.0.0.1` and must not run on a shared machine.
 
-So far one app sends to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a-run-did), its traces and token metrics.
+So far one app sends to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a-run-did), its traces and token counts.
 
 ## Run
 
@@ -13,6 +13,21 @@ docker compose up -d      # start, then open http://localhost:3000
 docker compose down       # stop and keep the data
 docker compose down -v    # stop and delete the data
 ```
+
+## See the dashboard
+
+Open [AI Observability](http://localhost:3000/d/ai-observability) (folder **Bep** in Grafana). It shows model calls, errors, response times, tokens and tool calls, and lists recent calls with a link to each trace. Any app shows up there when it sends:
+
+- spans that follow the [OpenTelemetry GenAI conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) (`gen_ai.*`). The Collector measures them as the metric `gen_ai.client.operation.duration`, so the app needs no metric code for calls, errors or response times.
+- the token metric `gen_ai.client.token.usage`.
+
+The totals are estimates. Prometheus works them out from samples taken every 10 seconds, so a total can be higher than the true count, mostly in the first minutes after the stack starts.
+
+Metrics of all runs and copies of one app are added together. The totals start again from zero when the Collector restarts; Prometheus keeps the history.
+
+To change the dashboard, edit [its JSON file](dashboards/ai-observability.json). Grafana shows it read-only.
+
+## Look closer
 
 In Grafana, open **Explore** and pick a store: Tempo for traces, Loki for logs, Prometheus for metrics. A trace links to its logs, and a log line links to its trace. A new trace takes about 30 seconds to show up in search; opening it by its ID works at once.
 
@@ -43,7 +58,7 @@ flowchart LR
   app -->|OTLP| collector
   collector --> tempo
   collector --> loki
-  collector --> prometheus
+  collector -->|metrics, read every 10 seconds| prometheus
   tempo -->|request, error and latency<br/>metrics made from spans| prometheus
   grafana -->|reads| tempo
   grafana -->|reads| loki

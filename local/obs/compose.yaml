@@ -30,9 +30,10 @@ services:
     image: prom/prometheus:v3.14.0
     command:
       - "--config.file=/etc/prometheus/prometheus.yaml"
-      - "--web.enable-otlp-receiver" # the apps' metrics, from the Collector
       - "--web.enable-remote-write-receiver" # the metrics Tempo derives from spans
       - "--enable-feature=exemplar-storage" # links a metric to an example trace
+      # Counts the first run of a new series too: Prometheus records a zero at the time the series started.
+      - "--enable-feature=created-timestamp-zero-ingestion"
       - "--storage.tsdb.retention.time=7d"
     volumes:
       - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
@@ -46,6 +47,8 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
     volumes:
       - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
+      - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./dashboards:/var/lib/grafana-dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "127.0.0.1:3000:3000"

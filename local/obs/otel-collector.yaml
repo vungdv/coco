@@ -1,4 +1,6 @@
-# The one address apps send to. It passes each signal on to the store that keeps it.
+# The one address apps send to. It passes each signal on to the store that keeps it, and makes the request,
+# error and latency metrics of GenAI calls from their spans. Names follow the OpenTelemetry GenAI conventions:
+# https://opentelemetry.io/docs/specs/semconv/gen-ai/
 receivers:
   otlp:
     protocols:
@@ -7,6 +9,42 @@ receivers:
 
 processors:
   batch: { timeout: 1s }
+  # Only the spans of model calls, tool calls and agent runs are measured.
+  filter/genai:
+    error_mode: ignore
+    trace_conditions:
+      - 'span.attributes["gen_ai.operation.name"] == nil'
+  # Some libraries name the error only in the span's exception event. Copy it to the standard attribute.
+  transform/error_type:
+    error_mode: ignore
+    trace_statements:
+      - 'set(span.attributes["error.type"], spanevent.attributes["exception.type"]) where spanevent.name == "exception" and span.status.code == STATUS_CODE_ERROR'
+  # An app that runs once and exits starts its counters at zero every time. These three add the runs up:
+  # turn each process's totals into increases, forget which process sent them, and sum them again.
+  cumulative_to_delta: {}
+  resource/drop_instance:
+    attributes:
+      - { key: service.instance.id, action: delete }
+  delta_to_cumulative:
+    max_stale: 168h
+
+connectors:
+  span_metrics:
+    namespace: gen_ai.client.operation # gives gen_ai.client.operation.duration
+    histogram:
+      unit: s
+      explicit:
+        buckets: [10ms, 50ms, 100ms, 250ms, 500ms, 1s, 2s, 4s, 8s, 15s, 30s, 60s, 120s]
+    dimensions:
+      - { name: gen_ai.operation.name }
+      - { name: gen_ai.agent.name }
+      - { name: gen_ai.provider.name }
+      - { name: gen_ai.request.model }
+      - { name: gen_ai.tool.name }
+      - { name: error.type }
+    exclude_dimensions: [span.name, span.kind]
+    resource_metrics_key_attributes: [service.name] # one series for all runs of an app
+    metrics_flush_interval: 5s
 
 exporters:
   otlp_grpc/tempo:
@@ -14,11 +52,21 @@ exporters:
     tls: { insecure: true }
   otlp_http/loki:
     endpoint: http://loki:3100/otlp
-  otlp_http/prometheus:
-    endpoint: http://prometheus:9090/api/v1/otlp
+  # Holds the latest totals for Prometheus to scrape, so an app that has exited keeps its series.
+  prometheus:
+    endpoint: "0.0.0.0:8889"
+    metric_expiration: 168h
 
 service:
   pipelines:
     traces: { receivers: [otlp], processors: [batch], exporters: [otlp_grpc/tempo] }
+    traces/genai:
+      receivers: [otlp]
+      processors: [filter/genai, transform/error_type, resource/drop_instance]
+      exporters: [span_metrics]
     logs: { receivers: [otlp], processors: [batch], exporters: [otlp_http/loki] }
-    metrics: { receivers: [otlp], processors: [batch], exporters: [otlp_http/prometheus] }
+    metrics:
+      receivers: [otlp]
+      processors: [cumulative_to_delta, resource/drop_instance, delta_to_cumulative, batch]
+      exporters: [prometheus]
+    metrics/genai: { receivers: [span_metrics], processors: [batch], exporters: [prometheus] }

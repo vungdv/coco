@@ -2,6 +2,8 @@
 
 Dec 21, 2026 · @Vung
 
+What the agent must pass at each stage is in [Agent evals](agent-evals.md). This doc compares the ways to check it.
+
 ## Recommendation
 
 Write one set of graders in our own code with Pydantic Evals, and use it in both stages. Add no separate eval platform for now.
@@ -9,9 +11,42 @@ Write one set of graders in our own code with Pydantic Evals, and use it in both
 - **In development:** run the agent on a fixed set of cases before each release, and refuse any change that adds a wrong action.
 - **At runtime:** guard each action before it happens, score each run afterwards, and turn mistakes confirmed by staff into new test cases.
 
-*Diagram: The same graders check releases and live messages (how development and runtime evals feed each other)*
+The diagram shows how the same graders check releases and live messages, and how each stage feeds the other. The blue boxes are the evals.
 
-The blue boxes are the evals. Checks that need a known right answer run only in development; checks that are rules run in both.
+```mermaid
+flowchart TD
+  graders["One set of<br/>graders, in code"]
+
+  subgraph dev ["Development"]
+    cases["Test cases with<br/>right answers"]
+    check["Release check"]
+  end
+
+  subgraph live ["Runtime"]
+    decision["Decision on a<br/>live message"]
+    guard["1. Guard"]
+    score["2. Score"]
+    order["Order saved"]
+    note["Note for staff"]
+    learn["3. Learn"]
+  end
+
+  cases --> check
+  graders --> check
+  graders --> score
+  check -->|a version that passes| live
+  decision --> guard
+  decision -->|in the background| score
+  guard -->|allowed| order
+  guard -->|blocked| note
+  order -->|staff corrections| learn
+  learn -.->|confirmed mistakes| cases
+
+  classDef key fill:#1d4ed8,stroke:#93c5fd,stroke-width:4px,color:#ffffff
+  class check,guard,score,learn key
+```
+
+Checks that need a known right answer run only in development; checks that are rules run in both.
 
 ## What the evals must cover
 

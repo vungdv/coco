@@ -236,7 +236,7 @@ As of 2026-12-21. "Current" is the Assistant that runs today; "v2" is its redesi
 
 - **The proposed pass marks** in §4.
 - **Who reviews** the weekly sample: the owner knows the customers, the developer knows the rules.
-- **The eval tool**, in an ADR. Pydantic Evals is the natural candidate, since the agents already use Pydantic AI: it can repeat each case, and grade a sample of live decisions and send the results as the event in 6.4.
+- **The eval tool**, in an ADR. Pydantic Evals is the natural candidate, since the agents already use Pydantic AI: it can repeat each case, and grade a sample of live decisions and send the results as the event in 6.4. The tools and set-ups are compared in [Evals for the order assistant: approaches compared](<Evals for the order assistant approaches compared.md>).
 
 ## References
 

@@ -1,0 +1,192 @@
+# Evals for the order assistant: approaches compared
+
+Dec 21, 2026 · @Vung
+
+## Recommendation
+
+Write one set of graders in our own code with Pydantic Evals, and use it in both stages. Add no separate eval platform for now.
+
+- **In development:** run the agent on a fixed set of cases before each release, and refuse any change that adds a wrong action.
+- **At runtime:** guard each action before it happens, score each run afterwards, and turn mistakes confirmed by staff into new test cases.
+
+*Diagram: The same graders check releases and live messages (how development and runtime evals feed each other)*
+
+The blue boxes are the evals. Checks that need a known right answer run only in development; checks that are rules run in both.
+
+## What the evals must cover
+
+The redesigned assistant (`apps/assistant-v2`) makes one decision per Zalo message: record an order, or ignore the message. It is planned to manage orders and answer customers, so the evals must grow from single decisions to tool use, replies and whole conversations.
+
+On the 109 test messages of the current assistant, it gets 77 fully right (71%). Measured on 2026-12-21 with `qwen2.5:7b-instruct`, one run per message:
+
+| Result | Messages |
+| --- | --- |
+| Fully right | 77 |
+| Wrong date | 15 |
+| No usable answer, the run raised an error | 8 |
+| Order or not, judged wrong | 7 |
+| Wrong operation (add, set, reduce, cancel) | 2 |
+
+One of the seven was a prompt injection, which was recorded as an order for 50 portions. Some of these test messages are also quoted in the prompt, so real chat may score lower.
+
+Four facts about this product limit the choice:
+
+- **Chat is private.** Message text must never reach a log or trace (Q-SEC-4), and it is erased from the queue once handled (Q-SEC-10).
+- **One local model serves everything.** A model that grades answers would compete with customers’ messages for it.
+- **Volume is low,** a few hundred messages a day at most. Comparing two versions on split traffic would take too long to give an answer.
+- **A wrong order costs more than a missed one.** Order lines can’t be edited after they are saved, and voice commands already have a limit of 0 wrong actions.
+
+## Ways to grade an agent
+
+Use code wherever the answer is a fact, and keep model judges for wording. No single method is enough: [Anthropic’s guide to agent evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) recommends combining automated evals, production monitoring and periodic human review.
+
+| Method | What it checks | Strength | Weakness | Development | Runtime |
+| --- | --- | --- | --- | --- | --- |
+| Code check on the decision | Order or not, operation, quantity, day | Fast, free, same answer every time | Needs the right answer, or a rule | Main method now | Rules only, on every message |
+| Final order state | The order book after the agent finishes | Accepts any correct route to the result | Misses a reply that is wrong or empty | Once it has tools | No right answer to compare with |
+| Tool path | Which tools ran, in what order, how many | Shows why a run failed | Fails good runs that took another route | Once it has tools | Limits on steps and tools |
+| Model judge | Tone, clarity, whether the question was answered | Handles free text | Varies, can be wrong, needs checking against people | Once it replies | A sample, outside the reply path |
+| Simulated customer | A whole conversation | Finds failures over several turns | Slow, and the simulator makes mistakes too | Once it converses | Not used |
+| Human review | Anything | The reference for all other methods | Slow, does not scale | Labels cases, checks the judge | A weekly sample |
+| Staff corrections | What the kitchen changed afterwards | Real errors, at no extra effort | Noisy: customers also change orders in person | Source of new cases | Main signal of accuracy |
+| Shadow run | A new version on live messages, saving nothing | Real input, no risk | Doubles the model calls | Not used | Before a risky release |
+
+Two rules apply to every method:
+
+- **Test that doing nothing fails.** The τ-bench benchmark [counted empty responses as successful](https://arxiv.org/abs/2507.02825). A case where no order should change must also check the reply or the reason given.
+- **For conversations, count only cases where every run succeeds.** An agent that succeeds 75% of the time passes three runs in a row only [about 42% of the time](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
+
+## Overall set-ups compared
+
+Set-up D fits best: it covers both stages and adds no new service.
+
+| Set-up | Good for | Why not, or why |
+| --- | --- | --- |
+| A. Test set only, before release | Repeatable checks with no customer affected | Blind to messages nobody thought of |
+| B. Runtime monitoring only | Real behaviour | Customers meet each problem first, and live messages have no known right answer |
+| C. An eval platform for both stages | Ready-made screens, labelling queues and history | Another service to run, which must hold message text to be useful |
+| **D. One set of graders in our code, for both stages** | The same rule means the same thing in tests and live | **Recommended.** We build the review step ourselves |
+
+## Tools compared
+
+Pydantic Evals fits set-up D. It comes from the makers of Pydantic AI, which v2 already uses, and its 2.81.0 release matches our pinned version.
+
+| Tool | Development | Runtime | Licence | Fit |
+| --- | --- | --- | --- | --- |
+| [Pydantic Evals](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md) | Cases, graders, reports, tool checks | The same graders on live runs, results sent as OpenTelemetry events | MIT | **Recommended.** A Python library, no server |
+| [DeepEval](https://github.com/confident-ai/deepeval) | Many ready-made metrics, runs in pytest | Through the vendor’s Confident AI platform | Apache 2.0 | Second choice, if we want its metrics |
+| [promptfoo](https://github.com/promptfoo/promptfoo) | Compares prompts and models, tests for attacks | Not its focus | MIT, now part of OpenAI | Possible extra for attack tests |
+| [Phoenix](https://github.com/Arize-ai/phoenix) | Datasets and experiments with a web screen | Scores live traces | Elastic 2.0 | First platform to try if set-up D is outgrown |
+| [Langfuse](https://langfuse.com/self-hosting/deployment/docker-compose) | Datasets and experiments with a web screen | Scores live traffic | MIT, except its `ee` folders | Too heavy: 7 services, and a machine with 16 GB of memory |
+
+Choosing Pydantic Evals does not lock us in. The cases are plain files, the graders are Python functions, and runtime scores use the standard `gen_ai.evaluation.result` event. That event’s definition is still in development, so its field names may change.
+
+## Evals in development
+
+Every change to the prompt, the tools or the model runs against a fixed set of cases before it is merged. A full run takes about 5 minutes on a developer’s computer, so it is a check before each pull request, not after every edit.
+
+**Cases.** Each case holds a message, the day it was written, the expected decision and tags.
+
+- Start with the 109 existing messages. Nine need a new expected answer, because the current assistant handles them in code.
+- Add about 40 held-out messages that are never used to tune the prompt.
+- Add every real failure, once a person has removed names and other personal details.
+
+**Measures**, most important first:
+
+1. Wrong actions: an order would be changed wrongly. The target is 0.
+2. Missed orders.
+3. No usable answer: the run raised an error.
+4. Accuracy of the operation, the quantity and the day.
+5. Response time and tokens.
+
+**Pass rule.** Compare with the last accepted result case by case, and list what was fixed and what broke. Any new wrong action fails the check. Any other newly broken case must be accepted by a person in the same pull request.
+
+**Where it runs.** GitHub’s CI tests the graders with a fake model. It also fails if the prompt, tools or cases changed without a new accepted result. The real model runs on the developer’s computer.
+
+**What this can’t show.** Even 0 wrong actions in 109 cases only means the true rate is probably below about 3% (the statistical “rule of three”). That is why runtime checks are needed as well.
+
+## Evals in production, at runtime
+
+Runtime needs three layers, because each one answers a different question at a different time.
+
+| Layer | Question | When | Messages covered | Can stop an action |
+| --- | --- | --- | --- | --- |
+| 1. Guard | Is this action allowed? | Before the order is saved or the reply is sent | All | Yes |
+| 2. Score | Does this run look right? | Just after, in the background | All for code checks, a sample for a model judge | No |
+| 3. Learn | Was it actually right? | Hours or days later | Corrected orders and a weekly sample | No |
+
+### Layer 1: guard
+
+The guard is plain code, never a model, so it is fast and gives the same answer every time. It checks:
+
+- **Before the model is asked:** prompt injection, dates that don’t exist, several days in one message.
+- **Before an order is saved:** the day is worked out in code, the quantity is within limits, and the operation matches words in the message.
+- **Before a reply is sent, once the agent replies:** quantity and day match the saved order, and no other customer’s data appears.
+
+A blocked order becomes a note for staff, as the current assistant does, so no message disappears.
+
+### Layer 2: score
+
+Pydantic Evals attaches graders to the agent and links each score to that message’s trace. We tested this with a fake model and found two traps:
+
+- **Written explanations leak chat text.** A grader that quoted the message in its reason sent that text out with the score. At runtime, graders must return only a score or a fixed label.
+- **Slow graders can be lost silently.** v2 calls the model with `run_sync`. A grader that waited half a second never delivered its score, and no error appeared. With async calls, waiting for pending graders before exit fixed this.
+
+A model judge should run at quiet hours, so it doesn’t slow down customers’ messages. It can read the message saved with the order line, since the queue erases its copy. Messages that failed leave no line, so they need the failure count below.
+
+### Layer 3: learn
+
+Staff corrections are the best accuracy signal we can get for free. When the kitchen changes an order that the assistant wrote, that order goes on a review list. Customers also change orders in person, so a person decides whether the assistant was wrong. Each confirmed mistake becomes a new development case.
+
+### What to watch
+
+| Signal | What a rise suggests |
+| --- | --- |
+| Runs with no usable answer | The model or its settings changed. In the test run it was 8 of 109 |
+| Actions blocked by the guard, by reason | New wording in the chat, an attack, or a worse prompt |
+| Assistant orders later corrected by staff | Real misreadings |
+| Share of messages saved as unclear notes | Customers write in a way the cases don’t cover |
+| Slowest 5% of response times | The local model is overloaded |
+
+Set the alert limits after two weeks of live data, not before. The exception is a wrong action confirmed by a person: always look into it.
+
+### Releasing a new version
+
+Run the new version in shadow first: it reads the messages saved with recent orders and records its own decisions, but changes no order. A person reviews only the messages where the two versions disagree. This works at low volume, where a split-traffic test would not. Shadow runs should also wait for quiet hours.
+
+## Rollout
+
+Build each step when the agent needs it, not before. Steps 1 to 3 need nothing new from the agent and can start now.
+
+| Step | What is built | Start when | Done when |
+| --- | --- | --- | --- |
+| 1. Make it gradable | The agent returns its decision instead of printing it | Now | A test reads the decision, and the request to the model is unchanged |
+| 2. First test set | Cases, graders and a report | After step 1 | One command prints every measure and every miss |
+| 3. Release check | Accepted results, the comparison and a CI job for v2 | After step 2 | A new wrong action fails the check |
+| 4. Guard | Layer 1 for orders, starting with the day and prompt injection | Before v2 saves its first real order | The 50-portion injection and the 15 wrong dates are fixed or blocked |
+| 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |
+| 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live | Confirmed mistakes appear in the test set |
+| 7. Tool evals | Final order state, tool path, limits on steps | With the first lookup tool | Each case starts from its own test orders |
+| 8. Reply evals | Fact checks, and a judge compared with a person’s labels | Once replies are approved as a feature | The judge agrees with the person often enough to be trusted |
+| 9. Conversation evals | A simulated customer, several runs per case | With conversations of several turns | Cases count only when every run succeeds |
+
+## Decisions needed
+
+| Decision | Recommended | Needed before |
+| --- | --- | --- |
+| Use Pydantic Evals 2.81.0 | Yes, recorded in an architecture decision record | Step 2 |
+| Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, keep the scores in the assistant’s log | Step 5 |
+| Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
+| Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |
+| May a hosted model judge real chat? | No: use a local model, or invented messages only | Step 8 |
+
+## Sources
+
+The measurements come from our own runs on 2026-12-21. The product facts come from this project’s specs and decision records.
+
+- [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents), Anthropic
+- [Online evaluation](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md), Pydantic Evals
+- [τ-bench](https://arxiv.org/abs/2406.12045), the source of final-state grading and the every-run-succeeds measure
+- [Establishing best practices for agent benchmarks](https://arxiv.org/abs/2507.02825)
+- [OpenTelemetry conventions for generative AI](https://github.com/open-telemetry/semantic-conventions-genai)
+- [DeepEval](https://github.com/confident-ai/deepeval), [promptfoo](https://github.com/promptfoo/promptfoo), [Phoenix](https://github.com/Arize-ai/phoenix), [Langfuse licence](https://github.com/langfuse/langfuse/blob/main/LICENSE) and [Langfuse Docker Compose requirements](https://langfuse.com/self-hosting/deployment/docker-compose)

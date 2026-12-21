@@ -261,3 +261,37 @@ def test_given_a_synced_chat_when_polled_then_visible_messages_older_than_the_wi
     a.poll()  # opens the chat and reads its history
     d.i = 0
     assert [m.key for m in a.poll().messages] == ["g1/new"]
+
+
+def test_given_messages_arrive_during_the_history_read_when_polled_again_then_the_gap_is_read_up_to_the_last_one_read():
+    """Risk: a busy group sends more than a screen of messages while its history is scrolled; the ones in between are
+    never mounted again and are never read."""
+    minute = 60 * 1000
+    now = 100 * minute
+    windows = [[raw("c", now - 2 * minute)], [raw("b", now - 3 * minute)], [raw("a", now - 4 * minute)]]
+    a, d = make_backfill(windows, backfill_time=timedelta(minutes=10), clock=lambda: (BASE + now) / 1000)
+    assert [m.key for m in a.poll().messages] == ["g1/a", "g1/b", "g1/c"]
+    # 30 messages came in while scrolling: the bottom screen holds only the newest two; "c" is out of sight
+    d.windows = [[raw("z", now - 1000), raw("y", now - 2000)], [raw("m", now - minute)], [raw("c", now - 2 * minute)]]
+    d.i, d.scrolls = 0, []
+    assert [m.key for m in a.poll().messages] == ["g1/c", "g1/m", "g1/y", "g1/z"]
+    assert d.scrolls and d.scrolls[-1] == "scroll:bottom"
+
+
+def test_given_a_chat_read_before_when_it_is_opened_again_then_only_what_came_after_is_scrolled():
+    """Risk: every return to a busy group scrolls its whole window again (minutes), so the other chats wait."""
+    minute = 60 * 1000
+    now = 100 * minute
+    windows = [[raw("b", now - minute)], [raw("a", now - 5 * minute)]]
+    a, d = make_backfill(windows, backfill_time=timedelta(minutes=30), clock=lambda: (BASE + now) / 1000)
+    a.poll()
+    d.windows = [
+        [raw("e", now - 10 * 1000), raw("d", now - 20 * 1000)],  # on screen when g1 is opened again
+        [raw("c", now - 40 * 1000)],
+        [raw("b", now - minute)],  # the newest message read before
+        [raw("a", now - 5 * minute)],  # older than the overlap: not scrolled to
+        [raw("0", now - 20 * minute)],
+    ]
+    d.i, d.scrolls = 0, []
+    assert [m.key for m in a.poll().messages] == ["g1/a", "g1/b", "g1/c", "g1/d", "g1/e"]
+    assert d.i == 3

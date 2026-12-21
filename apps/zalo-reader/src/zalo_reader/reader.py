@@ -23,6 +23,11 @@ REQUIRED_SELECTORS = frozenset(
         "qid_regex",
         "message_text",
         "sender_name",
+        "chat_list_container",
+        "conv_tab_unread",
+        "conv_tab_selected",
+        "conv_label_filter_close",
+        "conv_stranger_box_id",
     }
 )
 

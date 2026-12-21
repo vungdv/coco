@@ -32,16 +32,21 @@ def test_given_no_chat_open_then_the_first_chat_is_chosen():
 class PageDriver:
     """A Zalo page with a conversation list; clicking a chat opens it."""
 
-    def __init__(self, chats, open_id=None):
+    def __init__(self, chats, open_id=None, *, unread_tab=True, filtered=False):
         self.chats, self.open_id, self.clicks, self.fail_click = chats, open_id, [], False  # chats: {id: unread}
-        self.target = None
+        self.target, self.unread_tab, self.filtered = None, unread_tab, filtered
 
     def eval_json(self, js):
         if "setAttribute" in js:
             self.target = next(i for i in self.chats if f'"{i}"' in js)
             return {"ok": True}
         if "unread:" in js:
-            return [{"index": n, "id": i, "unread": u} for n, (i, u) in enumerate(self.chats.items())]
+            return {
+                "ready": True,
+                "filtered": self.filtered,
+                "unread_tab": self.unread_tab,
+                "items": [{"index": n, "id": i, "unread": u} for n, (i, u) in enumerate(self.chats.items())],
+            }
         if self.open_id is None:
             return {"state": "NO_CHAT"}
         return {
@@ -62,6 +67,14 @@ class PageDriver:
     def click(self, selector):
         if self.fail_click:
             raise BrowserError("x")
+        if selector == SEL["conv_tab_unread"]:
+            self.unread_tab = True
+            self.clicks.append("unread_tab")
+            return
+        if selector == SEL["conv_label_filter_close"]:
+            self.filtered = False
+            self.clicks.append("filter_close")
+            return
         self.clicks.append(self.target)
         self.open_id = self.target
         self.chats[self.target] = False
@@ -110,3 +123,34 @@ def test_given_the_login_page_then_no_chat_is_clicked():
 
     page = Login({"777": True}, open_id=None)
     assert poller(page).poll().state is ReaderStatus.LOGIN_REQUIRED and page.clicks == []
+
+
+def test_given_the_list_shows_all_chats_then_the_unread_tab_is_selected_before_a_chat_is_chosen():
+    """Risk: the list is virtualized, so an unread chat below the busy groups in view is never seen."""
+    page = PageDriver({"g1": False, "777": True}, open_id="g1", unread_tab=False)
+    p = poller(page)
+    p.poll()
+    assert page.clicks == ["unread_tab"]
+    p.poll()
+    assert page.clicks == ["unread_tab", "777"]
+
+
+def test_given_the_strangers_box_is_unread_then_it_is_opened_and_its_chats_are_read_then_the_filter_is_removed():
+    """Risk: clicking Zalo's "Tin nhắn từ người lạ" leaves the list filtered to strangers, and the reader never sees the
+    groups again (live check 2026-12-21)."""
+    page = PageDriver({"g1": False, "stranger_box": True}, open_id="g1")
+    p = poller(page)
+    p.poll()
+    assert page.clicks == ["stranger_box"]
+    page.filtered, page.chats = True, {"555": True}  # Zalo shows the strangers' chats
+    p.poll()
+    page.chats = {"555": False}
+    p.poll()
+    assert page.clicks == ["stranger_box", "555", "filter_close"] and not page.filtered
+
+
+def test_given_no_chat_is_open_and_nothing_is_unread_then_the_reader_is_ready():
+    """Risk: with nothing to read the state stays NO_CHAT_OPEN and the order board warns for nothing."""
+    page = PageDriver({})
+    res = poller(page).poll()
+    assert res.state is ReaderStatus.READY and page.clicks == []

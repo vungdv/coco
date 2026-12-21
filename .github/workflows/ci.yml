@@ -16,6 +16,7 @@ jobs:
       web: ${{ steps.f.outputs.web }}
       supabase: ${{ steps.f.outputs.supabase }}
       assistant: ${{ steps.f.outputs.assistant }}
+      assistant-v2: ${{ steps.f.outputs.assistant-v2 }}
       zalo-reader: ${{ steps.f.outputs.zalo-reader }}
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +27,7 @@ jobs:
             web: ['apps/web/**', '.github/workflows/ci.yml']
             supabase: ['supabase/**', '.github/workflows/ci.yml']
             assistant: ['apps/assistant/**', 'apps/zalo-reader/contracts/**', '.github/workflows/ci.yml']
+            assistant-v2: ['apps/assistant-v2/**', '.github/workflows/ci.yml']
             zalo-reader: ['apps/zalo-reader/**', '.github/workflows/ci.yml']
 
   web:
@@ -77,6 +79,20 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest # unit and contract tests; -m llm/e2e/browser need a local model or browser
+
+  assistant-v2:
+    needs: changes
+    if: needs.changes.outputs.assistant-v2 == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: apps/assistant-v2 } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: '3.12' }
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run mypy
+      - run: uv run pytest # code checks with a scripted model (docs/architecture/agent-evals.md, level 1)
 
   zalo-reader:
     needs: changes

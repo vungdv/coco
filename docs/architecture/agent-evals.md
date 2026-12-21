@@ -106,11 +106,11 @@ Set-up D fits best: it covers both stages and adds no new service.
 
 ## Tools compared
 
-Pydantic Evals fits set-up D. It comes from the makers of Pydantic AI, which v2 already uses, and its 2.81.0 release matches our pinned version.
+We use Pydantic Evals ([ADR-0037](decisions/0037-pydantic-evals-grades-the-redesigned-assistant.md)), because it fits set-up D. It comes from the makers of Pydantic AI, which v2 already uses, and its 2.81.0 release matches our pinned version.
 
 | Tool | Development | Runtime | Licence | Fit |
 | --- | --- | --- | --- | --- |
-| [Pydantic Evals](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md) | Cases, graders, reports, tool checks | The same graders on live runs, results sent as OpenTelemetry events | MIT | **Recommended.** A Python library, no server |
+| [Pydantic Evals](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md) | Cases, graders, reports, tool checks | The same graders on live runs, results sent as OpenTelemetry events | MIT | **Chosen.** A Python library, no server |
 | [DeepEval](https://github.com/confident-ai/deepeval) | Many ready-made metrics, runs in pytest | Through the vendor’s Confident AI platform | Apache 2.0 | Second choice, if we want its metrics |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | Compares prompts and models, tests for attacks | Not its focus | MIT, now part of OpenAI | Possible extra for attack tests |
 | [Phoenix](https://github.com/Arize-ai/phoenix) | Datasets and experiments with a web screen | Scores live traces | Elastic 2.0 | First platform to try if set-up D is outgrown |
@@ -216,7 +216,6 @@ Build each step when the agent needs it, not before. Steps 1 and 2 are done. Ste
 
 | Decision | Recommended | Needed before |
 | --- | --- | --- |
-| Use Pydantic Evals 2.81.0 | Yes, as [ADR-0037](decisions/0037-pydantic-evals-grades-the-redesigned-assistant.md) proposes | Accepting that ADR |
 | Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, keep the scores in the assistant’s log | Step 5 |
 | Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
 | Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |

@@ -40,4 +40,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0034](0034-an-intent-asks-the-model-through-a-neutral-contract.md) | An intent asks the model through a provider-neutral contract | Accepted |
 | [0035](0035-the-zalo-reader-talks-to-the-event-queue-only.md) | The Zalo reader talks to the event queue only | Accepted |
 | [0036](0036-the-zalo-login-qr-is-a-latest-value-in-supabase.md) | The Zalo login QR code is a latest value in Supabase | Proposed |
-| [0037](0037-pydantic-evals-grades-the-redesigned-assistant.md) | Pydantic Evals grades the redesigned assistant | Proposed |
+| [0037](0037-pydantic-evals-grades-the-redesigned-assistant.md) | Pydantic Evals grades the redesigned assistant | Accepted |

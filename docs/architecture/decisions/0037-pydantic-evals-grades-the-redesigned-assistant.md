@@ -1,6 +1,6 @@
 # ADR-0037: Pydantic Evals grades the redesigned assistant
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-21
 
 ## Context and problem statement

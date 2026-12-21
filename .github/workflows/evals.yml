@@ -1,0 +1,22 @@
+# Asks the real model about every eval case, on the developer's computer (apps/assistant-v2/scripts/eval-runner.sh).
+# Started by hand only. Never add pull_request or pull_request_target: the repo is public, and this runner is not
+# GitHub's (docs/architecture/risks.md R-13).
+name: Evals
+on: workflow_dispatch
+permissions: { contents: read }
+concurrency: { group: evals } # one runner, one local model
+
+jobs:
+  assistant-v2:
+    runs-on: evals
+    timeout-minutes: 30
+    defaults: { run: { working-directory: apps/assistant-v2 } }
+    env:
+      OLLAMA_URL: http://host.docker.internal:11434 # Ollama on the computer that runs the container
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v6
+        with: { python-version: '3.12' }
+      - run: uv sync --locked
+      - run: uv run python -m evals # prints the report; a wrong action does not fail the job yet

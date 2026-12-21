@@ -142,7 +142,7 @@ There are four sets, each reported on its own. How to run them and add to them i
 
 **Pass rule.** Compare with the last accepted result case by case, and list what was fixed and what broke. Any new wrong action fails the check. Any other newly broken case must be accepted by a person in the same pull request.
 
-**Where it runs.** GitHub’s CI tests the graders with a fake model. It also fails if the prompt, tools or cases changed without a new accepted result. The real model runs on the developer’s computer.
+**Where it runs.** GitHub’s CI tests the graders with a fake model. It also fails if the prompt, tools or cases changed without a new accepted result. The real model runs on the developer’s computer. The developer starts it there, or from GitHub with the [Evals workflow](../../apps/assistant-v2/README.md#run-it-from-github).
 
 **What this can’t show.** Even 0 wrong actions in 109 cases only means the true rate is probably below about 3% (the statistical “rule of three”). That is why runtime checks are needed as well.
 

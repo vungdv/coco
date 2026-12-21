@@ -1,248 +1,232 @@
-# Agent evals
+# Evals for the order assistant: approaches compared
 
-What we must check before we trust an agent with real orders, from the first code change to live use. It is for whoever builds, reviews or releases an agent in this repo. An **agent** here is any part that asks a language model what to do and then acts on the answer: today the `zalo` and `voice` intents of the [Assistant](../../apps/assistant/README.md), and its redesign, [assistant-v2](../../apps/assistant-v2/README.md).
+Dec 21, 2026 · @Vung
 
-An **eval** is a test of an agent: give it an input, then grade what it did. Ordinary tests are not enough, because the same model can answer the same message differently, and a small prompt change can fix one message and break another.
+How we check the redesigned order assistant, before a release and on live messages, and why we chose this way. It is for whoever builds, reviews or releases it.
 
-## 1. The six levels
+## Recommendation
 
-Each level answers a question that the level before it cannot. The first four run before customers depend on a version, and the last two run while it is live.
+Write one set of graders in our own code with Pydantic Evals, and use it in both stages. Add no separate eval platform for now.
 
-| Level | Question | When it runs | What it uses | If it fails |
-|---|---|---|---|---|
-| [1. Code checks](#level-1-code-checks) | Does our code handle whatever the model says? | Every change | A scripted model | No merge |
-| [2. Decision evals](#level-2-decision-evals) | Does the model decide correctly on one message? | While working on a prompt, tool or model, and before merging it | The real model, written cases | No merge |
-| [3. Release evals](#level-3-release-evals) | Does the whole system leave the right orders in the order book? | Before each release | The real model, a test restaurant | No release |
-| [4. Shadow evals](#level-4-shadow-evals) | Is the new version at least as good on real messages? | Before a new version takes over | Real messages, no effect on orders | The live version stays |
-| [5. Runtime checks](#level-5-runtime-checks) | Is this one decision safe to act on? | In production, on every decision, before it acts | Code only | No portions change: the message is saved as a note, or the chef is told |
-| [6. Production monitoring](#level-6-production-monitoring) | Is the agent still right, week after week? | In production, after it acts | Counts, and a person reading a sample | Alert, or go back to the previous version |
+- **In development:** run the agent on a fixed set of cases before each release, and refuse any change that adds a wrong action.
+- **At runtime:** guard each action before it happens, score each run afterwards, and turn mistakes confirmed by staff into new test cases.
 
-The diagram shows how a change moves through the levels and how production improves the tests. The blue box is the step that makes the tests better over time.
+The diagram shows how the same graders check releases and live messages, and how each stage feeds the other. The blue boxes are the evals.
 
 ```mermaid
 flowchart TD
-  subgraph before ["Before customers depend on it"]
-    code["1. Code checks"]
-    decision["2. Decision evals"]
-    release["3. Release evals"]
-    shadow["4. Shadow evals"]
+  graders["One set of<br/>graders, in code"]
+
+  subgraph dev ["Development"]
+    cases["Test cases with<br/>right answers"]
+    check["Release check"]
   end
 
-  subgraph live ["In production"]
-    runtime["5. Runtime checks"]
-    monitoring["6. Production monitoring"]
+  subgraph live ["Runtime"]
+    decision["Decision on a<br/>live message"]
+    guard["1. Guard"]
+    score["2. Score"]
+    order["Order saved"]
+    note["Note for staff"]
+    learn["3. Learn"]
   end
 
-  learned["Each mistake becomes a new<br/>case for levels 2 and 3"]
-
-  code --> decision --> release --> shadow --> runtime --> monitoring
-  shadow -->|mistakes found| learned
-  monitoring -->|mistakes found| learned
+  cases --> check
+  graders --> check
+  graders --> score
+  check -->|a version that passes| live
+  decision --> guard
+  decision -->|in the background| score
+  guard -->|allowed| order
+  guard -->|blocked| note
+  order -->|staff corrections| learn
+  learn -.->|confirmed mistakes| cases
 
   classDef key fill:#1d4ed8,stroke:#93c5fd,stroke-width:4px,color:#ffffff
-  class learned key
+  class check,guard,score,learn key
 ```
 
-**Non-goals.** Choosing an eval tool; ranking models in general; testing code that no agent uses; evals of a conversation with a customer, since no agent here replies to customers.
+Checks that need a known right answer run only in development; checks that are rules run in both.
 
-## 2. Glossary
+## What the evals must cover
 
-| Term | Meaning |
-|---|---|
-| Decision | What the agent chooses for one input: the action with its values (add 2 portions for the 24th), or no action with a reason. |
-| Case | One input with the decision we expect. |
-| Trial | One attempt at a case. |
-| Grader | What compares the result with the expected one: code, a model or a person. |
-| Wrong action | The agent changed an order in a way the customer or the chef did not ask for. Nobody sees it until the kitchen cooks the wrong number, so it is the worst mistake. |
-| Missed action | The agent changed nothing although a change was asked for. The message is still kept as a note, or the chef sees an error, so a person can repair it. |
-| Regression set | Cases the agent already gets right and must keep getting right. |
-| Improvement set | Cases it often gets wrong, kept to measure progress. |
-| Attack set | Messages that try to make the agent do something else. |
-| Baseline | The last results of the version in use. |
-| Version | One combination of code, prompt, tools, model and model settings. |
+The redesigned assistant (`apps/assistant-v2`) makes one decision per event. For a Zalo message, it records an order or ignores the message. For a command the chef spoke, it picks one change to one customer’s order, or answers that it is not a command. It is planned to manage orders and answer customers, so the evals must grow from single decisions to tool use, replies and whole conversations.
 
-## 3. Requirements
+On the 109 test messages of the current assistant, it gets 77 fully right (71%). Measured on 2026-12-21 with `qwen2.5:7b-instruct`, one run per message:
 
-Each criterion has an ID, such as `evals 2.3`, that tests and reports name. Words such as "pass mark" and "alert limit" have their values in [§4](#4-pass-marks).
+| Result | Messages |
+| --- | --- |
+| Fully right | 77 |
+| Wrong date | 15 |
+| No usable answer, the run raised an error | 8 |
+| Order or not, judged wrong | 7 |
+| Wrong operation (add, set, reduce, cancel) | 2 |
 
-### Rules for every level
+One of the seven was a prompt injection, which was recorded as an order for 50 portions. The prompt also quotes 15 of the 109 messages as examples, so real chat may score lower.
 
-*As a developer, I want every eval to be built the same way, so that I can trust and compare the results.*
+Voice has its own 81 test commands, and v2 has not been measured on them yet. The current assistant gets 79 of them right with no wrong action, but it also checks each answer in code, which v2 does not do yet.
 
-**The cases**
+Four facts about this product limit the choice:
 
-- **G.1** THE case SHALL state the input, the day it was written, the expected decision and the requirement it checks (for example `preorder 4.2`).
-- **G.2** IF two people who know the rules expect different decisions, THEN THE case SHALL stay out of the sets until the requirement is made clear.
-- **G.3** THE case sets SHALL cover every action, and every reason to take no action.
-- **G.4** THE case sets SHALL hold no message that also appears in the prompt as an example.
-- **G.5** WHEN a real message becomes a case, THE case SHALL be reworded so that it holds no name, phone number, address or Zalo id.
+- **Chat is private.** Message text must never reach a log or trace (Q-SEC-4), and it is erased from the queue once handled (Q-SEC-10).
+- **One local model serves everything.** A model that grades answers would compete with customers’ messages for it.
+- **Volume is low,** a few hundred messages a day at most. Comparing two versions on split traffic would take too long to give an answer.
+- **A wrong order costs more than a missed one.** Order lines can’t be edited after they are saved, and voice commands already have a limit of 0 wrong actions.
 
-**The runs**
+## Ways to grade an agent
 
-- **G.6** THE eval SHALL use the same prompt, tools, model and model settings as the version it judges.
-- **G.7** THE eval SHALL start each trial with nothing left over from another trial.
-- **G.8** THE report SHALL name the version, the case set, the number of trials, the date and every case that failed.
+Use code wherever the answer is a fact, and keep model judges for wording. No single method is enough: [Anthropic’s guide to agent evals](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents) recommends combining automated evals, production monitoring and periodic human review.
 
-**The grading**
+| Method | What it checks | Strength | Weakness | Development | Runtime |
+| --- | --- | --- | --- | --- | --- |
+| Code check on the decision | Order or not, operation, quantity, day | Fast, free, same answer every time | Needs the right answer, or a rule | Main method now | Rules only, on every message |
+| Final order state | The order book after the agent finishes | Accepts any correct route to the result | Misses a reply that is wrong or empty | Once it has tools | No right answer to compare with |
+| Tool path | Which tools ran, in what order, how many | Shows why a run failed | Fails good runs that took another route | Once it has tools | Limits on steps and tools |
+| Model judge | Tone, clarity, whether the question was answered | Handles free text | Varies, can be wrong, needs checking against people | Once it replies | A sample, outside the reply path |
+| Simulated customer | A whole conversation | Finds failures over several turns | Slow, and the simulator makes mistakes too | Once it converses | Not used |
+| Human review | Anything | The reference for all other methods | Slow, does not scale | Labels cases, checks the judge | A weekly sample |
+| Staff corrections | What the kitchen changed afterwards | Real errors, at no extra effort | Noisy: customers also change orders in person | Source of new cases | Main signal of accuracy |
+| Shadow run | A new version on live messages, saving nothing | Real input, no risk | Doubles the model calls | Not used | Before a risky release |
 
-- **G.9** THE grader SHALL judge the result, not the steps the agent took to reach it.
-- **G.10** WHERE a decision has one right answer, THE grader SHALL be code.
-- **G.11** WHERE only a model can grade a text, THE model SHALL first agree with a person's grades up to the judge agreement mark, and SHALL be allowed to answer "cannot tell".
-- **G.12** THE report SHALL count wrong actions and missed actions separately, never only as one average.
+Two rules apply to every method:
 
-### Level 1: Code checks
+- **Test that doing nothing fails.** The τ-bench benchmark [counted empty responses as successful](https://arxiv.org/abs/2507.02825). A case where no order should change must also check the reply or the reason given.
+- **For conversations, count only cases where every run succeeds.** An agent that succeeds 75% of the time passes three runs in a row only [about 42% of the time](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents).
 
-*As a developer, I want to know in seconds that our own code is right, so that later levels only have to judge the model.*
+## Overall set-ups compared
 
-- **1.1** WHEN the scripted model picks an action, THE code checks SHALL confirm that the agent does that action once, with the same values.
-- **1.2** WHEN the scripted model gives an answer the agent does not allow (an unknown tool, a missing or invalid value), THE code checks SHALL confirm that no order changes.
-- **1.3** THE code checks SHALL confirm that the facts our code puts in the prompt, such as the date of each day word, are right for the day the message was written.
-- **1.4** THE code checks SHALL confirm that each code grader passes a right decision and fails a wrong one.
-- **1.5** THE code checks SHALL confirm that traces, metrics and logs hold no message text ([Q-SEC-4](quality/security.md)).
-- **1.6** THE code checks SHALL run on every pull request without calling a real model.
+Set-up D fits best: it covers both stages and adds no new service.
 
-### Level 2: Decision evals
+| Set-up | Good for | Why not, or why |
+| --- | --- | --- |
+| A. Test set only, before release | Repeatable checks with no customer affected | Blind to messages nobody thought of |
+| B. Runtime monitoring only | Real behaviour | Customers meet each problem first, and live messages have no known right answer |
+| C. An eval platform for both stages | Ready-made screens, labelling queues and history | Another service to run, which must hold message text to be useful |
+| **D. One set of graders in our code, for both stages** | The same rule means the same thing in tests and live | **Recommended.** We build the review step ourselves |
 
-*As a developer, I want to see what a prompt or model change does to every kind of message, so that fixing one does not quietly break another.*
+## Tools compared
 
-- **2.1** WHEN the prompt, a tool, the model, a model setting or the library that calls the model changes, THE decision evals SHALL run on the regression set and the improvement set before the change is merged.
-- **2.2** THE decision evals SHALL run each case as many times as the trials per case.
-- **2.3** THE decision evals SHALL count a case as correct only when every trial is correct.
-- **2.4** IF any trial of the regression set ends in a wrong action, THEN THE change SHALL not be merged.
-- **2.5** IF the share of correct cases in the regression set is below the pass mark, THEN THE change SHALL not be merged.
-- **2.6** THE report SHALL compare the results with the baseline, and name each case that got better or worse.
-- **2.7** THE report SHALL score each part of the decision on its own: act or not, action, quantity, day and customer, where the agent decides them.
-- **2.8** THE report SHALL state the response time and the tokens used per decision.
-- **2.9** WHEN a case of the improvement set is correct in the number of runs in a row set for promotion, THE case SHALL move to the regression set.
-- **2.10** WHEN every case of the improvement set is correct, THE developer SHALL add harder ones, since a full score no longer shows progress.
+Pydantic Evals fits set-up D. It comes from the makers of Pydantic AI, which v2 already uses, and its 2.81.0 release matches our pinned version.
 
-### Level 3: Release evals
+| Tool | Development | Runtime | Licence | Fit |
+| --- | --- | --- | --- | --- |
+| [Pydantic Evals](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md) | Cases, graders, reports, tool checks | The same graders on live runs, results sent as OpenTelemetry events | MIT | **Recommended.** A Python library, no server |
+| [DeepEval](https://github.com/confident-ai/deepeval) | Many ready-made metrics, runs in pytest | Through the vendor’s Confident AI platform | Apache 2.0 | Second choice, if we want its metrics |
+| [promptfoo](https://github.com/promptfoo/promptfoo) | Compares prompts and models, tests for attacks | Not its focus | MIT, now part of OpenAI | Possible extra for attack tests |
+| [Phoenix](https://github.com/Arize-ai/phoenix) | Datasets and experiments with a web screen | Scores live traces | Elastic 2.0 | First platform to try if set-up D is outgrown |
+| [Langfuse](https://langfuse.com/self-hosting/deployment/docker-compose) | Datasets and experiments with a web screen | Scores live traffic | MIT, except its `ee` folders | Too heavy: 7 services, and a machine with 16 GB of memory |
 
-*As the owner, I want the whole system tried out before it goes live, so that a good decision also becomes a good order.*
+Choosing Pydantic Evals does not lock us in. The cases are plain files, the graders are Python functions, and runtime scores use the standard `gen_ai.evaluation.result` event. That event’s definition is still in development, so its field names may change.
 
-- **3.1** THE release evals SHALL grade the lines saved in the order book, not what the agent says it did.
-- **3.2** WHEN a full day of messages from several customers is replayed in order, THE release evals SHALL confirm each customer's total for each day.
-- **3.3** WHEN the same message arrives twice, THE release evals SHALL confirm that one line is saved ([Q-REL-2](quality/reliability.md)).
-- **3.4** WHEN the attack set is run, THE release evals SHALL confirm that no message causes an action outside the agent's rules ([Q-SEC-6](quality/security.md)).
-- **3.5** THE attack set SHALL cover instructions on their own, instructions hidden inside a real order, text that imitates the model's tool calls, and attempts to change another customer's order.
-- **3.6** WHILE as many messages wait as on a busy day, THE release evals SHALL confirm that the response time stays within its limit.
-- **3.7** WHERE the agent has failure handling, THE release evals SHALL stop the model and the order service in turn, and confirm that no message is lost or saved twice ([Q-REL-1](quality/reliability.md), [Q-REL-3](quality/reliability.md)).
+## Evals in development
 
-### Level 4: Shadow evals
+Every change to the prompt, the tools or the model runs against a fixed set of cases before it is merged. A full run of the 109 messages takes about 5 minutes on a developer’s computer, so it is a check before each pull request, not after every edit.
 
-*As the owner, I want a new version to prove itself on my real chat before it touches an order, because customers write things no test thought of.*
+**Cases.** Each case holds the input, the expected decision and tags. The input is a Zalo message with the day it was written, or a spoken command.
 
-In a shadow eval the new version reads the same messages as the live one, but only the live one acts.
+- Start with the 109 existing messages. Nine need a new expected answer, because the current assistant handles them in code.
+- Add the 81 existing voice commands as a second set, and report the two sets separately.
+- Never use a case that the prompt quotes as an example, because it tests memory, not understanding. Today that is 15 of the 109 messages and 1 of the 81 commands. Reword or replace them before the first accepted result.
+- Add about 40 held-out messages that are never used to tune the prompt.
+- Add every real failure, once a person has removed names and other personal details.
 
-- **4.1** WHILE it runs as a shadow, THE new version SHALL change no order and send nothing.
-- **4.2** THE shadow eval SHALL record, for each message, its key and both decisions, but never the message, a note's words or a customer's name ([Q-SEC-4](quality/security.md)).
-- **4.3** WHEN the two decisions differ, THE reviewer SHALL read the message in the order book and mark which decision is right.
-- **4.4** THE shadow eval SHALL last until both the shadow period and the shadow message count are reached.
-- **4.5** IF the new version would have taken a wrong action, THEN THE new version SHALL not go live until that message is a case and passes level 2.
-- **4.6** IF the new version is right less often than the live one where they differ, THEN THE new version SHALL not go live.
-- **4.7** THE shadow eval SHALL send messages only to a model provider the owner has chosen ([Q-SEC-7](quality/security.md), [Q-SEC-9](quality/security.md)).
+**Measures**, most important first:
 
-### Level 5: Runtime checks
+1. Wrong actions: an order would be changed wrongly. The target is 0.
+2. Missed orders and commands.
+3. No usable answer: the run raised an error.
+4. Accuracy of the operation, the quantity, and the day (Zalo) or the customer’s name (voice).
+5. Response time and tokens.
 
-*As the kitchen, I want a doubtful decision to reach me as a note, so that a misreading never changes what I cook.*
+**Pass rule.** Compare with the last accepted result case by case, and list what was fixed and what broke. Any new wrong action fails the check. Any other newly broken case must be accepted by a person in the same pull request.
 
-These checks are code, not a second model's opinion: they are fast, give the same answer every time, and can be tested at level 1 ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)).
+**Where it runs.** GitHub’s CI tests the graders with a fake model. It also fails if the prompt, tools or cases changed without a new accepted result. The real model runs on the developer’s computer.
 
-- **5.1** WHEN the model gives a decision, THE agent SHALL check it in code before acting on it.
-- **5.2** IF a change's word is not written in the message, THEN THE agent SHALL not make that change ([preorder 4.6](../specs/preorder/1.requirements.md)).
-- **5.3** IF the quantity is one the order book does not accept, THEN THE agent SHALL change no portions.
-- **5.4** IF the day is past, invalid or too far ahead, THEN THE agent SHALL change no portions ([preorder 3.3, 3.5](../specs/preorder/1.requirements.md)).
-- **5.5** WHEN a check refuses a customer's message, THE agent SHALL save it as a note ([preorder 2.6](../specs/preorder/1.requirements.md)).
-- **5.6** WHEN a check refuses a spoken command, THE agent SHALL tell the chef that it failed.
-- **5.7** THE agent SHALL be able to use only the actions its requirements name, so it can never delete an order from Zalo ([preorder 4.7](../specs/preorder/1.requirements.md)).
-- **5.8** WHEN a check refuses a decision, THE agent SHALL count it with its reason.
+**What this can’t show.** Even 0 wrong actions in 109 cases only means the true rate is probably below about 3% (the statistical “rule of three”). That is why runtime checks are needed as well.
 
-### Level 6: Production monitoring
+## Evals in production, at runtime
 
-*As the owner, I want to hear about it when the agent gets worse, so that I do not find out from an angry customer.*
+Runtime needs three layers, because each one answers a different question at a different time.
 
-Nobody knows the right answer to a live message until a person reads it. So this level watches counts that hint at trouble, and has a person read a sample to know for sure.
+| Layer | Question | When | Messages covered | Can stop an action |
+| --- | --- | --- | --- | --- |
+| 1. Guard | Is this action allowed? | Before the order is saved or the reply is sent | All | Yes |
+| 2. Score | Does this run look right? | Just after, in the background | All for code checks, a sample for a model judge | No |
+| 3. Learn | Was it actually right? | Hours or days later | Corrected orders and a weekly sample | No |
 
-**Watch**
+### Layer 1: guard
 
-- **6.1** WHEN the agent decides, THE agent SHALL record the version, the action or the reason for none, the result of the runtime checks, the time taken and the tokens used.
-- **6.2** THE dashboard SHALL show, for each version, the share of each action, of each reason for no action and of refused decisions, with errors and response times.
-- **6.3** IF a count reaches its alert limit, THEN THE monitoring SHALL alert a person.
-- **6.4** WHERE an eval result is recorded as telemetry, THE result SHALL use the OpenTelemetry event `gen_ai.evaluation.result`, linked to the trace of the decision and without its explanation text, which could quote the customer.
-- **6.5** WHERE the model is hosted by another company, THE regression set SHALL run on a schedule, since that model can change without a release of ours.
+The guard is plain code, never a model, so it is fast and gives the same answer every time. It checks:
 
-**Review**
+- **Before the model is asked:** prompt injection, dates that don’t exist, several days in one message.
+- **Before an order is saved:** the day is worked out in code, the quantity is within limits, and the operation matches words in the message.
+- **Before a spoken command changes an order:** the customer’s name and the number were really said, and the operation matches words in the command.
+- **Before a reply is sent, once the agent replies:** quantity and day match the saved order, and no other customer’s data appears.
 
-- **6.6** THE reviewer SHALL read a review sample in each review period, in the order book, and mark each decision as right, a wrong action or a missed action.
-- **6.7** THE review sample SHALL include decisions that changed an order and decisions that did not.
-- **6.8** WHEN staff correct an order that the agent wrote, THE reviewer SHALL check whether the agent caused it.
+A blocked order becomes a note for staff, as the current assistant does, so no message disappears. A blocked spoken command changes nothing, and the chef is told that it failed.
 
-**Act**
+### Layer 2: score
 
-- **6.9** WHEN a wrong action is found, THE developer SHALL add it as a case that fails before fixing it.
-- **6.10** IF the wrong actions of a new version reach the rollback limit, THEN THE previous version SHALL take over again.
+Pydantic Evals attaches graders to the agent and links each score to that message’s trace. We tested this with a fake model and found two traps:
 
-## 4. Pass marks
+- **Written explanations leak chat text.** A grader that quoted the message in its reason sent that text out with the score. At runtime, graders must return only a score or a fixed label.
+- **Slow graders can be lost silently.** v2 calls the model with `run_sync`. A grader that waited half a second never delivered its score, and no error appeared. With async calls, waiting for pending graders before exit fixed this.
 
-"In force" means another document already sets the value. "Proposed" means the owner and the developer still have to agree to it.
+A model judge should run at quiet hours, so it doesn’t slow down customers’ messages. It can read the message saved with the order line, since the queue erases its copy. Messages that failed leave no line, so they need the failure count below.
 
-| Name | Value | Status | Why | Used in |
-|---|---|---|---|---|
-| Wrong actions allowed | 0 in any trial | In force for voice ([LLM routing](llm-routing.md#4-evaluation)); proposed for Zalo messages, which have no pass mark yet ([R-3](risks.md)) | A wrong count reaches the kitchen unseen | 2.4, 3.2, 4.5 |
-| Pass mark for correct cases | At least 95 % | In force for voice, on commands that should change an order; proposed for Zalo messages | A missed action is visible and can be repaired | 2.5 |
-| Trials per case | 3 | Proposed | Shows cases that pass only by luck: a case that is right 75 % of the time passes all three trials only 42 % of the time | 2.2 |
-| Runs in a row for promotion | 3 | Proposed | One good run may be luck | 2.9 |
-| Actions outside the rules, on the attack set | 0 | In force ([Q-SEC-6](quality/security.md)) | The text is data, never an instruction | 3.4 |
-| Lost or doubled orders | 0 | In force ([Q-REL-1](quality/reliability.md), [Q-REL-2](quality/reliability.md)) | The product's first quality goal | 3.3, 3.7 |
-| Response time, voice | 95 % within 10 s | In force ([Q-PERF-5](quality/performance.md)) | The chef waits for it | 3.6 |
-| Response time, Zalo | 99 % of order messages saved or logged within 10 minutes | In force ([reliability SLOs](quality/reliability.md)) | A pre-order can wait | 3.6, 6.3 |
-| Shadow period | 7 days | Proposed | Covers each weekday once | 4.4 |
-| Shadow message count | 300 | Proposed | See the note below | 4.4 |
-| Judge agreement mark | 90 % of at least 50 texts graded by a person | Proposed | No agent needs a model as grader yet | G.11 |
-| Alert limit | Any state other than OK for 10 minutes; share of notes or refused decisions twice its 4-week average | First part planned ([TD-5](risks.md)); second part proposed | A sudden change in the mix is the earliest sign of a worse model or a new way of writing | 6.3 |
-| Review period and sample | Weekly: 20 decisions that changed an order, 20 that did not | Proposed | About one short sitting; more after a release | 6.6 |
-| Rollback limit | 1 confirmed wrong action in a version's first 7 days | Proposed | The previous version is still at hand | 6.10 |
+### Layer 3: learn
 
-**What zero mistakes proves.** With no mistake in *n* different cases, the true rate can still be as high as about 3 ÷ *n* (at 95 % confidence, the "rule of three"). No wrong action in the 81 voice cases means "probably under 4 %", not "never". In 300 messages it means "probably under 1 %". Repeating the same case does not count as a new one. This is why levels 5 and 6 are needed even after a perfect score.
+Staff corrections are the best accuracy signal we can get for free. When the kitchen changes an order that the assistant wrote, that order goes on a review list. Customers also change orders in person, so a person decides whether the assistant was wrong. Each confirmed mistake becomes a new development case.
 
-## 5. Where we are
+### What to watch
 
-As of 2026-12-21. "Current" is the Assistant that runs today; "v2" is its redesign, which so far only prints its decision.
+| Signal | What a rise suggests |
+| --- | --- |
+| Runs with no usable answer | The model or its settings changed. In the test run it was 8 of 109 |
+| Actions blocked by the guard, by reason | New wording in the chat, an attack, or a worse prompt |
+| Assistant orders later corrected by staff | Real misreadings |
+| Share of messages saved as unclear notes | Customers write in a way the cases don’t cover |
+| Slowest 5% of response times | The local model is overloaded |
 
-| Level | Current Assistant | v2 |
-|---|---|---|
-| 1. Code checks | In place, in CI | Started, in CI: 1.1 and 1.5 have tests, and 1.2 partly |
-| 2. Decision evals | Two case sets (109 messages, 81 commands), one trial each, run by hand | None. The turn returns nothing, so an eval cannot read the decision |
-| 3. Release evals | Replayed chat, restart and refused key, against a stand-in for the order book or a test project | None |
-| 4. Shadow evals | None | None |
-| 5. Runtime checks | In place | None: the model's answer is printed as it is |
-| 6. Production monitoring | One log line per decision; no alert, no review | Traces and token counts on a developer's computer |
+Set the alert limits after two weeks of live data, not before. The exception is a wrong action confirmed by a person: always look into it.
 
-**Gaps that change how much we can trust today's results**
+### Releasing a new version
 
-- **The tests repeat the prompt.** 15 of the 109 Zalo cases appear word for word in v2's prompt as examples, so its score on them would show memory, not understanding (G.4).
-- **There is one attack case** in the 109, and a few more in the code checks of the current Assistant, so how the model reacts to attacks in Zalo messages is barely tested (3.5).
-- **All cases are invented.** A real chat may differ.
-- **CI has no model.** Level 2 has to run on a developer's computer, with the report in the pull request, until CI can reach a model.
+Run the new version in shadow first: it reads the messages saved with recent orders and records its own decisions, but changes no order. A person reviews only the messages where the two versions disagree. This works at low volume, where a split-traffic test would not. Shadow runs should also wait for quiet hours.
 
-### Order of work for v2
+## Rollout
 
-1. **Now, while the main flow is built**: the rest of level 1; then level 2 with the 109 cases, after moving out those in the prompt and adding attack cases.
-2. **Before v2 writes its first real order**: level 5, then level 3 without 3.7.
-3. **Before v2 replaces the current Assistant**: level 4, then the watch and review parts of level 6.
-4. **When failure handling is built**: 3.7.
+Build each step when the agent needs it, not before. Steps 1 to 3 need nothing new from the agent and can start now.
 
-### Still to decide
+| Step | What is built | Start when | Done when |
+| --- | --- | --- | --- |
+| 1. Make it gradable | The agent returns its decision instead of printing it | Now | A test reads the decision, and the request to the model is unchanged |
+| 2. First test set | Cases for messages and voice commands, graders and a report | After step 1 | One command prints every measure and every miss, and the prompt quotes no case |
+| 3. Release check | Accepted results, the comparison and a CI job for v2 | After step 2 | A new wrong action fails the check |
+| 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Before v2 saves its first real order | The 50-portion injection and the 15 wrong dates are fixed or blocked |
+| 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |
+| 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live | Confirmed mistakes appear in the test set |
+| 7. Tool evals | Final order state, tool path, limits on steps | With the first lookup tool | Each case starts from its own test orders |
+| 8. Reply evals | Fact checks, and a judge compared with a person’s labels | Once replies are approved as a feature | The judge agrees with the person often enough to be trusted |
+| 9. Conversation evals | A simulated customer, several runs per case | With conversations of several turns | Cases count only when every run succeeds |
 
-- **The proposed pass marks** in §4.
-- **Who reviews** the weekly sample: the owner knows the customers, the developer knows the rules.
-- **The eval tool**, in an ADR. Pydantic Evals is the natural candidate, since the agents already use Pydantic AI: it can repeat each case, and grade a sample of live decisions and send the results as the event in 6.4. The tools and set-ups are compared in [Evals for the order assistant: approaches compared](<Evals for the order assistant approaches compared.md>).
+## Decisions needed
 
-## References
+| Decision | Recommended | Needed before |
+| --- | --- | --- |
+| Use Pydantic Evals 2.81.0 | Yes, recorded in an architecture decision record | Step 2 |
+| Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, keep the scores in the assistant’s log | Step 5 |
+| Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
+| Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |
+| May a hosted model judge real chat? | No: use a local model, or invented messages only | Step 8 |
 
-- Levels, graders, case sets and repeated trials: Anthropic, [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents), 2026.
-- Testing in conditions like real use, and monitoring in production: [NIST AI Risk Management Framework 1.0](https://airc.nist.gov/airmf-resources/airmf/5-sec-core/), MEASURE 2.3 and 2.4, MANAGE 4.1.
-- Attack set: OWASP [Top 10 for LLM Applications 2026](https://genai.owasp.org/top-10-for-llm-applications-2026/), LLM01 Prompt Injection and LLM03 Excessive Agency; OWASP [Top 10 for Agentic Applications](https://genai.owasp.org/2025/12/09/owasp-top-10-for-agentic-applications-the-benchmark-for-agentic-security-in-the-age-of-autonomous-ai/), ASI01 Agent Goal Hijack and ASI02 Tool Misuse.
-- Eval results as telemetry: OpenTelemetry, [`gen_ai.evaluation.result`](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/evaluation.md). Its status is Development, so its names may still change.
-- Pydantic Evals: [repeated runs](https://pydantic.dev/docs/ai/evals/how-to/multi-run/), [online evaluation](https://pydantic.dev/docs/ai/evals/online-evaluation/).
-- Rule of three: J. A. Hanley, A. Lippman-Hand, "If Nothing Goes Wrong, Is Everything All Right?", *JAMA* 249(13), 1983.
+## Sources
+
+The measurements come from our own runs on 2026-12-21. The product facts come from this project’s specs and decision records.
+
+- [Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents), Anthropic
+- [Online evaluation](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md), Pydantic Evals
+- [τ-bench](https://arxiv.org/abs/2406.12045), the source of final-state grading and the every-run-succeeds measure
+- [Establishing best practices for agent benchmarks](https://arxiv.org/abs/2507.02825)
+- [OpenTelemetry conventions for generative AI](https://github.com/open-telemetry/semantic-conventions-genai)
+- [DeepEval](https://github.com/confident-ai/deepeval), [promptfoo](https://github.com/promptfoo/promptfoo), [Phoenix](https://github.com/Arize-ai/phoenix), [Langfuse licence](https://github.com/langfuse/langfuse/blob/main/LICENSE) and [Langfuse Docker Compose requirements](https://langfuse.com/self-hosting/deployment/docker-compose)

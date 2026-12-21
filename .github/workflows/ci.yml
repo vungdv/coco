@@ -92,7 +92,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run mypy
-      - run: uv run pytest # code checks with a scripted model (docs/architecture/agent-evals.md, level 1)
+      - run: uv run pytest # tests with a scripted model; evals of the real model: docs/architecture/agent-evals.md
 
   zalo-reader:
     needs: changes

@@ -81,6 +81,17 @@ To add a case, copy one in the YAML file and change it. Use invented words only,
 
 The wording of a note is not graded. Why we check this way is in [Evals for the order assistant](../../docs/architecture/agent-evals.md).
 
+### Run it from GitHub
+
+The [Evals workflow](../../.github/workflows/evals.yml) runs the same check and keeps the report in GitHub. The model still answers on your computer: the job runs in a container there, and asks Ollama outside it. You need Docker Desktop, Ollama with the model pulled, and [gh](https://cli.github.com) signed in as the repo's owner.
+
+1. Start a runner: `./scripts/eval-runner.sh`. Wait for `Listening for Jobs`.
+2. Start the workflow: `gh workflow run evals.yml --ref <branch>`, or **Actions → Evals → Run workflow** on GitHub.
+
+The runner takes one job and then removes itself, so start it again for each run. The report is in the job's log, which anyone can read because the repo is public. A wrong action does not fail the job yet.
+
+A job can reach the internet and the services on your computer, but not your files. So read an outside pull request, its `.github/` folder first, before you approve its workflows ([R-13](../../docs/architecture/risks.md)).
+
 ## Checks
 
 ```bash

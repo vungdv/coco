@@ -22,11 +22,15 @@ def load_events(path: Path) -> Iterator[CloudEvent]:
             yield CloudEvent.model_validate_json(line)
 
 
-def main() -> None:
+def model_from_env() -> OpenAIChatModel:
     url = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-    model = OpenAIChatModel(
+    return OpenAIChatModel(
         os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct"), provider=OllamaProvider(base_url=f"{url}/v1")
     )
+
+
+def main() -> None:
+    model = model_from_env()
 
     with telemetry():
         for event in load_events(INPUT):

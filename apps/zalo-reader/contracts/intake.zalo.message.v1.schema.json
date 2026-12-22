@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "intake.zalo.message.v1.schema.json",
   "title": "intake.zalo.message.v1",
-  "description": "A Zalo group message as a CloudEvents 1.0 event (structured JSON mode), published by the Zalo reader to the queue inbox.zalo. id is <conversation key>/<message key>; source is /channels/zalo/<conversation key>, percent-encoded as one path segment; time is when the customer sent the message; subject is zalo:<sender id> and is absent for own messages and unknown senders.",
+  "description": "A Zalo message, from a group or a private chat, as a CloudEvents 1.0 event (structured JSON mode), published by the Zalo reader to the queue inbox.zalo. id is <conversation key>/<message key>; source is /channels/zalo/<conversation key>, percent-encoded as one path segment; time is when the customer sent the message; subject is zalo:<sender id> and is absent for own messages and unknown senders. data.chat says whether the chat is a group or a private chat, and its name is the chat's title in Zalo Web (the group's name, or the contact's) when one is shown; events published before data.chat was added lack it.",
   "type": "object",
   "required": ["specversion", "id", "source", "type", "time", "data"],
   "additionalProperties": false,
@@ -22,7 +22,16 @@
       "properties": {
         "text": { "type": "string" },
         "sender": { "type": "string" },
-        "is_self": { "type": "boolean" }
+        "is_self": { "type": "boolean" },
+        "chat": {
+          "type": "object",
+          "required": ["kind"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": { "enum": ["group", "private"] },
+            "name": { "type": "string", "minLength": 1 }
+          }
+        }
       }
     }
   }

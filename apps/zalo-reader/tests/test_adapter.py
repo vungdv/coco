@@ -67,6 +67,7 @@ def test_poll_returns_text_oldest_first_and_leaves_out_images_and_empty_bubbles(
     assert [m.key for m in res.messages] == ["g1/1_u1", "g1/2_u1"]
     assert res.messages[0].sent_at.utcoffset().total_seconds() == 7 * 3600
     assert (res.messages[0].chat, res.messages[0].sender, res.messages[0].is_self) == ("Shop", "An", False)
+    assert res.messages[0].is_group
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]  # a re-read emits them again (order-intake 1.2)
 
 
@@ -77,6 +78,27 @@ def test_given_a_bubble_whose_time_no_date_can_hold_when_polled_then_it_is_logge
     assert res.state is ReaderStatus.READY
     assert [m.key for m in res.messages] == ["g1/1_u1", "g1/3_u1"]
     assert "message_unreadable key=g1/2_u1 reason=time_out_of_range" in caplog.text
+
+
+def test_given_a_private_chat_when_polled_then_its_messages_say_private_with_the_contact_name():
+    """Risk: a private message reaches the queue marked as a group's, or with the chat key as its name."""
+    private = page([raw("1_u1", 1000)], conversation={"key": "u1", "title": "An", "is_group": False})
+    [m] = make(private).poll().messages
+    assert (m.is_group, m.chat) == (False, "An")
+
+
+def test_given_a_title_spaced_with_no_break_spaces_when_polled_then_the_chat_name_has_plain_spaces():
+    """Risk: "CHỢ\u00a0FPT\u00a02", as Zalo Web shows it, never equals the group's name "CHỢ FPT 2"."""
+    spaced = page([raw("1_u1", 1000)], conversation={"key": "g1", "title": " CHỢ\u00a0FPT\u00a0 2 ", "is_group": True})
+    [m] = make(spaced).poll().messages
+    assert m.chat == "CHỢ FPT 2"
+
+
+def test_given_a_chat_with_no_title_when_polled_then_its_messages_have_no_chat_name():
+    """Risk: the conversation key is published as if it were the group's name."""
+    untitled = page([raw("1_u1", 1000)], conversation={"key": "g1", "title": None, "is_group": True})
+    [m] = make(untitled).poll().messages
+    assert (m.is_group, m.chat) == (True, "")
 
 
 class ScrollDriver:

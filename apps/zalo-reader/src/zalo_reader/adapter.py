@@ -192,7 +192,7 @@ class ZaloWebAdapter:
         return list(collected.values()), senders
 
     def _to_messages(self, conv: Conversation, senders: dict[str, str], raws: list[ReaderMessage]) -> list[Message]:
-        title = conv.title or conv.key
+        title = " ".join((conv.title or "").split())  # Zalo Web spaces a title with no-break spaces (U+00A0)
         out: list[Message] = []
         for raw in sorted(raws, key=lambda m: m.sent_at_ms):
             key = f"{conv.key}/{raw.message_key}"
@@ -221,6 +221,7 @@ class ZaloWebAdapter:
                     text=raw.text,
                     sent_at=sent_at,
                     sender_id=_sender_id(raw),
+                    is_group=conv.is_group,
                 )
             )
         return out

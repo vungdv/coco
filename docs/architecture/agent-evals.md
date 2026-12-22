@@ -189,6 +189,12 @@ Pydantic Evals attaches graders to the agent and links each score to that messag
 - **Written explanations leak chat text.** A grader that quoted the message in its reason sent that text out with the score. At runtime, graders must return only a score or a fixed label.
 - **Slow graders can be lost silently.** v2 calls the model with `run_sync`. A grader that waited half a second never delivered its score, and no error appeared. With async calls, waiting for pending graders before exit fixed this.
 
+The code checks are built. Every event gets an `outcome` score for what its decision would do, such as `order`, `note`, `blocked` or `no usable answer`, and a blocked event also gets its `block_reason`. Each score is on the event's trace, and the local dashboard counts them. The labels and how to see them are in the [assistant v2 README](../../apps/assistant-v2/README.md#scores). Building it showed how both traps are avoided, and found a third:
+
+- **No written explanations.** The grader returns only fixed labels.
+- **No lost scores.** The command waits for pending graders, then sends what is left, before it ends.
+- **An error's stack trace leaks chat text.** The span Pydantic Evals opens records the whole error, and a validation error in it quotes the model's answer. v2 records the error's type only, as Pydantic AI does ([TD-12](risks.md#technical-debt)).
+
 A model judge should run at quiet hours, so it doesn’t slow down customers’ messages. It can read the message saved with the order line, since the queue erases its copy. Messages that failed leave no line, so they need the failure count below.
 
 ### Layer 3: learn
@@ -213,7 +219,7 @@ Run the new version in shadow first: it reads the messages saved with recent ord
 
 ## Rollout
 
-Build each step when the agent needs it, not before. Steps 1 to 4 are done.
+Build each step when the agent needs it, not before. Steps 1 to 5 are done.
 
 | Step | What is built | Start when | Done when |
 | --- | --- | --- | --- |
@@ -221,7 +227,7 @@ Build each step when the agent needs it, not before. Steps 1 to 4 are done.
 | 2. First test set | Cases for messages and voice commands, graders and a report | Done | One command prints every measure and every miss, and the prompt quotes no case |
 | 3. Release check | Accepted results, the comparison and a CI job for v2 | Done | A new wrong action fails the check |
 | 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Done | The 50-portion injection and the 15 wrong dates are fixed or blocked |
-| 5. Live scores | Layer 2 code checks, with the results on a dashboard | With v2’s first live messages | Each message has a score on its trace, and no chat text |
+| 5. Live scores | Layer 2 code checks, with the results on a dashboard | Done | Each message has a score on its trace, and no chat text |
 | 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live | Confirmed mistakes appear in the test set |
 | 7. Tool evals | Final order state, tool path, limits on steps | With the first lookup tool | Each case starts from its own test orders |
 | 8. Reply evals | Fact checks, and a judge compared with a person’s labels | Once replies are approved as a feature | The judge agrees with the person often enough to be trusted |
@@ -231,7 +237,7 @@ Build each step when the agent needs it, not before. Steps 1 to 4 are done.
 
 | Decision | Recommended | Needed before |
 | --- | --- | --- |
-| Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, keep the scores in the assistant’s log | Step 5 |
+| Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, the scores go to the local stack’s logs | v2’s first live messages |
 | Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
 | Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |
 | May a hosted model judge real chat? | No: use a local model, or invented messages only | Step 8 |

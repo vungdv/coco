@@ -1,0 +1,34 @@
+"""A stand-in for the order book behind the `OrderBook` port. It keeps the rules the handler relies on: a line's key is
+(source, external_id), the same line again is a replay and other content under the key is a conflict, and a change
+with no open order and no fallback is not applied."""
+
+import datetime as dt
+from dataclasses import dataclass, field
+
+from assistant.order_book import AppliedLine, OrderLine
+
+CONFLICT = AppliedLine("conflict")
+
+
+@dataclass
+class FakeOrderBook:
+    lines: list[OrderLine] = field(default_factory=list)  # every line stored, in order
+    totals: dict[tuple[str, dt.date], int] = field(default_factory=dict)  # (customer, day) -> total of an open order
+
+    def add_line(self, line: OrderLine) -> AppliedLine:
+        key = (line.customer_id or line.customer_name.lower(), line.delivery_date)
+        same_key = (s for s in self.lines if (s.source, s.external_id) == (line.source, line.external_id))
+        if stored := next(same_key, None):
+            return AppliedLine("replay", line.delivery_date, self.totals[key], line.op) if stored == line else CONFLICT
+        total = self.totals.get(key)
+        op = line.op
+        if total is None and op != "add" and not (op == "note" and line.note_opens_order):
+            if line.on_no_open_order is None:
+                return AppliedLine("not applied")
+            op = line.on_no_open_order
+        qty = line.quantity or 0
+        self.totals[key] = {"add": (total or 0) + qty, "reduce": (total or 0) - qty, "set": qty, "cancel": 0}.get(
+            op, total or 0
+        )
+        self.lines.append(line)
+        return AppliedLine("stored", line.delivery_date, self.totals[key], op)

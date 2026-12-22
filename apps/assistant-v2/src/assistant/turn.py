@@ -2,9 +2,8 @@
 
 from typing import Protocol
 
-from opentelemetry import context, trace
+from opentelemetry import trace
 from opentelemetry.trace import StatusCode
-from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic_ai import Agent, NativeOutput
 from pydantic_ai.models import Model
 from pydantic_ai.output import OutputSpec
@@ -13,6 +12,7 @@ from pydantic_ai.profiles import DEFAULT_PROMPTED_OUTPUT_TEMPLATE
 from assistant import voice, zalo
 from assistant.decision import Blocked, Decision, IgnoreMessage
 from assistant.event import CloudEvent
+from assistant.telemetry.propagation import in_trace_of
 from assistant.telemetry.scores import scored
 from assistant.voice import guard as voice_guard
 from assistant.voice import prompt as voice_prompt
@@ -61,12 +61,8 @@ def run_turn(model: Model, event: CloudEvent) -> Decision:
     """Ask the model about one event, with the guard before and after it. Raises when the event cannot be read, or the
     model's answer cannot be used."""
     # The turn joins the event's trace, which started where the event was made, so its score is there too.
-    carrier = {"traceparent": event.traceparent} if event.traceparent else {}
-    token = context.attach(TraceContextTextMapPropagator().extract(carrier))
-    try:
+    with in_trace_of(event.traceparent):
         decided = _decide(model, event)
-    finally:
-        context.detach(token)
     if isinstance(decided, Exception):
         raise decided
     return decided

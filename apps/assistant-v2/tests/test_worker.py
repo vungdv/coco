@@ -11,7 +11,9 @@ from assistant.handler import EventHandler
 from assistant.order_book import AppliedLine, OrderLine
 from assistant.turn import question
 from assistant.voice import COMMAND_V1
+from assistant.voice.handler import VoiceHandler
 from assistant.zalo import ORDER_MESSAGE_V1
+from assistant.zalo.handler import ZaloHandler
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi, events_of
 from tests.fake_order_book import FakeOrderBook
 from tests.zalo_answer import zalo_answer
@@ -43,7 +45,8 @@ def api() -> FakeEventQueueApi:
 def run(api: FakeEventQueueApi, model: FunctionModel, order_book: FakeOrderBook | None = None) -> None:
     """Run the worker on the fake API, through the real queue client, with a handler on this model and order book."""
     with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
-        worker.run(queue, EventHandler(model, order_book or FakeOrderBook()))
+        handlers = {ORDER_MESSAGE_V1: ZaloHandler(order_book or FakeOrderBook()), COMMAND_V1: VoiceHandler()}
+        worker.run(queue, EventHandler(model, handlers))
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------

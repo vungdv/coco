@@ -88,7 +88,7 @@ The words of a message or command are never sent, and neither is the model's ans
 
 ### Scores
 
-Every event gets a score for what its decision would do, from [scores.py](src/assistant/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row counts them. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
+Every event gets a score for what its decision would do, from [scores.py](src/assistant/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row shows the share of events with each `outcome`, and counts the blocked events by `block_reason`. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
 
 | `outcome` | What the decision would do |
 |---|---|

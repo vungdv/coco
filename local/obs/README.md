@@ -16,7 +16,7 @@ docker compose down -v    # stop and delete the data
 
 ## See the dashboard
 
-Open [AI Observability](http://localhost:3000/d/ai-observability) (folder **Bep** in Grafana). It shows model calls, errors, response times, tokens and tool calls, and lists recent calls with a link to each trace. Its **Live scores** row counts the scores of each run, and lists them with a link to the run's trace. Any app shows up there when it sends:
+Open [AI Observability](http://localhost:3000/d/ai-observability) (folder **Bep** in Grafana). It shows model calls, errors, response times, tokens and tool calls, and lists recent calls with a link to each trace. Its **Live scores** row shows the share of runs with each outcome, counts the runs the guard blocked by reason, and lists the scores with a link to the run's trace. Any app shows up there when it sends:
 
 - spans that follow the [OpenTelemetry GenAI conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) (`gen_ai.*`). The Collector measures them as the metric `gen_ai.client.operation.duration`, so the app needs no metric code for calls, errors or response times.
 - the token metric `gen_ai.client.token.usage`.
@@ -26,7 +26,7 @@ The totals are estimates. Prometheus works them out from samples taken every 10 
 
 Metrics of all runs and copies of one app are added together. The totals start again from zero when the Collector restarts; Prometheus keeps the history.
 
-To change the dashboard, edit [its JSON file](dashboards/ai-observability.json). Grafana shows it read-only.
+To change the dashboard, edit [its JSON file](dashboards/ai-observability.json). Grafana shows it read-only. A bar gauge that reads Loki with an instant query must show all values (`reduceOptions.values: true`). Grafana's Loki plugin puts every series of that result in one table, a row each ([makeTableFrames.ts](https://github.com/grafana/grafana-loki-datasource/blob/v13.2.6/src/makeTableFrames.ts)), so otherwise the bar gauge shows only the last row.
 
 ## Look closer
 

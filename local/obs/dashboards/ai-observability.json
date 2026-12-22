@@ -1079,8 +1079,8 @@
     {
       "type": "bargauge",
       "id": 24,
-      "title": "Outcomes",
-      "description": "What each turn's decision would do to the order book: gen_ai.evaluation.result events named outcome, in the time range.",
+      "title": "Outcomes, share of turns",
+      "description": "Share of turns by what the decision would do to the order book: gen_ai.evaluation.result events named outcome, in the time range.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -1097,7 +1097,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sort_desc(sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__range])))",
+          "expr": "sort_desc(sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__range])) / on() group_left sum(count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__range])))",
           "refId": "A",
           "legendFormat": "{{gen_ai_evaluation_score_label}}",
           "instant": true,
@@ -1106,12 +1106,14 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "percentunit",
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
-          "decimals": 0
+          "decimals": 0,
+          "max": 1
         },
         "overrides": []
       },
@@ -1119,16 +1121,16 @@
         "orientation": "horizontal",
         "displayMode": "basic",
         "valueMode": "text",
-        "namePlacement": "top",
+        "namePlacement": "left",
         "showUnfilled": true,
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ],
           "fields": "",
-          "values": false
+          "values": true
         },
-        "minVizHeight": 10,
+        "minVizHeight": 16,
         "maxVizHeight": 24,
         "sizing": "manual"
       }
@@ -1165,7 +1167,8 @@
         "defaults": {
           "unit": "short",
           "color": {
-            "mode": "palette-classic"
+            "mode": "fixed",
+            "fixedColor": "text"
           },
           "min": 0,
           "decimals": 0
@@ -1176,16 +1179,16 @@
         "orientation": "horizontal",
         "displayMode": "basic",
         "valueMode": "text",
-        "namePlacement": "top",
+        "namePlacement": "left",
         "showUnfilled": true,
         "reduceOptions": {
           "calcs": [
             "lastNotNull"
           ],
           "fields": "",
-          "values": false
+          "values": true
         },
-        "minVizHeight": 10,
+        "minVizHeight": 16,
         "maxVizHeight": 24,
         "sizing": "manual"
       }
@@ -1193,8 +1196,8 @@
     {
       "type": "timeseries",
       "id": 26,
-      "title": "Outcomes over time",
-      "description": "Turns per outcome in each interval.",
+      "title": "Outcomes over time, share of turns",
+      "description": "Share of turns per outcome in each interval.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -1219,7 +1222,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "percentunit",
           "custom": {
             "drawStyle": "bars",
             "lineWidth": 2,
@@ -1227,7 +1230,7 @@
             "showPoints": "never",
             "spanNulls": false,
             "stacking": {
-              "mode": "normal",
+              "mode": "percent",
               "group": "A"
             },
             "axisSoftMin": 0

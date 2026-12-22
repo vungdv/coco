@@ -189,7 +189,7 @@ Pydantic Evals attaches graders to the agent and links each score to that messag
 - **Written explanations leak chat text.** A grader that quoted the message in its reason sent that text out with the score. At runtime, graders must return only a score or a fixed label.
 - **Slow graders can be lost silently.** v2 calls the model with `run_sync`. A grader that waited half a second never delivered its score, and no error appeared. With async calls, waiting for pending graders before exit fixed this.
 
-The code checks are built. Every event gets an `outcome` score for what its decision would do, such as `order`, `note`, `blocked` or `no usable answer`, and a blocked event also gets its `block_reason`. Each score is on the event's trace, and the local dashboard counts them. The labels and how to see them are in the [assistant v2 README](../../apps/assistant-v2/README.md#scores). Building it showed how both traps are avoided, and found a third:
+The code checks are built. Every event gets an `outcome` score for what its decision would do, such as `order`, `note`, `blocked` or `no usable answer`, and a blocked event also gets its `block_reason`. Each score is on the event's trace. The local dashboard shows the share of events with each outcome, and counts the blocked events by reason. The labels and how to see them are in the [assistant v2 README](../../apps/assistant-v2/README.md#scores). Building it showed how both traps are avoided, and found a third:
 
 - **No written explanations.** The grader returns only fixed labels.
 - **No lost scores.** The command waits for pending graders, then sends what is left, before it ends.

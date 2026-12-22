@@ -7,11 +7,13 @@ import os
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
 
-from assistant import worker
+from assistant import voice, worker, zalo
 from assistant.adapters.event_queue import EventQueueClient
 from assistant.adapters.order_book import OrderBookClient
-from assistant.handler import EventHandler
+from assistant.handler import DecisionHandler, EventHandler
 from assistant.telemetry import telemetry
+from assistant.voice.handler import VoiceHandler
+from assistant.zalo.handler import ZaloHandler
 
 
 def model_from_env() -> OpenAIChatModel:
@@ -39,4 +41,8 @@ def order_book_from_env() -> OrderBookClient:
 
 def main() -> None:
     with queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
-        worker.run(queue, EventHandler(model_from_env(), order_book))
+        handlers: dict[str, DecisionHandler] = {
+            zalo.ORDER_MESSAGE_V1: ZaloHandler(order_book),
+            voice.COMMAND_V1: VoiceHandler(),
+        }
+        worker.run(queue, EventHandler(model_from_env(), handlers))

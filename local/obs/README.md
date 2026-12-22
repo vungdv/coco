@@ -2,7 +2,7 @@
 
 Traces, logs and metrics of the apps you run on your own computer, in one Grafana. For developers only: it has no login, so it listens on `127.0.0.1` and must not run on a shared machine.
 
-Two apps send to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a-run-did), its traces and token counts; and the [Zalo reader](../../apps/zalo-reader/README.md#telemetry), its traces, metrics and logs.
+Two apps send to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a-run-did), its traces, token counts and scores; and the [Zalo reader](../../apps/zalo-reader/README.md#telemetry), its traces, metrics and logs.
 
 ## Run
 
@@ -16,10 +16,11 @@ docker compose down -v    # stop and delete the data
 
 ## See the dashboard
 
-Open [AI Observability](http://localhost:3000/d/ai-observability) (folder **Bep** in Grafana). It shows model calls, errors, response times, tokens and tool calls, and lists recent calls with a link to each trace. Any app shows up there when it sends:
+Open [AI Observability](http://localhost:3000/d/ai-observability) (folder **Bep** in Grafana). It shows model calls, errors, response times, tokens and tool calls, and lists recent calls with a link to each trace. Its **Live scores** row counts the scores of each run, and lists them with a link to the run's trace. Any app shows up there when it sends:
 
 - spans that follow the [OpenTelemetry GenAI conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) (`gen_ai.*`). The Collector measures them as the metric `gen_ai.client.operation.duration`, so the app needs no metric code for calls, errors or response times.
 - the token metric `gen_ai.client.token.usage`.
+- for the scores, log events `gen_ai.evaluation.result` with a `gen_ai.evaluation.score.label`, the form [Pydantic Evals](https://github.com/pydantic/pydantic-ai/blob/main/docs/evals/online-evaluation.md) sends. The row reads them from Loki.
 
 The totals are estimates. Prometheus works them out from samples taken every 10 seconds, so a total can be higher than the true count, mostly in the first minutes after the stack starts.
 

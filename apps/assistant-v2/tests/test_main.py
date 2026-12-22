@@ -49,7 +49,6 @@ def test_the_command_prints_one_decision_for_each_event(
         return ModelResponse(parts=[TextPart(command)])
 
     path = Path(__file__).resolve().parents[1] / INPUT
-    monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
     monkeypatch.setattr(main, "INPUT", path)
     monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
 

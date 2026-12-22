@@ -1,6 +1,7 @@
 """One LLM turn: one event in, one decision out."""
 
-from opentelemetry import context
+from opentelemetry import context, trace
+from opentelemetry.trace import StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 from pydantic_ai import Agent, NativeOutput, ToolOutput
 from pydantic_ai.models import Model
@@ -9,6 +10,7 @@ from pydantic_ai.output import OutputSpec
 from assistant import guard, prompt, voice_prompt
 from assistant.decision import Decision
 from assistant.event import CloudEvent
+from assistant.scores import scored
 from assistant.tools import ignore_message, record_order, voice_answer
 
 
@@ -28,6 +30,35 @@ def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision]]:
 def run_turn(model: Model, event: CloudEvent) -> Decision:
     """Ask the model about one event, with the guard before and after it. Raises when the event cannot be read, or the
     model's answer cannot be used."""
+    # The turn joins the event's trace, which started where the event was made, so its score is there too.
+    carrier = {"traceparent": event.traceparent} if event.traceparent else {}
+    token = context.attach(TraceContextTextMapPropagator().extract(carrier))
+    try:
+        decided = _decide(model, event)
+    finally:
+        context.detach(token)
+    if isinstance(decided, Exception):
+        raise decided
+    return decided
+
+
+@scored
+def _decide(model: Model, event: CloudEvent) -> Decision | Exception:
+    """The turn, in the span Pydantic Evals opens and scores. An error is returned, not raised: that span would record
+    its message and chained stack trace, which can quote the words through a validation error (Q-SEC-4). So the error
+    is recorded here with its type only, as Pydantic AI does for its own spans.
+
+    A workaround, approved on 2026-12-22. Raise again, and drop this, once Pydantic Evals records only the type."""
+    try:
+        return _ask(model, event)
+    except Exception as error:
+        span = trace.get_current_span()
+        span.add_event("exception", {"exception.type": f"{type(error).__module__}.{type(error).__qualname__}"})
+        span.set_status(StatusCode.ERROR)
+        return error
+
+
+def _ask(model: Model, event: CloudEvent) -> Decision:
     instructions, user_message, answer = question(event)
 
     if blocked := guard.before(event):
@@ -35,11 +66,4 @@ def run_turn(model: Model, event: CloudEvent) -> Decision:
 
     # The agent is the LLM with its prompts and the form of its answer. It runs one turn for one event.
     agent = Agent(model, name="order_assistant", output_type=answer, instructions=instructions, retries=0)
-
-    # The run joins the event's trace, which started where the event was made.
-    carrier = {"traceparent": event.traceparent} if event.traceparent else {}
-    token = context.attach(TraceContextTextMapPropagator().extract(carrier))
-    try:
-        return guard.after(event, agent.run_sync(user_message, model_settings={"temperature": 0}).output)
-    finally:
-        context.detach(token)
+    return guard.after(event, agent.run_sync(user_message, model_settings={"temperature": 0}).output)

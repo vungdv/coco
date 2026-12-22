@@ -59,13 +59,28 @@ Plain code that decides whether an action is allowed, in [src/assistant/guard](s
 
 The guard also corrects an answer when the words are plain: the day always comes from the words, never from the model.
 
-An event that is blocked before the model is asked sends no trace.
-
 ## See what a run did
 
-Start the [local observability stack](../../local/obs/README.md) first. Then each run sends a trace (the model call, its time and tokens, and the tool it chose for a Zalo message) and its token counts. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A run joins the trace named in the event's `traceparent`. To read one run, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the model call, its time and tokens, and the tool it chose for a Zalo message), its token counts and its scores. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
 
-The words of a message or command are never sent, so a trace shows which tool was called but not with what values.
+The words of a message or command are never sent, so a trace shows which tool was called but not with what values. An error is sent with its type only.
+
+### Scores
+
+Every event gets a score for what its decision would do, from [scores.py](src/assistant/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row counts them. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
+
+| `outcome` | What the decision would do |
+|---|---|
+| `order` | Record or change an order |
+| `note` | Save a note for staff |
+| `several orders` | Leave several orders in one message to staff, who must split them |
+| `ignored` | Nothing: the message is not a pre-order |
+| `command` | Change one customer's order on the chef's word |
+| `not a command` | Nothing: the chef is told |
+| `blocked` | Nothing: the guard stopped it |
+| `no usable answer` | Nothing: the turn raised an error |
+
+A score is a fixed label. It needs no right answer, so it can score live messages, unlike [the evals](#check-how-well-the-model-answers). The scores are made just after each turn, in the background, and the command waits for them before it ends.
 
 Without the stack, a run still answers, but it prints export errors and takes several seconds longer to end. To send nothing, set `OTEL_SDK_DISABLED=true`. To send elsewhere, set `OTEL_EXPORTER_OTLP_ENDPOINT`.
 

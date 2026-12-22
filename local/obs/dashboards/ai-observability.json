@@ -1062,6 +1062,227 @@
         "showHeader": true,
         "cellHeight": "sm"
       }
+    },
+    {
+      "type": "row",
+      "id": 23,
+      "title": "Live scores",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 51
+      },
+      "panels": []
+    },
+    {
+      "type": "bargauge",
+      "id": 24,
+      "title": "Outcomes",
+      "description": "What each turn's decision would do to the order book: gen_ai.evaluation.result events named outcome, in the time range.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 0,
+        "y": 52
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sort_desc(sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__range])))",
+          "refId": "A",
+          "legendFormat": "{{gen_ai_evaluation_score_label}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "namePlacement": "top",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "minVizHeight": 10,
+        "maxVizHeight": 24,
+        "sizing": "manual"
+      }
+    },
+    {
+      "type": "bargauge",
+      "id": 25,
+      "title": "Blocked by reason",
+      "description": "Turns the guard blocked, by reason: events named block_reason, in the time range.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 7,
+        "x": 7,
+        "y": 52
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sort_desc(sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"block_reason\" [$__range])))",
+          "refId": "A",
+          "legendFormat": "{{gen_ai_evaluation_score_label}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "namePlacement": "top",
+        "showUnfilled": true,
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "minVizHeight": 10,
+        "maxVizHeight": 24,
+        "sizing": "manual"
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 26,
+      "title": "Outcomes over time",
+      "description": "Turns per outcome in each interval.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 14,
+        "y": 52
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__auto]))",
+          "refId": "A",
+          "legendFormat": "{{gen_ai_evaluation_score_label}}",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "bars",
+            "lineWidth": 2,
+            "fillOpacity": 80,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "logs",
+      "id": 27,
+      "title": "Recent scores",
+      "description": "Each score, newest first. Open a line and pick View trace to see the turn it scores.",
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 60
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "expr": "{service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name!=\"\"",
+          "refId": "A",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": false,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "dedupStrategy": "none"
+      }
     }
   ]
 }

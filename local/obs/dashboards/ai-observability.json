@@ -1197,7 +1197,7 @@
       "type": "timeseries",
       "id": 26,
       "title": "Outcomes over time, share of turns",
-      "description": "Share of turns per outcome in each interval.",
+      "description": "Share of turns per outcome in each hour, or a longer interval for a wider time range. A gap means no turn had that outcome in the interval. A share of only a few turns moves a lot.",
       "datasource": {
         "type": "loki",
         "uid": "loki"
@@ -1214,7 +1214,7 @@
             "type": "loki",
             "uid": "loki"
           },
-          "expr": "sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__auto]))",
+          "expr": "sum by (gen_ai_evaluation_score_label) (count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__auto])) / on() group_left sum(count_over_time({service_name=~\".+\"} | gen_ai_evaluation_target=~\"$agent\" | gen_ai_evaluation_name=\"outcome\" [$__auto]))",
           "refId": "A",
           "legendFormat": "{{gen_ai_evaluation_score_label}}",
           "range": true
@@ -1223,23 +1223,147 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 0,
           "custom": {
-            "drawStyle": "bars",
+            "drawStyle": "line",
             "lineWidth": 2,
-            "fillOpacity": 80,
-            "showPoints": "never",
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "pointSize": 6,
             "spanNulls": false,
             "stacking": {
-              "mode": "percent",
+              "mode": "none",
               "group": "A"
-            },
-            "axisSoftMin": 0
+            }
           },
           "color": {
             "mode": "palette-classic"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "no usable answer"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "blocked"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "note"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "several orders"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "dark-yellow"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "order"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "command"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "ignored"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "not a command"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -1251,7 +1375,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "interval": "1h"
     },
     {
       "type": "logs",

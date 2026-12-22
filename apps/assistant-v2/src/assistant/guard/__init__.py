@@ -14,7 +14,7 @@ from assistant.guard import voice, zalo
 def before(event: CloudEvent) -> Blocked | None:
     """Why the model must not be asked about this event, or None. Raises ValueError for an event nobody can read."""
     match event.type:
-        case prompt.MESSAGE_V1:
+        case prompt.ORDER_MESSAGE_V1:
             return zalo.before(event)
         case voice_prompt.COMMAND_V1:
             return voice.before(event)
@@ -23,4 +23,4 @@ def before(event: CloudEvent) -> Blocked | None:
 
 def after(event: CloudEvent, decision: Decision) -> Decision:
     """The decision that may be carried out: the model's, corrected where the words are plain, or `Blocked`."""
-    return zalo.after(event, decision) if event.type == prompt.MESSAGE_V1 else voice.after(event, decision)
+    return zalo.after(event, decision) if event.type == prompt.ORDER_MESSAGE_V1 else voice.after(event, decision)

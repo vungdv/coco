@@ -14,7 +14,7 @@ from pydantic_evals import Dataset
 
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
-from assistant.prompt import MESSAGE_V1, VN_TZ
+from assistant.prompt import ORDER_MESSAGE_V1, VN_TZ
 from assistant.voice_prompt import COMMAND_V1
 
 CASES = Path(__file__).parent / "cases"
@@ -37,7 +37,12 @@ class ZaloMessage:
 
     def event(self) -> CloudEvent:
         return CloudEvent(
-            specversion="1.0", id="case", source="/evals", type=MESSAGE_V1, time=self.written, data={"text": self.text}
+            specversion="1.0",
+            id="case",
+            source="/evals",
+            type=ORDER_MESSAGE_V1,
+            time=self.written,
+            data={"text": self.text},
         )
 
 

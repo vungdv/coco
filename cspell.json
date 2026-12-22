@@ -1,4 +1,8 @@
 {
   "version": "0.2",
-  "words": ["ollama"]
+  "words": [
+    "ollama",
+    "replyto",
+    "specversion"
+  ]
 }

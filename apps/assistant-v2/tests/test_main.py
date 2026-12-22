@@ -6,7 +6,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant import main
 from assistant.main import INPUT, load_events
-from assistant.prompt import MESSAGE_V1
+from assistant.prompt import ORDER_MESSAGE_V1
 from assistant.turn import question
 from assistant.voice_prompt import COMMAND_V1
 
@@ -17,7 +17,7 @@ def test_the_input_file_holds_events_the_agent_can_read() -> None:
     events = list(load_events(Path(__file__).resolve().parents[1] / INPUT))
 
     assert all(question(e) for e in events)
-    assert {e.type for e in events} == {MESSAGE_V1, COMMAND_V1}
+    assert {e.type for e in events} == {ORDER_MESSAGE_V1, COMMAND_V1}
 
 
 def test_events_are_loaded_in_the_order_of_the_file(tmp_path: Path) -> None:

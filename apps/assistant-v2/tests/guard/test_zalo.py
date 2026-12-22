@@ -6,14 +6,16 @@ import pytest
 from assistant import guard
 from assistant.decision import Blocked, BlockReason, IgnoreMessage, Op, RecordOrder
 from assistant.event import CloudEvent
-from assistant.prompt import MESSAGE_V1
+from assistant.prompt import ORDER_MESSAGE_V1
 
 MONDAY = datetime.fromisoformat("2026-11-23T09:15:00+07:00")
 TUESDAY = date(2026, 11, 24)
 
 
 def message(text: str) -> CloudEvent:
-    return CloudEvent(specversion="1.0", id="m", source="/test", type=MESSAGE_V1, time=MONDAY, data={"text": text})
+    return CloudEvent(
+        specversion="1.0", id="m", source="/test", type=ORDER_MESSAGE_V1, time=MONDAY, data={"text": text}
+    )
 
 
 @pytest.mark.parametrize(

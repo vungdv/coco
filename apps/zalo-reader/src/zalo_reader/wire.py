@@ -3,7 +3,9 @@ the JSON Schema file in `contracts/` (ADR-0027); the tests check every event bui
 
 - `intake.zalo.message.v1`, to `inbox.zalo`: `id` is `<conversation key>/<message key>`; `source` is
   `/channels/zalo/<conversation key>`, percent-encoded as one path segment (never the group's title); `time` is when the
-  customer sent it; `subject` is `zalo:<sender id>`, absent for own messages and unknown senders.
+  customer sent it; `subject` is `zalo:<sender id>`, absent for own messages and unknown senders. `data.chat` says
+  whether the chat is a group or a private chat, and holds its title when Zalo Web shows one; the title stays in
+  `data`, never in an attribute.
 """
 
 from __future__ import annotations
@@ -33,6 +35,13 @@ def check_message(m: Message) -> None:
         raise ValueError("the time a message was sent has no UTC offset")
 
 
+def chat_of(m: Message) -> dict[str, str]:
+    chat = {"kind": "group" if m.is_group else "private"}
+    if m.chat:
+        chat["name"] = m.chat
+    return chat
+
+
 def message_event(m: Message, traceparent: str) -> dict[str, Any]:
     check_message(m)
     event: dict[str, Any] = {
@@ -43,7 +52,7 @@ def message_event(m: Message, traceparent: str) -> dict[str, Any]:
         "datacontenttype": "application/json",
         "time": m.sent_at.isoformat(),
         "traceparent": traceparent,
-        "data": {"text": m.text, "sender": m.sender, "is_self": m.is_self},
+        "data": {"text": m.text, "sender": m.sender, "is_self": m.is_self, "chat": chat_of(m)},
     }
     if m.sender_id:
         event["subject"] = f"zalo:{m.sender_id}"

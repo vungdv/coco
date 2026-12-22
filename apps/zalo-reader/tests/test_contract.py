@@ -35,11 +35,21 @@ def msg(**kw) -> Message:
         "text": "mai 2 phần",
         "sent_at": datetime(2026, 12, 13, 9, 30, tzinfo=VN_TZ),
         "sender_id": "42",
+        "is_group": True,
     }
     return Message(**(base | kw))
 
 
-@pytest.mark.parametrize("m", [msg(), msg(sender_id="", is_self=True), msg(key="a%2Fb/1_2", text="ít cơm")])
+@pytest.mark.parametrize(
+    "m",
+    [
+        msg(),
+        msg(sender_id="", is_self=True),
+        msg(key="a%2Fb/1_2", text="ít cơm"),
+        msg(key="u42/1_2", chat="Mai", is_group=False),
+        msg(chat=""),
+    ],
+)
 def test_given_a_message_then_its_event_is_valid_by_the_schema(m):
     """Risk: the reader publishes an event that breaks the published schema."""
     MESSAGE.validate(message_event(m, new_traceparent()))
@@ -50,11 +60,39 @@ def test_given_an_example_then_it_is_valid_by_the_schema(name):
     MESSAGE.validate(json.loads((CONTRACTS / "examples" / f"{name}.json").read_text()))
 
 
-def test_given_a_message_then_the_event_carries_the_zalo_attributes_and_never_the_title():
-    """Risk: a renamed group changes the source, or its title (with names in it) reaches the queue."""
+def test_given_a_message_then_the_event_carries_the_zalo_attributes_and_never_the_title_in_them():
+    """Risk: a renamed group changes the source, or its title (with names in it) reaches an attribute the queue
+    reads."""
     e = message_event(msg(key="g 1/a?b/1765593000000_42"), "00-" + "1" * 32 + "-" + "2" * 16 + "-01")
     assert e["source"] == "/channels/zalo/g%201%2Fa%3Fb" and e["subject"] == "zalo:42"
     assert "Bếp" not in json.dumps({k: v for k, v in e.items() if k != "data"})
+
+
+@pytest.mark.parametrize(
+    ("is_group", "chat", "expected"),
+    [
+        (True, "Bếp", {"kind": "group", "name": "Bếp"}),
+        (False, "Mai", {"kind": "private", "name": "Mai"}),
+        (True, "", {"kind": "group"}),
+    ],
+)
+def test_given_a_group_or_private_chat_then_the_event_says_which_with_the_chat_name(is_group, chat, expected):
+    """Risk: the Assistant cannot tell a group's message from a private one, or which group it came from."""
+    assert message_event(msg(is_group=is_group, chat=chat), new_traceparent())["data"]["chat"] == expected
+
+
+def test_given_an_event_from_before_data_chat_then_it_is_still_valid():
+    """Risk: adding data.chat breaks the events already in the queue, or a consumer's own v1 events."""
+    old = json.loads((CONTRACTS / "examples" / "message.json").read_text())
+    del old["data"]["chat"]
+    MESSAGE.validate(old)
+
+
+def test_given_a_chat_that_is_neither_group_nor_private_then_the_schema_rejects_it():
+    """Risk: a schema that accepts any kind lets a typo through to the Assistant."""
+    bad = json.loads((CONTRACTS / "examples" / "message.json").read_text())
+    bad["data"]["chat"] = {"kind": "channel", "name": "Bếp"}
+    assert not MESSAGE.is_valid(bad)
 
 
 def test_given_an_own_message_then_it_has_no_subject():

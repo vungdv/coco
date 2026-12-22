@@ -24,12 +24,13 @@ class Message:
     """One Zalo text message. `key` is the Zalo message key, the idempotency key end to end."""
 
     key: str
-    chat: str
+    chat: str  # the chat's title as Zalo Web shows it: the group's name, or the contact's in a private chat; "" unknown
     sender: str  # display name; "" when only a numeric uid is known
     is_self: bool
     text: str = field(repr=False)  # never logged
     sent_at: datetime  # tz-aware, Asia/Ho_Chi_Minh, always known
     sender_id: str = ""  # Zalo user id of the sender: stable when the display name changes; "" when unknown or own
+    is_group: bool = False  # a group chat; False is a private chat with one person
 
 
 @dataclass(frozen=True)

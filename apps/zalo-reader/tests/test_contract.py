@@ -62,6 +62,14 @@ def test_given_an_own_message_then_it_has_no_subject():
     assert "subject" not in message_event(msg(is_self=True, sender_id=""), new_traceparent())
 
 
-def test_given_a_key_without_a_conversation_then_it_is_refused():
+@pytest.mark.parametrize("key", ["1765593000000_42", "/g8209/1765593000000_42", "g8209/"])
+def test_given_a_key_without_a_conversation_then_it_is_refused(key):
+    """Risk: an event whose id or source breaks the schema reaches the queue."""
     with pytest.raises(ValueError):
-        conversation_key("1765593000000_42")
+        conversation_key(key)
+
+
+def test_given_a_message_whose_time_has_no_offset_then_no_event_is_built():
+    """Risk: an event whose time breaks the schema reaches the queue."""
+    with pytest.raises(ValueError):
+        message_event(msg(sent_at=datetime(2026, 12, 13, 9, 30)), new_traceparent())

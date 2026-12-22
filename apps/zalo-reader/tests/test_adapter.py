@@ -70,6 +70,15 @@ def test_poll_returns_text_oldest_first_and_leaves_out_images_and_empty_bubbles(
     assert [m.key for m in a.poll().messages] == ["g1/1_u1", "g1/2_u1"]  # a re-read emits them again (order-intake 1.2)
 
 
+def test_given_a_bubble_whose_time_no_date_can_hold_when_polled_then_it_is_logged_and_the_others_are_read(caplog):
+    """Risk: one misread bubble stops the reader, or reaches the queue as a message."""
+    a = make(page([raw("1_u1", 1000), raw("2_u1", 0, sent_at_ms=10**18), raw("3_u1", 3000)]))
+    res = a.poll()
+    assert res.state is ReaderStatus.READY
+    assert [m.key for m in res.messages] == ["g1/1_u1", "g1/3_u1"]
+    assert "message_unreadable key=g1/2_u1 reason=time_out_of_range" in caplog.text
+
+
 class ScrollDriver:
     """A virtualized list: each scroll up mounts older messages; the reader sees one window at a time."""
 

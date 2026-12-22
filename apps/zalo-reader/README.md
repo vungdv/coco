@@ -33,7 +33,7 @@ The order board shows the code to signed-in staff. If it does not (for example t
 
 Stop with **Ctrl+C**. A message it could not publish is read again at the next start (within `BACKFILL_TIME`); the Assistant's idempotency key makes a message read twice one order line. If Supabase is down, the reader waits and tries again.
 
-The reader puts only messages on the queue. It logs its state when it changes, and again every minute: look for `reader_state state=...` in this program's log; the Assistant does not show it. Section 4 says what each state means.
+The reader puts only messages on the queue. A message it cannot read, such as one whose time is unreadable, is logged as `message_unreadable key=...` and not put on the queue; the reader goes on with the others. It logs its state when it changes, and again every minute: look for `reader_state state=...` in this program's log; the Assistant does not show it. Section 4 says what each state means.
 
 ## 3. Configuration
 
@@ -67,7 +67,7 @@ Message text, the API key and the login QR code are never written to the log.
 | `LOGIN_REQUIRED` | Zalo Web is logged out. The reader stores its QR code (`login_qr_put` in the log) and removes it when the login works. | Scan the stored QR code with the shop's phone (see section 2). If the log says `login_qr_missing`, Zalo changed its login page: a developer task like `SELECTOR_DRIFT`. |
 | `NO_CHAT_OPEN` | No chat is open yet; the reader is opening one. With no chat open and nothing unread the state is `READY`. | Wait a few seconds. |
 | `SELECTOR_DRIFT` | Zalo changed its web page and messages can no longer be read. | Developer task: update `src/zalo_reader/selectors.json` (see section 6). |
-| `BROWSER_FAILED` | The Chrome window could not be reached. It is relaunched up to `BROWSER_MAX_RESTARTS` times, then the reader publishes `BROWSER_FAILED` and exits (the Assistant keeps running). | Close any stuck Chrome window of the assistant and run `./start.sh` again in the reader's folder. |
+| `BROWSER_FAILED` | The Chrome window could not be reached. It is relaunched up to `BROWSER_MAX_RESTARTS` times, then the reader logs `BROWSER_FAILED` and exits (the Assistant keeps running). | Close any stuck Chrome window of the assistant and run `./start.sh` again in the reader's folder. |
 
 
 ### Telemetry

@@ -1,8 +1,9 @@
 """ZaloReader: polls Zalo Web on its own thread and publishes to the event queue, the one thing it talks to.
 
-Publishes each new text message once per run to `inbox.zalo`, and nothing else. Logs its state on every change and
-again every `state_repeat_seconds` (preorder 8.2). Gives up, with a fatal state, only when the browser cannot be
-relaunched; `finished` is then set and the app exits (preorder 8.5). It never reads from the queue.
+Publishes each new text message once per run to `inbox.zalo`, and nothing else: a message that cannot be a valid
+event is logged as `message_unreadable` and never published. Logs its state on every change and again every
+`state_repeat_seconds` (preorder 8.2). Gives up, with a fatal state, only when the browser cannot be relaunched;
+`finished` is then set and the app exits (preorder 8.5). It never reads from the queue.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ from zalo_reader.events import Message, ReaderStatus
 from zalo_reader.ports import EventQueue, PublishAborted
 from zalo_reader.telemetry import NOOP, Telemetry
 from zalo_reader.trace_context import current_traceparent, trace_id
-from zalo_reader.wire import INBOX, message_event
+from zalo_reader.wire import INBOX, check_message, message_event
 
 log = logging.getLogger(__name__)
 
@@ -121,9 +122,15 @@ class ZaloReader:
                 return False
             return True
         for m in result.messages:  # oldest first
-            if m.key not in self._emitted:
-                self._emitted.add(m.key)
-                self._publish_message(m)
+            if m.key in self._emitted:
+                continue
+            self._emitted.add(m.key)  # an unreadable message too: it is logged once per run, not on every poll
+            try:
+                check_message(m)
+            except ValueError as exc:
+                log.warning("message_unreadable key=%s reason=%s", m.key, exc)
+                continue
+            self._publish_message(m)
         return True
 
     def _keep_login_qr(self, state: ReaderStatus) -> None:

@@ -1,4 +1,4 @@
-"""What the model is told: how to read one Zalo message, and which tool to call for it."""
+"""What the model is told: how to read one Zalo message, and which answer to give for it."""
 
 from datetime import date, timedelta
 from zoneinfo import ZoneInfo
@@ -46,8 +46,8 @@ def system_prompt(event: CloudEvent) -> str:
 You read ONE chat message posted in the Zalo group of a Vietnamese home kitchen (Bếp Phương Bắc) and decide whether \
 it is a PRE-ORDER: a customer asking the kitchen to prepare food for them, or to change their pre-order.
 
-Always answer by calling exactly one tool: record_order for a pre-order, a change to one or a wish \
-about the meal (op "note"), ignore_message for anything else.
+Always give exactly one answer: record_order for a pre-order, a change to one or a wish about the meal \
+(op "note"), ignore_message for anything else.
 
 The message was written on {today.isoformat()} ({WEEKDAYS[today.weekday()]}), Asia/Ho_Chi_Minh. Call this day \
 "today". Resolve day words against it, never against any other day. Words may be written with or without Vietnamese \

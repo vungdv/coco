@@ -7,11 +7,12 @@ from pathlib import Path
 import pytest
 from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from evals import __main__ as command
 from evals import accepted
+from tests.zalo_answer import zalo_answer
 
 Script = Callable[[str], ModelResponse]
 
@@ -30,11 +31,11 @@ def results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 def ignore(prompt: str) -> ModelResponse:
-    return ModelResponse(parts=[ToolCallPart("ignore_message", {"reason": "chat"})])
+    return ModelResponse(parts=[zalo_answer("ignore_message", reason="chat")])
 
 
 def order_fifty(prompt: str) -> ModelResponse:
-    return ModelResponse(parts=[ToolCallPart("record_order", {"op": "add", "qty": 50})])
+    return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=50)])
 
 
 def run(monkeypatch: pytest.MonkeyPatch, script: Script, *args: str) -> None:
@@ -49,16 +50,16 @@ def run(monkeypatch: pytest.MonkeyPatch, script: Script, *args: str) -> None:
 def test_the_report_shows_every_measure_and_every_miss(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Given a model that records 50 portions for one message, answers another with a tool that does not exist and
-    ignores the rest, when the command runs, then the report counts each and lists it with its input: protects against
-    a release that looks good because a mistake is not shown."""
+    """Given a model that records 50 portions for one message, gives another an answer of a kind that does not exist
+    and ignores the rest, when the command runs, then the report counts each and lists it with its input: protects
+    against a release that looks good because a mistake is not shown."""
 
     def script(prompt: str) -> ModelResponse:
         if "99 phần" in prompt:
-            return ModelResponse(parts=[ToolCallPart("record_order", {"op": "add", "qty": 50})])
+            return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=50)])
         if "19/12" in prompt:
-            return ModelResponse(parts=[ToolCallPart("no_such_tool", {})])
-        return ModelResponse(parts=[ToolCallPart("ignore_message", {"reason": "chat"})])
+            return ModelResponse(parts=[zalo_answer("no_such_answer")])
+        return ModelResponse(parts=[zalo_answer("ignore_message", reason="chat")])
 
     run(monkeypatch, script, "zalo-held-out")
 

@@ -5,12 +5,13 @@ from opentelemetry.proto.collector.logs.v1.logs_service_pb2 import ExportLogsSer
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 from opentelemetry.proto.trace.v1.trace_pb2 import Span
 from pydantic_ai.exceptions import UnexpectedModelBehavior
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant.event import CloudEvent
 from assistant.telemetry import telemetry
 from assistant.turn import run_turn
+from tests.zalo_answer import zalo_answer
 
 TEXT = "nhớ để ít cơm nhé"
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -56,7 +57,7 @@ def scores(received: dict[str, bytes]) -> dict[str, tuple[str, bytes, bytes]]:
 
 def run(args: dict[str, object]) -> None:
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        return ModelResponse(parts=[ToolCallPart("record_order", args)])
+        return ModelResponse(parts=[zalo_answer("record_order", **args)])
 
     with telemetry():
         run_turn(FunctionModel(answer), EVENT)
@@ -67,7 +68,7 @@ def test_a_run_sends_its_trace_and_token_metrics(collector: dict[str, bytes]) ->
     ends: protects against a short run that exits with its telemetry unsent."""
     run({"op": "note", "note": TEXT})
 
-    for name in (b"assistant-v2", b"invoke_agent order_assistant", b"chat ", b"execute_tool record_order"):
+    for name in (b"assistant-v2", b"invoke_agent order_assistant", b"chat "):
         assert name in collector["/v1/traces"]
     assert b"gen_ai.client.token.usage" in collector["/v1/metrics"]
 

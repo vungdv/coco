@@ -1,6 +1,6 @@
 """ZaloReader: polls Zalo Web on its own thread and publishes to the event queue, the one thing it talks to.
 
-Publishes each new text message once per run to `inbox.zalo`, and its state to `reader.state` on every change and
+Publishes each new text message once per run to `inbox.zalo`, and nothing else. Logs its state on every change and
 again every `state_repeat_seconds` (preorder 8.2). Gives up, with a fatal state, only when the browser cannot be
 relaunched; `finished` is then set and the app exits (preorder 8.5). It never reads from the queue.
 """
@@ -18,11 +18,11 @@ from opentelemetry.trace import SpanKind
 
 from zalo_reader.adapter import PollResult
 from zalo_reader.browser import BrowserError, Driver
-from zalo_reader.events import Message, ReaderState, ReaderStatus
+from zalo_reader.events import Message, ReaderStatus
 from zalo_reader.ports import EventQueue, PublishAborted
 from zalo_reader.telemetry import NOOP, Telemetry
 from zalo_reader.trace_context import current_traceparent, trace_id
-from zalo_reader.wire import INBOX, READER_STATE, message_event, state_event
+from zalo_reader.wire import INBOX, message_event
 
 log = logging.getLogger(__name__)
 
@@ -96,9 +96,9 @@ class ZaloReader:
                 self._stopping.wait(self.poll_interval)
         except PublishAborted:
             raise
-        except Exception as exc:  # never die silently: publish the fatal state
+        except Exception as exc:  # never die silently: log the fatal state
             log.exception("reader_crashed error_type=%s", type(exc).__name__)
-            self._publish_state(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+            self._log_state(ReaderStatus.BROWSER_FAILED, fatal=True)
 
     def _open_browser(self) -> None:
         try:
@@ -117,7 +117,7 @@ class ZaloReader:
         self._keep_login_qr(result.state)
         if result.state is ReaderStatus.BROWSER_FAILED:
             if not self._driver.relaunch():
-                self._publish_state(ReaderState(ReaderStatus.BROWSER_FAILED, fatal=True))
+                self._log_state(ReaderStatus.BROWSER_FAILED, fatal=True)
                 return False
             return True
         for m in result.messages:  # oldest first
@@ -149,17 +149,15 @@ class ZaloReader:
         now = self._clock()
         if state != self._state or now - self._state_at >= self._state_repeat:
             self._state, self._state_at = state, now
-            self._publish_state(ReaderState(state))
+            self._log_state(state)
 
     def _publish_message(self, m: Message) -> None:
         with self._publish_span(INBOX) as traceparent:
             self._put(INBOX, message_event(m, traceparent))
             log.info("event_put id=%s trace_id=%s", m.key, trace_id(traceparent))
 
-    def _publish_state(self, s: ReaderState) -> None:
-        with self._publish_span(READER_STATE) as traceparent:
-            self._put(READER_STATE, state_event(s, traceparent))
-            log.info("reader_state_put state=%s fatal=%s trace_id=%s", s.state.value, s.fatal, trace_id(traceparent))
+    def _log_state(self, state: ReaderStatus, *, fatal: bool = False) -> None:
+        log.info("reader_state state=%s fatal=%s", state.value, fatal)
 
     @contextmanager
     def _publish_span(self, queue: str) -> Iterator[str]:

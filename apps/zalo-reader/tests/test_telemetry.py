@@ -78,7 +78,7 @@ def test_given_a_collector_when_a_message_is_published_then_its_trace_metrics_an
 
     tid = bytes.fromhex(trace_id(queue.on("inbox.zalo")[0]["traceparent"]))
     assert tid in collector["/v1/traces"]  # the Assistant continues the trace that was sent
-    for name in (b"zalo-reader", b"publish inbox.zalo", b"publish reader.state"):
+    for name in (b"zalo-reader", b"publish inbox.zalo"):
         assert name in collector["/v1/traces"]
     for name in (b"zalo_reader.events.published", b"zalo_reader.publish.duration", b"zalo_reader.poll.duration"):
         assert name in collector["/v1/metrics"]

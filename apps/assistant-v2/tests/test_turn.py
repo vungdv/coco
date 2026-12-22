@@ -160,7 +160,7 @@ def test_day_words_count_from_the_day_in_vietnam_the_message_was_sent() -> None:
 @pytest.mark.parametrize(
     ("event", "named"),
     [
-        (example("reader-state-ready"), "intake.zalo.reader-state.v1"),
+        (example("message", type="intake.zalo.other.v1"), "intake.zalo.other.v1"),
         (example("message", time=None), "intake.zalo.message.v1"),
         (example("message", data={"sender": "Mai"}), "intake.zalo.message.v1"),
         (spoken(data={"delivery_date": "2026-12-21"}), "intake.voice.command.v1"),

@@ -33,7 +33,7 @@ The order board shows the code to signed-in staff. If it does not (for example t
 
 Stop with **Ctrl+C**. A message it could not publish is read again at the next start (within `BACKFILL_TIME`); the Assistant's idempotency key makes a message read twice one order line. If Supabase is down, the reader waits and tries again.
 
-The reader publishes its state when it changes, and again every minute. Look for the state in this program's log (`reader_state_put state=...`); the Assistant does not show it. Section 4 says what each state means.
+The reader puts only messages on the queue. It logs its state when it changes, and again every minute: look for `reader_state state=...` in this program's log; the Assistant does not show it. Section 4 says what each state means.
 
 ## 3. Configuration
 
@@ -74,7 +74,7 @@ Message text, the API key and the login QR code are never written to the log.
 
 With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the reader sends its traces, metrics and logs over [OTLP](https://opentelemetry.io/docs/specs/otlp/). Start the [local stack](../../local/obs/README.md), set the variable to `http://localhost:4318`, restart the reader, and open Grafana (http://localhost:3000, **Explore**). Nothing is sent, and nothing fails, when the variable is unset or the stack is stopped. The service name is `zalo-reader`.
 
-- **Traces**: one trace per event put on the queue, named `publish inbox.zalo` or `publish reader.state`. The event carries that trace's `traceparent`, so the Assistant's work on the message can join it. A failed publish records its error type on the span.
+- **Traces**: one trace per message put on the queue, named `publish inbox.zalo`. The event carries that trace's `traceparent`, so the Assistant's work on the message can join it. A failed publish records its error type on the span.
 - **Metrics**: `zalo_reader.polls` and `zalo_reader.poll.duration` (by the state a poll found), `zalo_reader.events.published` and `zalo_reader.publish.duration` (by queue, and by `error.type` when it failed). A publish's time includes the waits while the queue is out of reach.
 - **Logs**: the lines the console shows, each tied to the trace it was written in.
 
@@ -93,9 +93,9 @@ uv run pytest -m browser      # chat-search scripts in a headless browser
 uv run ruff check . && uv run mypy
 ```
 
-The events the reader publishes are a published contract: `intake.zalo.message.v1` and `intake.zalo.reader-state.v1`, as JSON Schemas with examples in [contracts/](contracts/). The reader's tests check every event it builds against them; the Assistant's tests read the message's. Neither app imports the other.
+The event the reader publishes is a published contract: `intake.zalo.message.v1`, as a JSON Schema with examples in [contracts/](contracts/). The reader's tests check every event it builds against it; the Assistant's tests read the examples. Neither app imports the other.
 
-Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop that publishes, repeated states, exit when the browser is lost), `inbox.py` and `adapter.py` (open the next unread chat, read and backfill it), `browser.py` (`playwright-cli`), `wire.py` (the two events), `ports.py` (the `EventQueue` and `LoginQrStore` ports, the two things the reader talks to), `queue.py` (the Event Queue API behind the first) and `retry.py` (tries a publish again while the queue is out of reach), `login.py` and `qr_store.py` (keep the login QR code in the Zalo Login API while a login is needed; the code is a latest value, so a failed call is dropped, never retried in a loop).
+Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop that publishes messages and logs repeated states, exit when the browser is lost), `inbox.py` and `adapter.py` (open the next unread chat, read and backfill it), `browser.py` (`playwright-cli`), `wire.py` (the message event), `ports.py` (the `EventQueue` and `LoginQrStore` ports, the two things the reader talks to), `queue.py` (the Event Queue API behind the first) and `retry.py` (tries a publish again while the queue is out of reach), `login.py` and `qr_store.py` (keep the login QR code in the Zalo Login API while a login is needed; the code is a latest value, so a failed call is dropped, never retried in a loop).
 
 ### Verifying the unread mark and the strangers' box
 

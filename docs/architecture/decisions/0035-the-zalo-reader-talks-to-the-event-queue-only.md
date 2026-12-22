@@ -1,6 +1,6 @@
 # ADR-0035: The Zalo reader talks to the event queue only
 
-- Status: Accepted
+- Status: Accepted; amended by [ADR-0038](0038-the-zalo-reader-publishes-only-messages.md)
 - Date: 2026-12-20
 - Amends: [ADR-0027](0027-the-zalo-reader-runs-as-its-own-app.md) (the reader hands its events to a Zalo channel that publishes them)
 

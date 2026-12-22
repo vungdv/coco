@@ -1,5 +1,5 @@
-"""Every event the reader publishes against the published JSON Schemas, and every example against its schema
-(ADR-0027, order-intake 2.design.md "Envelope")."""
+"""Every event the reader publishes against the published JSON Schema, and every example against it (ADR-0027,
+order-intake 2.design.md "Envelope")."""
 
 from __future__ import annotations
 
@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from jsonschema import Draft202012Validator
 
-from zalo_reader.events import VN_TZ, Message, ReaderState, ReaderStatus
+from zalo_reader.events import VN_TZ, Message
 from zalo_reader.trace_context import new_traceparent
-from zalo_reader.wire import conversation_key, message_event, state_event
+from zalo_reader.wire import conversation_key, message_event
 
 CONTRACTS = Path(__file__).resolve().parents[1] / "contracts"
 
@@ -24,7 +24,6 @@ def validator(name: str) -> Draft202012Validator:
 
 
 MESSAGE = validator("intake.zalo.message.v1")
-STATE = validator("intake.zalo.reader-state.v1")
 
 
 def msg(**kw) -> Message:
@@ -46,23 +45,9 @@ def test_given_a_message_then_its_event_is_valid_by_the_schema(m):
     MESSAGE.validate(message_event(m, new_traceparent()))
 
 
-@pytest.mark.parametrize("status", list(ReaderStatus))
-@pytest.mark.parametrize("fatal", [False, True])
-def test_given_any_reader_state_then_its_event_is_valid_by_the_schema(status, fatal):
-    STATE.validate(state_event(ReaderState(status, fatal=fatal), new_traceparent()))
-
-
-@pytest.mark.parametrize(
-    "name, v",
-    [
-        ("message", MESSAGE),
-        ("message-own", MESSAGE),
-        ("reader-state-ready", STATE),
-        ("reader-state-browser-failed", STATE),
-    ],
-)
-def test_given_an_example_then_it_is_valid_by_its_schema(name, v):
-    v.validate(json.loads((CONTRACTS / "examples" / f"{name}.json").read_text()))
+@pytest.mark.parametrize("name", ["message", "message-own"])
+def test_given_an_example_then_it_is_valid_by_the_schema(name):
+    MESSAGE.validate(json.loads((CONTRACTS / "examples" / f"{name}.json").read_text()))
 
 
 def test_given_a_message_then_the_event_carries_the_zalo_attributes_and_never_the_title():

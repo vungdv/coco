@@ -1,7 +1,7 @@
 from pathlib import Path
 
 import pytest
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant import main
@@ -11,15 +11,21 @@ from assistant.prompt import ORDER_MESSAGE_V1
 from assistant.turn import question
 from assistant.voice_prompt import COMMAND_V1
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi, events_of
+from tests.zalo_answer import zalo_answer
 
 SAMPLE = Path(__file__).resolve().parent / "data" / "input.jsonl"
 
 
 def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
     """The model's answer: an order for a Zalo message, a command for a spoken one."""
-    if info.output_tools:
-        return ModelResponse(parts=[ToolCallPart("record_order", {"op": "add", "qty": 2, "date": "2026-12-30"})])
+    if is_zalo(info):
+        return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=2, date="2026-12-30")])
     return ModelResponse(parts=[TextPart('{"tool": "kitchen_command", "customer": "Mai", "op": "total", "qty": 4}')])
+
+
+def is_zalo(info: AgentInfo) -> bool:
+    """Whether the turn reads a Zalo message: its instructions name the Zalo group."""
+    return "Zalo group" in (info.instructions or "")
 
 
 @pytest.fixture
@@ -68,12 +74,12 @@ def test_the_sample_events_are_events_the_agent_can_read() -> None:
 def test_an_answer_that_is_no_decision_is_printed_and_the_run_goes_on(
     api: FakeEventQueueApi, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Given a model that answers Zalo messages in plain text instead of with a tool, when the command runs, then each
-    gets "no usable answer" as the evals grade it, is removed, and the events behind it are still decided: protects the
-    queue from a message the model never answers, which would stop every later run."""
+    """Given a model that answers Zalo messages in plain text instead of in the JSON schema, when the command runs, then
+    each gets "no usable answer" as the evals grade it, is removed, and the events behind it are still decided: protects
+    the queue from a message the model never answers, which would stop every later run."""
 
     def text_for_messages(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        return ModelResponse(parts=[TextPart("Dạ em ghi rồi ạ")]) if info.output_tools else answer(messages, info)
+        return ModelResponse(parts=[TextPart("Dạ em ghi rồi ạ")]) if is_zalo(info) else answer(messages, info)
 
     monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(text_for_messages))
 

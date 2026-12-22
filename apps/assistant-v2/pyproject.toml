@@ -21,6 +21,7 @@ dev = [
     "pytest>=8",
     "ruff>=0.6",
     "mypy>=1.11",
+    "httpx2>=2.18",
 ]
 
 [build-system]

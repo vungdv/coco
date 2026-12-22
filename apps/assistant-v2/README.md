@@ -48,8 +48,10 @@ The event's `type` decides what the model is asked:
 
 | `type` | Who makes the event | Prompt | The model answers with |
 |---|---|---|---|
-| `intake.zalo.message.v1` | The Zalo reader ([schema](../zalo-reader/contracts/intake.zalo.message.v1.schema.json)) | [prompt.py](src/assistant/prompt.py) | A call to `record_order` or `ignore_message` |
+| `intake.zalo.message.v1` | The Zalo reader ([schema](../zalo-reader/contracts/intake.zalo.message.v1.schema.json)) | [prompt.py](src/assistant/prompt.py) | A JSON object: `record_order` or `ignore_message` |
 | `intake.voice.command.v1` | The database, when the chef speaks ([`send_voice_command`](../../supabase/migrations/20261218010000_voice_command_queue.sql)) | [voice_prompt.py](src/assistant/voice_prompt.py) | A JSON object: `kitchen_command` or `not_a_command` |
+
+Ollama holds each answer to the JSON schema of its form, so the model cannot write a value outside the lists, such as a reason the code does not know. For a Zalo message the schema is also in the instructions, because Ollama does not show it to the model.
 
 In a Zalo message, day words such as "mai" (tomorrow) count from the event's `time`, not from the day of the run. For a spoken command, the model sees only the words, never the day's customers that the event also lists. It could "correct" a misheard name to the wrong person.
 
@@ -80,9 +82,9 @@ The guard also corrects an answer when the words are plain: the day always comes
 
 ## See what a run did
 
-Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the model call, its time and tokens, and the tool it chose for a Zalo message), its token counts and its scores. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the model call, its time and tokens), its token counts and its scores. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
 
-The words of a message or command are never sent, so a trace shows which tool was called but not with what values. An error is sent with its type only.
+The words of a message or command are never sent, and neither is the model's answer. The `outcome` score says what the turn decided. An error is sent with its type only.
 
 ### Scores
 

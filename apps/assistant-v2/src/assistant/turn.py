@@ -3,9 +3,10 @@
 from opentelemetry import context, trace
 from opentelemetry.trace import StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-from pydantic_ai import Agent, NativeOutput, ToolOutput
+from pydantic_ai import Agent, NativeOutput
 from pydantic_ai.models import Model
 from pydantic_ai.output import OutputSpec
+from pydantic_ai.profiles import DEFAULT_PROMPTED_OUTPUT_TEMPLATE
 
 from assistant import guard, prompt, voice_prompt
 from assistant.decision import Decision
@@ -19,8 +20,12 @@ def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision]]:
     of event has its own. Raises ValueError for an event the agent cannot read."""
     match event.type:
         case prompt.ORDER_MESSAGE_V1:
-            tools = [ToolOutput(record_order, name="record_order"), ToolOutput(ignore_message, name="ignore_message")]
-            return prompt.system_prompt(event), prompt.user_prompt(event), tools
+            # Ollama holds the answer to the schema as it is written, so a reason or an op outside the lists cannot
+            # come out. It does not show the model the schema: the template puts it in the instructions.
+            answer: NativeOutput[Decision] = NativeOutput(
+                [record_order, ignore_message], template=DEFAULT_PROMPTED_OUTPUT_TEMPLATE
+            )
+            return prompt.system_prompt(event), prompt.user_prompt(event), answer
         case voice_prompt.COMMAND_V1:
             return voice_prompt.SYSTEM_PROMPT, voice_prompt.user_prompt(event), NativeOutput(voice_answer)
         case _:

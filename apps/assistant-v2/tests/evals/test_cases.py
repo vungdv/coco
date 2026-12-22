@@ -33,7 +33,7 @@ def test_the_prompt_quotes_no_case(name: str) -> None:
     same: protects against a score that shows memory instead of understanding."""
     quoted = []
     for case in load(name).cases:
-        instructions, _, _ = question(case.inputs.event())
+        instructions, *_ = question(case.inputs.event())
         if plain(case.inputs.words) in {plain(q) for q in re.findall(r'"([^"]+)"', instructions)}:
             quoted.append(f"{case.name}: {case.inputs.words}")
 

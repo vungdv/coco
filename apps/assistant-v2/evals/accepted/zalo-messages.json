@@ -1,6 +1,6 @@
 {
   "model": "qwen2.5:7b-instruct",
-  "asked": "75640f3d9999ce4ca71d13029b431d4414f7ae8049ada90b9d9fc1ed1c4df176",
+  "asked": "fcaf7fd8ba0539213f198f538d1fda3ced421ca526ff874a1e39579306945bfc",
   "answers": {
     "message-001": {"inputs": {"text": "Mai đặt 2 phần, ship nhé", "written": "2026-11-23T09:15:00+07:00"}, "answer": {"record_order": {"op": "add", "qty": 2, "date": "2026-11-24"}}},
     "message-002": {"inputs": {"text": "đặt cơm", "written": "2026-11-23T09:15:00+07:00"}, "answer": {"record_order": {"op": "add", "qty": 1}}},

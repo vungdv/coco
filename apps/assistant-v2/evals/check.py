@@ -8,7 +8,7 @@ import argparse
 import subprocess
 import sys
 
-from assistant.main import model_from_env
+from assistant.cli import model_from_env
 from evals.accepted import ACCEPTED, Accepted, fingerprint, load_accepted
 from evals.cases import SETS, load
 from evals.compare import compare, render

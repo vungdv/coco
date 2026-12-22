@@ -13,14 +13,14 @@ from datetime import date
 from functools import partial
 
 from assistant.decision import BlockReason
-from assistant.guard.calendar import (
+from assistant.vietnamese.calendar import (
     check_range,
     day_month,
     day_of_month,
     next_weekday,
     plus_days,
 )
-from assistant.guard.words import forms
+from assistant.vietnamese.words import forms
 
 WEEKDAYS = {  # date.weekday()
     **{w: 0 for w in forms("hai", "2")},

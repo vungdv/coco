@@ -2,11 +2,10 @@ from datetime import datetime
 
 import pytest
 
-from assistant import guard
 from assistant.decision import Blocked, BlockReason, KitchenCommand, NotACommand, VoiceOp
 from assistant.event import CloudEvent
-from assistant.guard.voice import numbers
-from assistant.voice_prompt import COMMAND_V1
+from assistant.voice import COMMAND_V1, guard
+from assistant.voice.guard import numbers
 
 SATURDAY = datetime.fromisoformat("2026-11-28T10:00:00+07:00")
 

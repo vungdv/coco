@@ -8,7 +8,7 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
 
 from assistant.event import CloudEvent
-from assistant.event_queue import EventQueue
+from assistant.queue.client import EventQueue
 from assistant.telemetry import telemetry
 from assistant.turn import run_turn
 

@@ -4,12 +4,12 @@ import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from assistant import main
+from assistant import cli
 from assistant.event import CloudEvent
-from assistant.event_queue import EventQueue
-from assistant.prompt import ORDER_MESSAGE_V1
+from assistant.queue.client import EventQueue
 from assistant.turn import question
-from assistant.voice_prompt import COMMAND_V1
+from assistant.voice import COMMAND_V1
+from assistant.zalo import ORDER_MESSAGE_V1
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi, events_of
 from tests.zalo_answer import zalo_answer
 
@@ -35,7 +35,7 @@ def api(monkeypatch: pytest.MonkeyPatch) -> FakeEventQueueApi:
     for event in events_of(SAMPLE):
         api.publish("inbox.voice" if event["type"] == COMMAND_V1 else "inbox.zalo", event)
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
-    monkeypatch.setattr(main, "queue_from_env", lambda: EventQueue(SUPABASE_URL, API_KEY, http=api.client()))
+    monkeypatch.setattr(cli, "queue_from_env", lambda: EventQueue(SUPABASE_URL, API_KEY, http=api.client()))
     return api
 
 
@@ -48,9 +48,9 @@ def test_the_command_prints_a_decision_for_each_waiting_event_and_removes_it(
     """Given spoken commands and Zalo messages waiting in the queue, when the command runs, then it prints one line for
     each, the spoken commands first, says which were blocked, and leaves the queue empty: protects against a run that
     decides and shows nothing, makes the chef wait behind messages, or hands the same event out again."""
-    monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
+    monkeypatch.setattr(cli, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
 
-    main.main()
+    cli.main()
 
     printed = capsys.readouterr().out.splitlines()
     assert len(printed) == len(events_of(SAMPLE))
@@ -81,9 +81,9 @@ def test_an_answer_that_is_no_decision_is_printed_and_the_run_goes_on(
     def text_for_messages(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[TextPart("Dạ em ghi rồi ạ")]) if is_zalo(info) else answer(messages, info)
 
-    monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(text_for_messages))
+    monkeypatch.setattr(cli, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(text_for_messages))
 
-    main.main()
+    cli.main()
 
     printed = capsys.readouterr().out.splitlines()
     assert printed[7:] == ["no usable answer: UnexpectedModelBehavior"] * 4
@@ -97,9 +97,9 @@ def test_an_event_of_a_type_the_agent_does_not_read_is_printed_and_removed(
     and the events behind it are still decided: protects the inbox from an event that would stop every later run."""
     unknown = events_of(SAMPLE)[0] | {"id": "unknown", "type": "intake.fax.page.v1"}
     api.queues["inbox.voice"].insert(0, {"seq": 0, "lease": None, "event": unknown})
-    monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
+    monkeypatch.setattr(cli, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
 
-    main.main()
+    cli.main()
 
     printed = capsys.readouterr().out.splitlines()
     assert printed[:2] == ["no usable answer: ValueError", "kitchen_command: customer='Mai' op=total qty=4"]
@@ -113,11 +113,11 @@ def test_an_event_whose_turn_fails_stays_in_the_queue(api: FakeEventQueueApi, mo
     def fail(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         raise RuntimeError("the model is down")
 
-    monkeypatch.setattr(main, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(fail))
+    monkeypatch.setattr(cli, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(fail))
     waiting = len(api.queues["inbox.voice"])
 
     with pytest.raises(RuntimeError, match="the model is down"):
-        main.main()
+        cli.main()
 
     assert len(api.queues["inbox.voice"]) == waiting
 
@@ -131,4 +131,4 @@ def test_a_missing_supabase_setting_stops_the_command_and_names_it(monkeypatch: 
     monkeypatch.delenv(unset)
 
     with pytest.raises(SystemExit, match=f"^set {unset}$"):
-        main.queue_from_env()
+        cli.queue_from_env()

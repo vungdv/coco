@@ -9,9 +9,9 @@ from dataclasses import replace
 
 from assistant.decision import Blocked, BlockReason, Decision, Op, RecordOrder
 from assistant.event import CloudEvent
-from assistant.guard.day_words import NUMBER_WORDS, Resolution, resolve
-from assistant.guard.words import REPLY_WORDS, forms, tokens
-from assistant.prompt import text_and_day
+from assistant.vietnamese.day_words import NUMBER_WORDS, Resolution, resolve
+from assistant.vietnamese.words import REPLY_WORDS, forms, tokens
+from assistant.zalo import text_and_day
 
 MAX_DAYS_AHEAD = 31  # preorder 3.5: "28/11" written in December is a past date, not next year
 MAX_QTY = 99  # a larger number is a phone number or an address, not portions

@@ -6,10 +6,7 @@ suất", and only the first ran.
 """
 
 from assistant.event import CloudEvent
-
-# The database makes this event when the chef speaks to the board: `send_voice_command` in
-# supabase/migrations/20261218010000_voice_command_queue.sql
-COMMAND_V1 = "intake.voice.command.v1"
+from assistant.voice import COMMAND_V1
 
 SYSTEM_PROMPT = """\
 You read ONE short command that the CHEF of a Vietnamese home kitchen spoke to the kitchen's order screen. It was \

@@ -4,7 +4,7 @@ from datetime import date
 
 import pytest
 
-from assistant.guard.day_words import resolve
+from assistant.vietnamese.day_words import resolve
 
 MON = date(2026, 11, 23)
 D = date.fromisoformat

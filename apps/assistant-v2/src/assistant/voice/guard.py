@@ -12,9 +12,9 @@ from datetime import date
 
 from assistant.decision import Blocked, Decision, KitchenCommand, VoiceOp
 from assistant.event import CloudEvent
-from assistant.guard.day_words import resolve
-from assistant.guard.words import REPLY_WORDS, forms, plain, tokens
-from assistant.prompt import VN_TZ
+from assistant.vietnamese import VN_TZ
+from assistant.vietnamese.day_words import resolve
+from assistant.vietnamese.words import REPLY_WORDS, forms, plain, tokens
 
 MAX_QTY = 99
 TITLES = frozenset({"chị", "anh", "em", "cô", "chú", "bác", "bà", "ông", "bạn"})  # plain "ba" and "chi" are names

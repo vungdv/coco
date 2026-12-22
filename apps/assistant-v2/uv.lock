@@ -33,6 +33,7 @@ name = "assistant"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "httpx2" },
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
     { name = "pydantic" },
@@ -49,6 +50,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx2", specifier = ">=2.18" },
     { name = "opentelemetry-exporter-otlp-proto-http", specifier = ">=1.46" },
     { name = "opentelemetry-sdk", specifier = ">=1.46" },
     { name = "pydantic", specifier = ">=2.12" },

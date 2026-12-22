@@ -1,6 +1,6 @@
 import pytest
 
-from assistant.adapters.event_queue import EventQueue, QueueError
+from assistant.adapters.event_queue import EventQueueClient, QueueError
 from assistant.event import CloudEvent
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi
 
@@ -14,8 +14,8 @@ EVENT = {
 }
 
 
-def queue_of(api: FakeEventQueueApi, key: str = API_KEY) -> EventQueue:
-    return EventQueue(f"{SUPABASE_URL}/", key, http=api.client())
+def queue_of(api: FakeEventQueueApi, key: str = API_KEY) -> EventQueueClient:
+    return EventQueueClient(f"{SUPABASE_URL}/", key, http=api.client())
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------

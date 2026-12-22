@@ -1,37 +1,23 @@
 """The event queue in Supabase (ADR-0026), reached through the Event Queue API: an Edge Function that checks the
 restaurant's API key (supabase/functions/event-queue/openapi.yaml). Nothing here names a restaurant: the key's is the
-only one a call can reach.
-
-`consume` takes the oldest ready event under a lease, and `ack` removes it. An event that is never acked becomes ready
-again when its lease runs out, so a crash loses nothing."""
+only one a call can reach. It implements the port in assistant.event_queue, which says what each call does."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Self
 
 import httpx2
 
 from assistant.event import CloudEvent
+from assistant.event_queue import Delivery
 
 
-@dataclass(frozen=True)
-class Delivery:
-    """An event taken from the queue, with the lease that `ack` gives back."""
-
-    event: CloudEvent
-    seq: int
-    lease: str
-
-
-class EventQueue:
+class EventQueueClient:
     def __init__(self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None) -> None:
         self._http = http or httpx2.Client()
         self._url = f"{supabase_url.rstrip('/')}/functions/v1/event-queue"
         self._headers = {"x-api-key": api_key}
 
     def consume(self, queues: Sequence[str]) -> Delivery | None:
-        """The oldest ready event of the first of `queues` that has one, or None when none has. While the head of a
-        queue is leased, the queues after it are not served."""
         r = self._post("consume", {"queues": list(queues)}, expected=(200, 204))
         if r.status_code == 204:
             return None
@@ -39,7 +25,6 @@ class EventQueue:
         return Delivery(CloudEvent.model_validate(body["event"]), int(body["seq"]), str(body["lease"]))
 
     def ack(self, delivery: Delivery) -> None:
-        """Remove the event. Raises when the lease is no longer held: the event was handed out again, or is gone."""
         self._post("ack", {"seq": delivery.seq, "lease": delivery.lease}, expected=(204,))
 
     def _post(self, path: str, body: dict[str, object], *, expected: tuple[int, ...]) -> httpx2.Response:

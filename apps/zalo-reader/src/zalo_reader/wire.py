@@ -20,12 +20,21 @@ MESSAGE_V1 = "intake.zalo.message.v1"
 def conversation_key(message_key: str) -> str:
     """Zalo Web's key for the group: the prefix of the message key (`<conversation key>/<message key>`)."""
     conv, sep, rest = message_key.rpartition("/")
-    if not sep or not conv or not rest:
+    if not sep or not conv or not rest or conv.startswith("/"):
         raise ValueError("a Zalo message key is <conversation key>/<message key>")
     return conv
 
 
+def check_message(m: Message) -> None:
+    """Raises `ValueError` when `m` cannot be a valid `intake.zalo.message.v1` event; the reason never holds the
+    text."""
+    conversation_key(m.key)
+    if m.sent_at.utcoffset() is None:
+        raise ValueError("the time a message was sent has no UTC offset")
+
+
 def message_event(m: Message, traceparent: str) -> dict[str, Any]:
+    check_message(m)
     event: dict[str, Any] = {
         "specversion": "1.0",
         "id": m.key,

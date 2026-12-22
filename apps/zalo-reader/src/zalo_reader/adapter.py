@@ -201,6 +201,11 @@ class ZaloWebAdapter:
             if raw.sent_at_ms < EARLIEST_MS:  # not emitted, so not queued: read again once the bubble has a time
                 log.warning("time_unknown key=%s", key)
                 continue
+            try:
+                sent_at = datetime.fromtimestamp(raw.sent_at_ms / 1000, VN_TZ)
+            except (OverflowError, OSError, ValueError):  # a time no date can hold: the bubble was misread
+                log.warning("message_unreadable key=%s reason=time_out_of_range", key)
+                continue
             sender = (
                 raw.sender
                 or senders.get(raw.sender_uid)
@@ -214,7 +219,7 @@ class ZaloWebAdapter:
                     sender=sender,
                     is_self=raw.is_self,
                     text=raw.text,
-                    sent_at=datetime.fromtimestamp(raw.sent_at_ms / 1000, VN_TZ),
+                    sent_at=sent_at,
                     sender_id=_sender_id(raw),
                 )
             )

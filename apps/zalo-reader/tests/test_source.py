@@ -82,6 +82,17 @@ def test_given_messages_then_each_is_published_to_the_inbox_once_with_a_trace():
     assert all(e["traceparent"].startswith("00-") for _, e in rec.published)
 
 
+def test_given_a_message_that_cannot_be_a_valid_event_then_it_is_logged_once_and_never_published(caplog):
+    """Risk: a misread message reaches the queue, stops the reader, or fills the log on every poll."""
+    caplog.set_level(logging.WARNING, logger="zalo_reader.source")
+    ready = PollResult(ReaderStatus.READY, [m("g1/a"), m("no-conversation"), m("g1/b")])
+    r, rec = reader([ready, ready])
+    assert r.run_once() and r.run_once()
+    assert rec.message_ids == ["g1/a", "g1/b"]
+    unreadable = [r.getMessage() for r in caplog.records if r.msg.startswith("message_unreadable")]
+    assert len(unreadable) == 1 and "key=no-conversation" in unreadable[0]
+
+
 @pytest.mark.parametrize("status", list(ReaderStatus))
 def test_given_a_poll_with_no_new_message_then_nothing_is_published(status, states):
     """Risk: the queue fills with events that are not messages, as it did with the reader's state every minute."""

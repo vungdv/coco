@@ -7,7 +7,7 @@ from assistant.event import CloudEvent
 
 # The Zalo reader publishes this event and owns its schema:
 # apps/zalo-reader/contracts/intake.zalo.message.v1.schema.json
-MESSAGE_V1 = "intake.zalo.message.v1"
+ORDER_MESSAGE_V1 = "intake.zalo.message.v1"
 VN_TZ = ZoneInfo("Asia/Ho_Chi_Minh")
 
 WEEKDAYS = ["thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật"]  # date.weekday() order
@@ -18,10 +18,10 @@ def text_and_day(event: CloudEvent) -> tuple[str, date]:
     """The customer's words, and the day in Vietnam they were written, which "mai" (tomorrow) counts from. Raises
     ValueError when the event is not a well-formed Zalo message."""
     data = event.data
-    if event.type != MESSAGE_V1 or event.time is None:
-        raise ValueError(f"not an {MESSAGE_V1} event with a time")
+    if event.type != ORDER_MESSAGE_V1 or event.time is None:
+        raise ValueError(f"not an {ORDER_MESSAGE_V1} event with a time")
     if not isinstance(data, dict) or not isinstance(data.get("text"), str):
-        raise ValueError(f"an {MESSAGE_V1} event needs a text")
+        raise ValueError(f"an {ORDER_MESSAGE_V1} event needs a text")
     return data["text"], event.time.astimezone(VN_TZ).date()
 
 

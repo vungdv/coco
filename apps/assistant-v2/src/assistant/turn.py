@@ -16,7 +16,7 @@ def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision]]:
     """What the model is asked about an event: its instructions, the user message and the form of the answer. Each type
     of event has its own. Raises ValueError for an event the agent cannot read."""
     match event.type:
-        case prompt.MESSAGE_V1:
+        case prompt.ORDER_MESSAGE_V1:
             tools = [ToolOutput(record_order, name="record_order"), ToolOutput(ignore_message, name="ignore_message")]
             return prompt.system_prompt(event), prompt.user_prompt(event), tools
         case voice_prompt.COMMAND_V1:
@@ -29,6 +29,7 @@ def run_turn(model: Model, event: CloudEvent) -> Decision:
     """Ask the model about one event, with the guard before and after it. Raises when the event cannot be read, or the
     model's answer cannot be used."""
     instructions, user_message, answer = question(event)
+
     if blocked := guard.before(event):
         return blocked
 

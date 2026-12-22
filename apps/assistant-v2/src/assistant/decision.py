@@ -43,7 +43,8 @@ class RecordOrder:
 class IgnoreMessage:
     """A Zalo message is not a pre-order."""
 
-    reason: IgnoreReason
+    # "other chat" is the guard's own reason, which the model is never offered: a chat the kitchen takes no orders in.
+    reason: IgnoreReason | Literal["other chat"]
 
     def __str__(self) -> str:
         return f"ignore_message: reason={self.reason}"

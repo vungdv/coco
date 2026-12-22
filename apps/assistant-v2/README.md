@@ -63,7 +63,15 @@ To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the
 
 ## The guard
 
-Plain code that decides whether an action is allowed, in the `guard.py` of each kind: [zalo/guard.py](src/assistant/zalo/guard.py) and [voice/guard.py](src/assistant/voice/guard.py), with the Vietnamese words they match in [vietnamese](src/assistant/vietnamese). It runs before the model is asked and again on its answer. What the words do not plainly say is blocked:
+Plain code that decides whether an action is allowed, in the `guard.py` of each kind: [zalo/guard.py](src/assistant/zalo/guard.py) and [voice/guard.py](src/assistant/voice/guard.py), with the Vietnamese words they match in [vietnamese](src/assistant/vietnamese). It runs before the model is asked and again on its answer.
+
+First, a Zalo message must come from a private chat or from the kitchen's group, `Cơm Phương Bắc 😍0962832752` (`KITCHEN_GROUP`). The group name must match exactly. Any other message is ignored without asking the model, and no note for staff is made. That covers a message from another group, one from a group with no name shown, and one that does not say which chat it is from:
+
+```bash
+# ignore_message: reason=other chat
+```
+
+Then, what the words do not plainly say is blocked:
 
 ```bash
 # blocked: reason=several dates date=None
@@ -95,7 +103,7 @@ Every event gets a score for what its decision would do, from [telemetry/scores.
 | `order` | Record or change an order |
 | `note` | Save a note for staff |
 | `several orders` | Leave several orders in one message to staff, who must split them |
-| `ignored` | Nothing: the message is not a pre-order |
+| `ignored` | Nothing: the message is not a pre-order, or comes from a chat the kitchen takes no orders in |
 | `command` | Change one customer's order on the chef's word |
 | `not a command` | Nothing: the chef is told |
 | `blocked` | Nothing: the guard stopped it |

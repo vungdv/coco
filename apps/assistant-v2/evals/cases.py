@@ -17,6 +17,7 @@ from assistant.event import CloudEvent
 from assistant.vietnamese import VN_TZ
 from assistant.voice import COMMAND_V1
 from assistant.zalo import ORDER_MESSAGE_V1
+from assistant.zalo.guard import KITCHEN_GROUP
 
 CASES = Path(__file__).parent / "cases"
 SPOKEN_AT = datetime(2026, 11, 23, 10, tzinfo=VN_TZ)  # every command is for the day on the screen, a Monday
@@ -43,7 +44,7 @@ class ZaloMessage:
             source="/evals",
             type=ORDER_MESSAGE_V1,
             time=self.written,
-            data={"text": self.text},
+            data={"text": self.text, "chat": {"kind": "group", "name": KITCHEN_GROUP}},
         )
 
 

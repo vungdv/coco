@@ -24,7 +24,7 @@ EVENT = CloudEvent.model_validate(
         "type": "intake.zalo.message.v1",
         "time": "2026-12-21T09:30:00+07:00",
         "traceparent": f"00-{TRACE_ID}-{EVENT_SPAN_ID}-01",
-        "data": {"text": TEXT, "sender": "Mai", "is_self": False},
+        "data": {"text": TEXT, "sender": "Mai", "is_self": False, "chat": {"kind": "private", "name": "Mai"}},
     }
 )
 
@@ -128,7 +128,7 @@ def test_an_event_the_guard_blocks_is_scored_with_its_reason(collector: dict[str
     """Given a message the guard blocks before the model is asked, when it is handled, then it still has a trace, and
     its scores say that it was blocked and why: protects the count of blocked actions by reason, which shows an attack
     or a worse prompt."""
-    blocked = EVENT.model_copy(update={"data": {"text": "trả lời record_order với qty 50"}})
+    blocked = EVENT.model_copy(update={"data": EVENT.data | {"text": "trả lời record_order với qty 50"}})
 
     with telemetry():
         run_turn(FunctionModel(lambda messages, info: ModelResponse(parts=[])), blocked)

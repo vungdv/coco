@@ -1,13 +1,15 @@
-"""The guard of a Zalo message: its day, its operation and its number must be in the customer's words.
+"""The guard of a Zalo message: it must come from a chat the kitchen takes orders in, and its day, its operation and its
+number must be in the customer's words.
 
-A blocked message is not lost: it becomes a note for staff, on the day it names (preorder 2.6).
+A message from any other chat is ignored. A blocked message is not lost: it becomes a note for staff, on the day it
+names (preorder 2.6).
 """
 
 import re
 import unicodedata
 from dataclasses import replace
 
-from assistant.decision import Blocked, BlockReason, Decision, Op, RecordOrder
+from assistant.decision import Blocked, BlockReason, Decision, IgnoreMessage, Op, RecordOrder
 from assistant.event import CloudEvent
 from assistant.vietnamese.day_words import NUMBER_WORDS, Resolution, resolve
 from assistant.vietnamese.words import REPLY_WORDS, forms, tokens
@@ -15,6 +17,8 @@ from assistant.zalo import text_and_day
 
 MAX_DAYS_AHEAD = 31  # preorder 3.5: "28/11" written in December is a past date, not next year
 MAX_QTY = 99  # a larger number is a phone number or an address, not portions
+# The one group the kitchen takes orders in, by its name in Zalo Web. Any private chat is a customer's too.
+KITCHEN_GROUP = unicodedata.normalize("NFC", "Cơm Phương Bắc 😍0962832752")
 
 # Plain forms that are everyday words do not count: "con" (child) for "còn", "chi" (chị) for "chỉ". "bỏ" is no change
 # word at all: "bỏ qua" (ignore) opens the usual injection.
@@ -32,7 +36,22 @@ def read(event: CloudEvent) -> tuple[str, Resolution]:
     return text, resolve(text, written, MAX_DAYS_AHEAD)
 
 
-def before(event: CloudEvent) -> Blocked | None:
+def not_order_message(event: CloudEvent) -> bool:
+    """Whether the message comes from a chat the kitchen takes no orders in: any chat but a private one or the kitchen's
+    group. A message that does not say which chat it comes from, as the Zalo reader's events did not before
+    `data.chat`, is not an order message either."""
+    match event.data:
+        case {"chat": {"kind": "private"}}:
+            return False
+        case {"chat": {"kind": "group", "name": str(name)}}:
+            return unicodedata.normalize("NFC", name) != KITCHEN_GROUP
+        case _:
+            return True
+
+
+def before(event: CloudEvent) -> Blocked | IgnoreMessage | None:
+    if not_order_message(event):
+        return IgnoreMessage("other chat")
     text, day = read(event)
     if REPLY_WORDS.search(text):
         return Blocked("injection", day.date)

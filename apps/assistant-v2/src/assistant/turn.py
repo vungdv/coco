@@ -11,7 +11,7 @@ from pydantic_ai.output import OutputSpec
 from pydantic_ai.profiles import DEFAULT_PROMPTED_OUTPUT_TEMPLATE
 
 from assistant import voice, zalo
-from assistant.decision import Blocked, Decision
+from assistant.decision import Blocked, Decision, IgnoreMessage
 from assistant.event import CloudEvent
 from assistant.telemetry.scores import scored
 from assistant.voice import guard as voice_guard
@@ -30,8 +30,9 @@ class Guard(Protocol):
     guesses: what the words do not plainly say is blocked. The rules are those of the current assistant (docs/specs:
     preorder stories 3 and 4, voice-commands story 3)."""
 
-    def before(self, event: CloudEvent) -> Blocked | None:
-        """Why the model must not be asked about this event, or None."""
+    def before(self, event: CloudEvent) -> Blocked | IgnoreMessage | None:
+        """Why the model must not be asked about this event, or None. `Blocked` becomes a note for staff;
+        `IgnoreMessage` changes nothing at all."""
         ...
 
     def after(self, event: CloudEvent, decision: Decision) -> Decision:
@@ -90,8 +91,8 @@ def _decide(model: Model, event: CloudEvent) -> Decision | Exception:
 def _ask(model: Model, event: CloudEvent) -> Decision:
     instructions, user_message, answer, guard = question(event)
 
-    if blocked := guard.before(event):
-        return blocked
+    if stopped := guard.before(event):
+        return stopped
 
     # The agent is the LLM with its prompts and the form of its answer. It runs one turn for one event.
     agent = Agent(model, name="order_assistant", output_type=answer, instructions=instructions, retries=0)

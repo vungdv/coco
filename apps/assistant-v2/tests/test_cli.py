@@ -5,8 +5,8 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant import cli
+from assistant.adapters.event_queue import EventQueue
 from assistant.event import CloudEvent
-from assistant.queue.client import EventQueue
 from assistant.turn import question
 from assistant.voice import COMMAND_V1
 from assistant.zalo import ORDER_MESSAGE_V1

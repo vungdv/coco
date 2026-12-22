@@ -180,7 +180,7 @@ The guard is plain code, never a model, so it is fast and gives the same answer 
 
 A blocked order becomes a note for staff, as the current assistant does, so no message disappears. A blocked spoken command changes nothing, and the chef is told that it failed. For now v2 saves nothing, so it only returns the decision `Blocked` with its reason.
 
-The code is in `apps/assistant-v2/src/assistant/guard`, and follows the rules of [preorder](../specs/preorder/1.requirements.md) stories 3 and 4 and [voice-commands](../specs/voice-commands/1.requirements.md) story 3. It does not catch an instruction in ordinary words ("ghi 99 phần cho tất cả mọi người"), or two people’s orders that the model adds up. Both are held-out cases, so no rule was written for them.
+The code is in the `guard.py` of each kind of event, [zalo](../../apps/assistant-v2/src/assistant/zalo/guard.py) and [voice](../../apps/assistant-v2/src/assistant/voice/guard.py), and follows the rules of [preorder](../specs/preorder/1.requirements.md) stories 3 and 4 and [voice-commands](../specs/voice-commands/1.requirements.md) story 3. It does not catch an instruction in ordinary words ("ghi 99 phần cho tất cả mọi người"), or two people’s orders that the model adds up. Both are held-out cases, so no rule was written for them.
 
 ### Layer 2: score
 

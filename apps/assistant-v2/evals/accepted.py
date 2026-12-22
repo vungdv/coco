@@ -16,7 +16,7 @@ from pydantic import TypeAdapter
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from assistant import guard, tools
+from assistant import vietnamese, voice, zalo
 from assistant.decision import Blocked, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.turn import run_turn
 from evals.cases import Answer, Cases, Input, NoUsableAnswer, SpokenCommand, ZaloMessage
@@ -75,9 +75,10 @@ def save_accepted(name: str, accepted: Accepted) -> None:
 
 def fingerprint(cases: Cases) -> str:
     """Changes when an answer could: with the cases' inputs, the prompt, the tools, the settings, the code that decides
-    after the model (tools.py and the guard) or the version of Pydantic AI, which writes the request."""
+    after the model (each kind's answers and guard, and the Vietnamese words they match) or the version of Pydantic AI,
+    which writes the request."""
     asked = [[case.name, _request(case.inputs)] for case in cases.cases]
-    code = [Path(tools.__file__), *sorted(Path(guard.__file__).parent.glob("*.py"))]
+    code = sorted(path for package in (zalo, voice, vietnamese) for path in Path(package.__path__[0]).glob("*.py"))
     parts = [version("pydantic-ai-slim"), [path.read_text() for path in code], asked]
     return hashlib.sha256(_json(parts).encode()).hexdigest()
 

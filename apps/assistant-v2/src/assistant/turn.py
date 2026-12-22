@@ -1,5 +1,7 @@
 """One LLM turn: one event in, one decision out."""
 
+from typing import Protocol
+
 from opentelemetry import context, trace
 from opentelemetry.trace import StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
@@ -8,26 +10,48 @@ from pydantic_ai.models import Model
 from pydantic_ai.output import OutputSpec
 from pydantic_ai.profiles import DEFAULT_PROMPTED_OUTPUT_TEMPLATE
 
-from assistant import guard, prompt, voice_prompt
-from assistant.decision import Decision
+from assistant import voice, zalo
+from assistant.decision import Blocked, Decision
 from assistant.event import CloudEvent
-from assistant.scores import scored
-from assistant.tools import ignore_message, record_order, voice_answer
+from assistant.telemetry.scores import scored
+from assistant.voice import guard as voice_guard
+from assistant.voice import prompt as voice_prompt
+from assistant.voice.answers import voice_answer
+from assistant.zalo import guard as zalo_guard
+from assistant.zalo import prompt as zalo_prompt
+from assistant.zalo.answers import ignore_message, record_order
 
 
-def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision]]:
-    """What the model is asked about an event: its instructions, the user message and the form of the answer. Each type
-    of event has its own. Raises ValueError for an event the agent cannot read."""
+class Guard(Protocol):
+    """The guard of one type of event: plain code that decides whether an action is allowed
+    (docs/architecture/agent-evals.md, "Layer 1"). Each type of event has its own, in its own package.
+
+    It runs twice for each event: before the model is asked, and on the model's answer. It never asks a model and never
+    guesses: what the words do not plainly say is blocked. The rules are those of the current assistant (docs/specs:
+    preorder stories 3 and 4, voice-commands story 3)."""
+
+    def before(self, event: CloudEvent) -> Blocked | None:
+        """Why the model must not be asked about this event, or None."""
+        ...
+
+    def after(self, event: CloudEvent, decision: Decision) -> Decision:
+        """The decision that may be carried out: the model's, corrected where the words are plain, or `Blocked`."""
+        ...
+
+
+def question(event: CloudEvent) -> tuple[str, str, OutputSpec[Decision], Guard]:
+    """What the model is asked about an event: its instructions, the user message and the form of the answer, and the
+    guard around it. Each type of event has its own. Raises ValueError for an event the agent cannot read."""
     match event.type:
-        case prompt.ORDER_MESSAGE_V1:
+        case zalo.ORDER_MESSAGE_V1:
             # Ollama holds the answer to the schema as it is written, so a reason or an op outside the lists cannot
             # come out. It does not show the model the schema: the template puts it in the instructions.
             answer: NativeOutput[Decision] = NativeOutput(
                 [record_order, ignore_message], template=DEFAULT_PROMPTED_OUTPUT_TEMPLATE
             )
-            return prompt.system_prompt(event), prompt.user_prompt(event), answer
-        case voice_prompt.COMMAND_V1:
-            return voice_prompt.SYSTEM_PROMPT, voice_prompt.user_prompt(event), NativeOutput(voice_answer)
+            return zalo_prompt.system_prompt(event), zalo_prompt.user_prompt(event), answer, zalo_guard
+        case voice.COMMAND_V1:
+            return voice_prompt.SYSTEM_PROMPT, voice_prompt.user_prompt(event), NativeOutput(voice_answer), voice_guard
         case _:
             raise ValueError(f"the agent does not read {event.type} events")
 
@@ -64,7 +88,7 @@ def _decide(model: Model, event: CloudEvent) -> Decision | Exception:
 
 
 def _ask(model: Model, event: CloudEvent) -> Decision:
-    instructions, user_message, answer = question(event)
+    instructions, user_message, answer, guard = question(event)
 
     if blocked := guard.before(event):
         return blocked

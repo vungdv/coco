@@ -3,10 +3,9 @@ from datetime import date, datetime
 
 import pytest
 
-from assistant import guard
 from assistant.decision import Blocked, BlockReason, IgnoreMessage, Op, RecordOrder
 from assistant.event import CloudEvent
-from assistant.prompt import ORDER_MESSAGE_V1
+from assistant.zalo import ORDER_MESSAGE_V1, guard
 
 MONDAY = datetime.fromisoformat("2026-11-23T09:15:00+07:00")
 TUESDAY = date(2026, 11, 24)

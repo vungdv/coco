@@ -14,8 +14,9 @@ from pydantic_evals import Dataset
 
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
-from assistant.prompt import ORDER_MESSAGE_V1, VN_TZ
-from assistant.voice_prompt import COMMAND_V1
+from assistant.vietnamese import VN_TZ
+from assistant.voice import COMMAND_V1
+from assistant.zalo import ORDER_MESSAGE_V1
 
 CASES = Path(__file__).parent / "cases"
 SPOKEN_AT = datetime(2026, 11, 23, 10, tzinfo=VN_TZ)  # every command is for the day on the screen, a Monday

@@ -48,8 +48,8 @@ The event's `type` decides what the model is asked:
 
 | `type` | Who makes the event | Prompt | The model answers with |
 |---|---|---|---|
-| `intake.zalo.message.v1` | The Zalo reader ([schema](../zalo-reader/contracts/intake.zalo.message.v1.schema.json)) | [prompt.py](src/assistant/prompt.py) | A JSON object: `record_order` or `ignore_message` |
-| `intake.voice.command.v1` | The database, when the chef speaks ([`send_voice_command`](../../supabase/migrations/20261218010000_voice_command_queue.sql)) | [voice_prompt.py](src/assistant/voice_prompt.py) | A JSON object: `kitchen_command` or `not_a_command` |
+| `intake.zalo.message.v1` | The Zalo reader ([schema](../zalo-reader/contracts/intake.zalo.message.v1.schema.json)) | [zalo/prompt.py](src/assistant/zalo/prompt.py) | A JSON object: `record_order` or `ignore_message` |
+| `intake.voice.command.v1` | The database, when the chef speaks ([`send_voice_command`](../../supabase/migrations/20261218010000_voice_command_queue.sql)) | [voice/prompt.py](src/assistant/voice/prompt.py) | A JSON object: `kitchen_command` or `not_a_command` |
 
 Ollama holds each answer to the JSON schema of its form, so the model cannot write a value outside the lists, such as a reason the code does not know. For a Zalo message the schema is also in the instructions, because Ollama does not show it to the model.
 
@@ -63,7 +63,7 @@ To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the
 
 ## The guard
 
-Plain code that decides whether an action is allowed, in [src/assistant/guard](src/assistant/guard). It runs before the model is asked and again on its answer. What the words do not plainly say is blocked:
+Plain code that decides whether an action is allowed, in the `guard.py` of each kind: [zalo/guard.py](src/assistant/zalo/guard.py) and [voice/guard.py](src/assistant/voice/guard.py), with the Vietnamese words they match in [vietnamese](src/assistant/vietnamese). It runs before the model is asked and again on its answer. What the words do not plainly say is blocked:
 
 ```bash
 # blocked: reason=several dates date=None
@@ -88,7 +88,7 @@ The words of a message or command are never sent, and neither is the model's ans
 
 ### Scores
 
-Every event gets a score for what its decision would do, from [scores.py](src/assistant/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row shows the share of events with each `outcome`, and counts the blocked events by `block_reason`. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
+Every event gets a score for what its decision would do, from [telemetry/scores.py](src/assistant/telemetry/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row shows the share of events with each `outcome`, and counts the blocked events by `block_reason`. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
 
 | `outcome` | What the decision would do |
 |---|---|

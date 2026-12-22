@@ -9,7 +9,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from pydantic_ai import Agent, InstrumentationSettings, UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
-from assistant.main import model_from_env
+from assistant.cli import model_from_env
 from assistant.turn import run_turn
 from evals.accepted import Accepted, Answered, fingerprint, load_accepted, save_accepted
 from evals.cases import SETS, Answer, Input, NoUsableAnswer, load

@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-assistant = "assistant.main:main"
+assistant = "assistant.cli:main"
 
 [dependency-groups]
 dev = [

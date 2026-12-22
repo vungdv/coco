@@ -4,7 +4,7 @@ import pytest
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 
 from assistant.decision import Blocked, Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
-from assistant.scores import Outcome, outcome
+from assistant.telemetry.scores import Outcome, outcome
 
 
 @pytest.mark.parametrize(

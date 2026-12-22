@@ -2,8 +2,8 @@ from datetime import date, datetime
 
 import pytest
 
-from assistant import prompt
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
+from assistant.zalo import prompt
 from evals.accepted import Accepted, Answered, fingerprint
 from evals.cases import About, Answer, Cases, NoUsableAnswer, SpokenCommand, ZaloMessage, load
 from evals.compare import compare, render

@@ -1,7 +1,7 @@
 import pytest
 
+from assistant.adapters.event_queue import EventQueue, QueueError
 from assistant.event import CloudEvent
-from assistant.queue.client import EventQueue, QueueError
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi
 
 EVENT = {

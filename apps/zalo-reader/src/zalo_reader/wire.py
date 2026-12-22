@@ -1,26 +1,20 @@
-"""The two events the reader publishes, as CloudEvents 1.0 objects (structured JSON mode). The published contract is
-the JSON Schema files in `contracts/` (ADR-0027); the tests check every event built here against them.
+"""The event the reader publishes, as a CloudEvents 1.0 object (structured JSON mode). The published contract is
+the JSON Schema file in `contracts/` (ADR-0027); the tests check every event built here against it.
 
 - `intake.zalo.message.v1`, to `inbox.zalo`: `id` is `<conversation key>/<message key>`; `source` is
   `/channels/zalo/<conversation key>`, percent-encoded as one path segment (never the group's title); `time` is when the
   customer sent it; `subject` is `zalo:<sender id>`, absent for own messages and unknown senders.
-- `intake.zalo.reader-state.v1`, to `reader.state`: a new `id` for every state; `time` is when it was published.
 """
 
 from __future__ import annotations
 
-import uuid
-from datetime import datetime
 from typing import Any
 from urllib.parse import quote
 
-from zalo_reader.events import VN_TZ, Message, ReaderState
+from zalo_reader.events import Message
 
 INBOX = "inbox.zalo"
-READER_STATE = "reader.state"
 MESSAGE_V1 = "intake.zalo.message.v1"
-READER_STATE_V1 = "intake.zalo.reader-state.v1"
-READER_SOURCE = "/channels/zalo/reader"
 
 
 def conversation_key(message_key: str) -> str:
@@ -45,16 +39,3 @@ def message_event(m: Message, traceparent: str) -> dict[str, Any]:
     if m.sender_id:
         event["subject"] = f"zalo:{m.sender_id}"
     return event
-
-
-def state_event(s: ReaderState, traceparent: str) -> dict[str, Any]:
-    return {
-        "specversion": "1.0",
-        "id": uuid.uuid4().hex,
-        "source": READER_SOURCE,
-        "type": READER_STATE_V1,
-        "datacontenttype": "application/json",
-        "time": datetime.now(VN_TZ).isoformat(),
-        "traceparent": traceparent,
-        "data": {"state": s.state.value, "fatal": s.fatal},
-    }

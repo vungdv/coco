@@ -9,6 +9,7 @@ from pydantic_ai.providers.ollama import OllamaProvider
 
 from assistant import worker
 from assistant.adapters.event_queue import EventQueueClient
+from assistant.adapters.order_book import OrderBookClient
 from assistant.handler import EventHandler
 from assistant.telemetry import telemetry
 
@@ -20,15 +21,22 @@ def model_from_env() -> OpenAIChatModel:
     )
 
 
-def queue_from_env() -> EventQueueClient:
+def supabase_from_env() -> tuple[str, str]:
+    """The Supabase project and the restaurant's key, which both the queue and the order book are reached with."""
     missing = [k for k in ("SUPABASE_URL", "SUPABASE_API_KEY") if not os.environ.get(k)]
     if missing:
         raise SystemExit(f"set {' and '.join(missing)}")
-    return EventQueueClient(os.environ["SUPABASE_URL"], os.environ["SUPABASE_API_KEY"])
+    return os.environ["SUPABASE_URL"], os.environ["SUPABASE_API_KEY"]
+
+
+def queue_from_env() -> EventQueueClient:
+    return EventQueueClient(*supabase_from_env())
+
+
+def order_book_from_env() -> OrderBookClient:
+    return OrderBookClient(*supabase_from_env())
 
 
 def main() -> None:
-    handler = EventHandler(model_from_env())
-
-    with queue_from_env() as queue, telemetry():
-        worker.run(queue, handler)
+    with queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
+        worker.run(queue, EventHandler(model_from_env(), order_book))

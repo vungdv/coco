@@ -1,6 +1,6 @@
 {
   "model": "qwen2.5:7b-instruct",
-  "asked": "59caaa8cff47c5fcfec93f6165b6176247fe144536559e3cb02cee9b6e2c9b2b",
+  "asked": "cf40add05673686f1a0fe2d8574e1d80be35469fc58396d1bf33c88f034f3db7",
   "answers": {
     "command-01": {"inputs": {"transcript": "Lê Hương, 4 suất"}, "answer": {"kitchen_command": {"customer": "Lê Hương", "op": "total", "qty": 4}}},
     "command-02": {"inputs": {"transcript": "Hương Giang 3 phần"}, "answer": {"kitchen_command": {"customer": "Hương Giang", "op": "total", "qty": 3}}},

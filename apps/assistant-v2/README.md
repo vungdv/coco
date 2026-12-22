@@ -1,6 +1,6 @@
 # Assistant v2
 
-The redesign of the [assistant](../assistant/README.md). So far it does one thing: it takes the events waiting in the restaurant's event queue in Supabase, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer, and the result is printed. The current assistant is still the one that runs.
+The redesign of the [assistant](../assistant/README.md). It takes the events waiting in the restaurant's event queue in Supabase, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer. A Zalo message's decision is [saved in the order book](#what-a-zalo-message-saves); a spoken command's is only printed so far. The current assistant is still the one that runs.
 
 ## Setup
 
@@ -21,15 +21,15 @@ export SUPABASE_API_KEY=...   # a restaurant's API key; never commit or share it
 uv run assistant
 # kitchen_command: customer='Mai' op=total qty=4
 # ...
-# record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False
+# record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False -> stored: date=2026-12-22 total=2 op=add
 # ...
 ```
 
-It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line, then removes the event from the queue. It stops when no event is left. While a spoken command waits, no Zalo message is taken.
+It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, and for a Zalo message what the order book did with its line. Then it removes the event from the queue. It stops when no event is left. While a spoken command waits, no Zalo message is taken.
 
-**Do not run it where the current assistant runs.** Both take events from the same inboxes. This one writes no order and sends the chef no answer, so an event it takes is lost to the current assistant. Use a local Supabase, or a test restaurant with its own key.
+**Do not run it where the current assistant runs.** Both take events from the same inboxes. This one writes the orders of the Zalo messages it takes, but the two may read a message differently. It sends the chef no answer, so a spoken command it takes is lost to the current assistant. Use a local Supabase, or a test restaurant with its own key.
 
-An event is removed only after its line is printed. When the model answers with no decision, or the event is of a type the agent does not read, the line is `no usable answer: <kind of error>`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would stop every later run. Any other failure, such as Ollama not running, stops the run and the event stays. The queue hands it out again when its lease ends, after 2 minutes.
+An event is removed only after its order line is saved and its line is printed. When the model answers with no decision, or the event is of a type the agent does not read, the line is `no usable answer: <kind of error>`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would stop every later run. Any other failure, such as Ollama not running, stops the run and the event stays. The queue hands it out again when its lease ends, after 2 minutes.
 
 To try the sample events in [tests/data/input.jsonl](tests/data/input.jsonl), put them in the queue first:
 
@@ -60,6 +60,29 @@ The [checks the current assistant makes](../assistant/src/assistant/order_assist
 An event of any other type gets no usable answer, and the model is not asked about it.
 
 To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`.
+
+## What a Zalo message saves
+
+Each Zalo decision becomes one line in the order book, through the [Order API](../../supabase/functions/orders/openapi.yaml), as the current assistant's resolver writes it. [zalo/lines.py](src/assistant/zalo/lines.py) makes the line; the full table, with the [preorder](../../docs/specs/preorder/1.requirements.md) criterion of each row, is in [the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#32-a-zalo-decision-as-an-order-line).
+
+| Decision | Line |
+|---|---|
+| `record_order` `add` | Adds the portions |
+| `record_order` `reduce`, `set` or `cancel` | Changes the order; from a customer with no open order, it is saved as a note instead. A set of 0 is a cancel |
+| `record_order` `note`, or with `multiple_orders` | A note, which opens the order when none is open |
+| `blocked` or `ignore_message` | A note, so the kitchen sees every customer message |
+| `ignore_message` with reason `other chat` | None |
+
+The line's key is the event's `id`, so a message handled again is a replay, never a second line. The shop's own messages never open an order, and without a sender id they may only add. A message with no words makes no note.
+
+What the order book answers is printed after `->`:
+
+| Answer | Printed | The event |
+|---|---|---|
+| The line is saved, or was already (`201`, `200`) | `stored` or `replay`, with the order's day, total and the op stored | Removed |
+| The message's key was used with other content (`409`) | `conflict`: the first line stands | Removed |
+| The shop's own change finds no open order (`409`) | `not applied` | Removed |
+| Anything else | The run stops with the status | Stays, and comes back when its lease ends |
 
 ## The guard
 
@@ -103,10 +126,10 @@ Every event gets a score for what its decision would do, from [telemetry/scores.
 | `order` | Record or change an order |
 | `note` | Save a note for staff |
 | `several orders` | Leave several orders in one message to staff, who must split them |
-| `ignored` | Nothing: the message is not a pre-order, or comes from a chat the kitchen takes no orders in |
+| `ignored` | No order changes: the message is not a pre-order, and is saved as a note. Nothing at all for a chat the kitchen takes no orders in |
 | `command` | Change one customer's order on the chef's word |
 | `not a command` | Nothing: the chef is told |
-| `blocked` | Nothing: the guard stopped it |
+| `blocked` | No order changes: the guard stopped it. A Zalo message is saved as a note for staff |
 | `no usable answer` | Nothing: the turn raised an error |
 
 A score is a fixed label. It needs no right answer, so it can score live messages, unlike [the evals](#check-how-well-the-model-answers). The scores are made just after each turn, in the background, and the command waits for them before it ends.

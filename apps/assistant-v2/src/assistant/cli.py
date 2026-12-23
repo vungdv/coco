@@ -1,7 +1,10 @@
-"""Command line: `uv run assistant` handles the events waiting in the restaurant's event queue in Supabase, and stops
-when no event is left. It only sets things up: it reads the settings, makes the real model and adapters, starts
-telemetry, and runs the worker (assistant.worker)."""
+"""Command line: `uv run assistant` handles the events of the restaurant's event queue in Supabase as they come, until
+Ctrl+C, a closed terminal or `kill` stops it after the event in hand (assistant.shutdown). It only sets things up: it
+reads the settings, makes the real model and adapters, catches the signals, starts telemetry, and runs the worker
+(assistant.worker). A crash in native code (SIGSEGV, SIGFPE, SIGABRT, SIGBUS, SIGILL) cannot be handled; faulthandler
+writes the Python traceback of every thread to stderr before the process dies."""
 
+import faulthandler
 import os
 
 from pydantic_ai.models.openai import OpenAIChatModel
@@ -10,6 +13,7 @@ from pydantic_ai.providers.ollama import OllamaProvider
 from assistant import voice, worker, zalo
 from assistant.adapters.event_queue import EventQueueClient
 from assistant.adapters.order_book import OrderBookClient
+from assistant.shutdown import Shutdown
 from assistant.telemetry import telemetry
 from assistant.voice.handler import VoiceHandler
 from assistant.zalo.handler import ZaloHandler
@@ -39,10 +43,15 @@ def order_book_from_env() -> OrderBookClient:
 
 
 def main() -> None:
-    with queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
+    faulthandler.enable()  # first, so a crash during setup also shows where it happened
+    shutdown = Shutdown()
+    # The signals are caught first, so a stop during setup ends the run before it takes an event.
+    with shutdown.on_signals(), queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
         handlers: dict[str, worker.DecisionHandler] = {
             zalo.ORDER_MESSAGE_V1: ZaloHandler(order_book),
             voice.COMMAND_V1: VoiceHandler(),
         }
 
-        worker.run(queue, model_from_env(), order_book, handlers)
+        worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop)
+    if shutdown.signal is not None:
+        raise SystemExit(shutdown.exit_code())

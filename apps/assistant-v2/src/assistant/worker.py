@@ -1,10 +1,12 @@
-"""The loop that delivers the waiting events, one at a time, and removes each once it is handled. It stops when no
-event is left (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.1).
+"""The loop that delivers the waiting events, one at a time, and removes each once it is handled. It runs until it is
+asked to stop: when no event is waiting, it prints "no event" and asks again a second later
+(docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.1).
 
 Handling one event: the agent gives a decision, then the handler of the event's kind carries it out. Each kind has its
 own handler, in its own package (zalo/handler.py, voice/handler.py): a Zalo decision is saved as an order line, and a
 spoken command will also answer the chef. The command line gives each kind its handler."""
 
+import threading
 from collections.abc import Mapping
 from typing import Protocol
 
@@ -20,6 +22,9 @@ from assistant.turn import run_turn
 
 # In priority order, as the current assistant asks: while a spoken command waits, no Zalo message is taken.
 INBOXES = ("inbox.voice", "inbox.zalo")
+
+# How long the loop waits before it asks again, when no event is waiting.
+IDLE_SECONDS = 1.0
 
 
 class DecisionHandler(Protocol):
@@ -49,10 +54,22 @@ def _handle(event: CloudEvent, model: Model, order_book: OrderBook, handlers: Ma
     return str(decision) if done is None else f"{decision} -> {done}"
 
 
-def run(queue: EventQueue, model: Model, order_book: OrderBook, handlers: Mapping[str, DecisionHandler]) -> None:
-    """Handle every waiting event and print its line. The turn reads the order book; the handlers write to it. An event
-    is removed only once it is handled: when handling raises, the run stops and the event comes back when its lease runs
-    out."""
-    while delivery := queue.consume(INBOXES):
+def run(
+    queue: EventQueue,
+    model: Model,
+    order_book: OrderBook,
+    handlers: Mapping[str, DecisionHandler],
+    stop: threading.Event,
+) -> None:
+    """Handle each event as it comes and print its line; when none is waiting, print "no event" and wait. The turn
+    reads the order book; the handlers write to it. An event is removed only once it is handled: when handling raises,
+    the run stops and the event comes back when its lease runs out. Once `stop` is set, the run ends after the event in
+    hand, or at once while it waits."""
+    while not stop.is_set():
+        delivery = queue.consume(INBOXES)
+        if delivery is None:
+            print("no event")
+            stop.wait(IDLE_SECONDS)
+            continue
         print(_handle(delivery.event, model, order_book, handlers))
         queue.ack(delivery)

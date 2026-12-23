@@ -25,7 +25,7 @@ uv run assistant
 # ...
 ```
 
-It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, and for a Zalo message what the order book did with its line. Then it removes the event from the queue. It stops when no event is left. While a spoken command waits, no Zalo message is taken.
+It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, and for a Zalo message what the order book did with its line. Then it removes the event from the queue. When no event is waiting, it prints `no event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
 
 **Do not run it where the current assistant runs.** Both take events from the same inboxes. This one writes the orders of the Zalo messages it takes, but the two may read a message differently. It sends the chef no answer, so a spoken command it takes is lost to the current assistant. Use a local Supabase, or a test restaurant with its own key.
 

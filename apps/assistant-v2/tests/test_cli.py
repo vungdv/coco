@@ -1,3 +1,7 @@
+import os
+import signal
+import subprocess
+import sys
 from pathlib import Path
 
 import httpx2
@@ -22,12 +26,13 @@ ORDER = {"id": "o1", "customer_id": "zalo:42", "delivery_date": "2026-12-22", "q
 
 
 def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """Given a spoken command and a Zalo order waiting in the queue, when the command runs, then the model, queue and
     order book it makes from its settings handle both, the Zalo turn reads the customer's open orders, the order reaches
-    the Order API and the queue is left empty: protects against wiring that leaves out a part, so that each part passes
-    its own tests and the command does nothing."""
+    the Order API and the queue is left empty; and when `kill` comes while the order is being saved, the command acks
+    it and exits with 143 instead of waiting: protects against wiring that leaves out a part, so that each part passes
+    its own tests and the command does nothing, and against a stop that drops the event in hand."""
     api = FakeEventQueueApi()
     sample = events_of(SAMPLE)
     api.publish("inbox.voice", next(e for e in sample if e["type"] == COMMAND_V1))
@@ -36,6 +41,8 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
 
     def order_api(request: httpx2.Request) -> httpx2.Response:
         called.append(request)
+        if request.method == "POST":
+            os.kill(os.getpid(), signal.SIGTERM)  # `kill` while the Zalo line is being saved
         return (
             httpx2.Response(200, json={"orders": []}) if request.method == "GET" else httpx2.Response(201, json=ORDER)
         )
@@ -50,9 +57,12 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     order_book = OrderBookClient(SUPABASE_URL, API_KEY, http=httpx2.Client(transport=httpx2.MockTransport(order_api)))
     monkeypatch.setattr(cli, "order_book_from_env", lambda: order_book)
 
-    cli.main()
+    with pytest.raises(SystemExit) as exit:
+        cli.main()
 
-    assert capsys.readouterr().out.splitlines() == [
+    assert exit.value.code == 128 + signal.SIGTERM
+
+    assert capfd.readouterr().out.splitlines() == [
         "kitchen_command: customer='Mai' op=total qty=4",
         "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
         " -> stored: date=2026-12-22 total=2 op=add",
@@ -74,3 +84,22 @@ def test_a_missing_supabase_setting_stops_the_command_and_names_it(monkeypatch: 
 
     with pytest.raises(SystemExit, match=f"^set {unset}$"):
         cli.queue_from_env()
+
+
+def test_a_crash_in_native_code_prints_where_it_happened() -> None:
+    """Given the command running, when native code crashes (here a read of address 0, as a broken C or Rust extension
+    would), then the process dies with SIGSEGV and stderr holds the Python traceback down to the command: protects
+    against a crash that leaves only "Segmentation fault" and nothing to find its cause with."""
+    crash = "import ctypes\nfrom assistant import cli\ncli.queue_from_env = lambda: ctypes.string_at(0)\ncli.main()\n"
+
+    done = subprocess.run(
+        [sys.executable, "-c", crash],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=os.environ | {"OTEL_SDK_DISABLED": "true"},
+    )
+
+    assert done.returncode == -signal.SIGSEGV
+    assert "Fatal Python error: Segmentation fault" in done.stderr
+    assert 'cli.py", line' in done.stderr and "in main" in done.stderr

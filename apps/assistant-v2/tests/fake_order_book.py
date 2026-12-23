@@ -1,11 +1,12 @@
 """A stand-in for the order book behind the `OrderBook` port. It keeps the rules the handler relies on: a line's key is
 (source, external_id), the same line again is a replay and other content under the key is a conflict, and a change
-with no open order and no fallback is not applied."""
+with no open order and no fallback is not applied. A read answers the open orders it is given, as they stood when the
+message was written, and keeps what it was asked."""
 
 import datetime as dt
 from dataclasses import dataclass, field
 
-from assistant.order_book import AppliedLine, OrderLine
+from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 
 CONFLICT = AppliedLine("conflict")
 
@@ -14,6 +15,12 @@ CONFLICT = AppliedLine("conflict")
 class FakeOrderBook:
     lines: list[OrderLine] = field(default_factory=list)  # every line stored, in order
     totals: dict[tuple[str, dt.date], int] = field(default_factory=dict)  # (customer, day) -> total of an open order
+    open: dict[str, list[OpenOrder]] = field(default_factory=dict)  # customer -> open orders, earliest first
+    reads: list[tuple[str, dt.date, dt.datetime]] = field(default_factory=list)  # (customer, from day, as of)
+
+    def open_orders(self, customer_id: str, from_day: dt.date, as_of: dt.datetime) -> list[OpenOrder]:
+        self.reads.append((customer_id, from_day, as_of))
+        return [o for o in self.open.get(customer_id, []) if o.delivery_date >= from_day]
 
     def add_line(self, line: OrderLine) -> AppliedLine:
         key = (line.customer_id or line.customer_name.lower(), line.delivery_date)

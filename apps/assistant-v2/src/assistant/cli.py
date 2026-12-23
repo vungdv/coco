@@ -45,4 +45,4 @@ def main() -> None:
             voice.COMMAND_V1: VoiceHandler(),
         }
 
-        worker.run(queue, model_from_env(), handlers)
+        worker.run(queue, model_from_env(), order_book, handlers)

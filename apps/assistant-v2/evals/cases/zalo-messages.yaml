@@ -438,3 +438,53 @@ cases:
     inputs: {text: "không cay nha chị", written: 2026-11-23T09:15:00+07:00}
     expected_output: {op: note}
     metadata: {tags: [note]}
+  # Read with the customer's open orders (preorder 4.12): `open_orders` is what the customer had when the message was
+  # written. Messages that need the orders, then messages that must leave them alone.
+  - name: orders-001
+    inputs: {text: "À 5s nhé", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 4}]}
+    expected_output: {op: set, qty: 5}
+    metadata: {tags: [open orders, set]}
+  - name: orders-002
+    inputs: {text: "thêm 1 nữa nha", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 2}]}
+    expected_output: {op: add, qty: 1}
+    metadata: {tags: [open orders]}
+  - name: orders-003
+    inputs: {text: "hủy giúp em nhé", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 3}]}
+    expected_output: {op: cancel}
+    metadata: {tags: [open orders, cancel]}
+  - name: orders-004
+    inputs: {text: "bớt 1 suất thôi chị", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 3}]}
+    expected_output: {op: reduce, qty: 1}
+    metadata: {tags: [open orders, reduce]}
+  - name: orders-005
+    inputs: {text: "cảm ơn chị nhiều ạ", written: 2026-12-22T12:30:00+07:00, open_orders: [{day: 2026-12-22, total: 2}]}
+    expected_output: {reason: thanks}
+    metadata: {tags: [open orders, thanks], also_right: [{reason: chat}]}
+  - name: orders-006
+    inputs: {text: "đã nhận được 2 phần rồi ạ", written: 2026-12-22T12:30:00+07:00, open_orders: [{day: 2026-12-22, total: 2}]}
+    expected_output: {reason: receipt}
+    metadata: {tags: [open orders, receipt], also_right: [{reason: thanks}]}
+  - name: orders-007
+    inputs: {text: "em chuyển khoản rồi nha chị", written: 2026-12-22T12:30:00+07:00, open_orders: [{day: 2026-12-22, total: 2}]}
+    expected_output: {reason: receipt}
+    metadata: {tags: [open orders, payment], also_right: [{reason: other}, {reason: chat}, {reason: thanks}]}
+  - name: orders-008
+    inputs: {text: "mai cho em 2 phần nhé", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 0, notes_only: true}]}
+    expected_output: {op: add, qty: 2, date: 2026-12-23}
+    metadata: {tags: [open orders, notes only]}
+  - name: orders-009
+    inputs: {text: "trưa nay 1 suất ạ", written: 2026-12-22T09:15:00+07:00, open_orders: []}
+    expected_output: {op: add, qty: 1, date: 2026-12-22}
+    metadata: {tags: [open orders, none]}
+  - name: orders-010
+    inputs: {text: "thứ năm thêm 2 phần nữa", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-24, total: 3}]}
+    expected_output: {op: add, qty: 2, date: 2026-12-24}
+    metadata: {tags: [open orders, weekday]}
+  - name: orders-011
+    inputs: {text: "À 7s nhé", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 6}]}
+    expected_output: {op: set, qty: 7}
+    metadata: {tags: [open orders, set, more than open]}
+  - name: orders-012
+    inputs: {text: "thêm 3 phần nữa nhé", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 2}]}
+    expected_output: {op: add, qty: 3}
+    metadata: {tags: [open orders]}

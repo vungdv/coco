@@ -115,7 +115,7 @@ def test_the_fingerprint_changes_with_what_the_model_is_asked(monkeypatch: pytes
     fewer.cases.pop()
     assert fingerprint(fewer) != before
 
-    monkeypatch.setattr(prompt, "system_prompt", lambda event: "Read this message.")
+    monkeypatch.setattr(prompt, "system_prompt", lambda event, orders: "Read this message.")
     assert fingerprint(load("zalo-held-out")) != before
 
 

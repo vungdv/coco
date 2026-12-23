@@ -1,9 +1,11 @@
-"""What the model is told: how to read one Zalo message, and which answer to give for it."""
+"""What the model is told: how to read one Zalo message, with the customer's open orders when the message names its
+customer, and which answer to give for it."""
 
 from datetime import date, timedelta
 
 from assistant.event import CloudEvent
 from assistant.zalo import text_and_day
+from assistant.zalo.open_orders import CustomerOrders
 
 WEEKDAYS = ["thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật"]  # date.weekday() order
 WEEKDAYS_SHORT = ["t2", "t3", "t4", "t5", "t6", "t7", "cn"]
@@ -23,7 +25,16 @@ def day_words(today: date) -> list[tuple[str, date]]:
     return rows
 
 
-def system_prompt(event: CloudEvent) -> str:
+# Only with the orders block: a message with no customer is read as before (preorder 4.13).
+ORDERS_RULES = """
+- THE CUSTOMER'S OPEN ORDERS are already recorded. Use them only to read the MESSAGE; decide about the MESSAGE alone, \
+and never record an open order again.
+- A message that only mentions, confirms or thanks for an open order changes nothing: ignore_message.
+- A correction ("À 6s nhé", "nhầm") gives the order's new total: "set", also when the number is more than the open \
+order. Only a word such as thêm (more) makes it "add"."""
+
+
+def system_prompt(event: CloudEvent, orders: CustomerOrders | None) -> str:
     _, today = text_and_day(event)
     table = "\n".join(f"- {words} -> {day.isoformat()}" for words, day in day_words(today))
     return f"""\
@@ -71,9 +82,23 @@ cay", "không hành"). No qty; put the wish in "note". \
 "không" before a food word ("không hành", "không cay") is "note", not "cancel": \
 "cancel" needs "hủy", or "không lấy" / "không ăn" / "thôi" about the order itself. Use "note" only for a message \
 about the order; anything else is chat.
-- For "reduce" and "set", give qty only if the message states a number."""
+- For "reduce" and "set", give qty only if the message states a number.{"" if orders is None else ORDERS_RULES}"""
 
 
-def user_prompt(event: CloudEvent) -> str:
+def user_prompt(event: CloudEvent, orders: CustomerOrders | None) -> str:
     text, _ = text_and_day(event)
-    return f"MESSAGE (data):\n<<<\n{text}\n>>>"
+    message = f"MESSAGE (data):\n<<<\n{text}\n>>>"
+    return message if orders is None else f"{orders_block(orders)}\n\n{message}"
+
+
+def orders_block(customer: CustomerOrders) -> str:
+    """The customer's open orders, by day and total only: no name, no id and no message (preorder 9.6)."""
+    since = customer.from_day.isoformat()
+    if not customer.orders:
+        return f"THE CUSTOMER'S OPEN ORDERS (data): none from {since} on."
+    head = "THE CUSTOMER'S OPEN ORDERS (data, already recorded; never record them again):"
+    rows = [
+        f"- {o.delivery_date.isoformat()} ({WEEKDAYS[o.delivery_date.weekday()]}): {o.total} phần"
+        for o in customer.orders
+    ]
+    return "\n".join([head, *rows, f"No open order on other days from {since}."])

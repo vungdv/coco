@@ -4,7 +4,7 @@ import pytest
 
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.zalo import prompt
-from evals.accepted import Accepted, Answered, fingerprint
+from evals.accepted import Accepted, Answered, decision_code, fingerprint
 from evals.cases import About, Answer, Cases, NoUsableAnswer, SpokenCommand, ZaloMessage, load
 from evals.compare import compare, render
 
@@ -117,3 +117,13 @@ def test_the_fingerprint_changes_with_what_the_model_is_asked(monkeypatch: pytes
 
     monkeypatch.setattr(prompt, "system_prompt", lambda event: "Read this message.")
     assert fingerprint(load("zalo-held-out")) != before
+
+
+def test_the_code_that_carries_out_a_decision_is_not_in_the_fingerprint() -> None:
+    """Given the modules that save a decision once it is made, when the fingerprint is taken, then they are not in it,
+    and the guards and prompts are: protects a fix to how a line is saved from failing CI until the model is asked
+    again, and still asks again when the code that decides changes."""
+    hashed = {f"{path.parent.name}/{path.name}" for path in decision_code()}
+
+    assert hashed.isdisjoint({"zalo/handler.py", "zalo/lines.py", "voice/handler.py"})
+    assert {"zalo/guard.py", "zalo/prompt.py", "voice/guard.py", "vietnamese/words.py"} <= hashed

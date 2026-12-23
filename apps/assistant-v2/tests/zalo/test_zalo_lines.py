@@ -130,6 +130,12 @@ def test_a_message_from_another_chat_makes_no_line() -> None:
     assert order_line(message("bắp cải 20k/kg"), IgnoreMessage("other chat")) is None
 
 
+def test_a_message_with_no_sender_name_makes_no_line() -> None:
+    """Given a message the guard ignored because it has no sender name, when it becomes a line, then there is none
+    (preorder 5.3): protects the run from a line with no customer name, which the order book refuses every time."""
+    assert order_line(message(), IgnoreMessage("no sender")) is None
+
+
 @pytest.mark.parametrize("decision", [IgnoreMessage("chat"), RecordOrder("note"), Blocked("injection")])
 def test_a_note_with_no_words_makes_no_line(decision: Decision) -> None:
     """Given a blank message that would be a note, when it becomes a line, then there is none (preorder 2.6): protects

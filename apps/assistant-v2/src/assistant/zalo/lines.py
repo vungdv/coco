@@ -2,13 +2,15 @@
 (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.2). Pure: it never calls the order book.
 
 Every customer message makes a line, so the kitchen sees it: what is not an order is a note (preorder 2.4, 2.6). Only a
-message from a chat the kitchen takes no orders in, and a note with no words, make none.
+message the guard ignored, from a chat the kitchen takes no orders in or with no sender name, and a note with no words,
+make none.
 """
 
 import datetime as dt
 from dataclasses import replace
+from typing import get_args
 
-from assistant.decision import Blocked, Decision, IgnoreMessage, RecordOrder
+from assistant.decision import Blocked, Decision, GuardIgnoreReason, IgnoreMessage, RecordOrder
 from assistant.event import CloudEvent
 from assistant.order_book import LineOp, OrderLine
 from assistant.zalo import text_and_day
@@ -19,7 +21,7 @@ MESSAGE_MAX_UNITS = 2000  # the Order API's limit (preorder 2.3), in UTF-16 code
 
 def order_line(event: CloudEvent, decision: Decision) -> OrderLine | None:
     """The line for a Zalo message and the decision about it, or None when it makes no line."""
-    if isinstance(decision, IgnoreMessage) and decision.reason == "other chat":
+    if isinstance(decision, IgnoreMessage) and decision.reason in get_args(GuardIgnoreReason):
         return None
     text, written = text_and_day(event)
     assert event.time is not None  # text_and_day has checked it

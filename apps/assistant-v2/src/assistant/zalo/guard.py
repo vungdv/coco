@@ -1,8 +1,8 @@
 """The guard of a Zalo message: it must come from a chat the kitchen takes orders in, and its day, its operation and its
 number must be in the customer's words.
 
-A message from any other chat is ignored. A blocked message is not lost: it becomes a note for staff, on the day it
-names (preorder 2.6).
+A message from any other chat is ignored, and so is one with no sender name (preorder 5.3). A blocked message is not
+lost: it becomes a note for staff, on the day it names (preorder 2.6).
 """
 
 import re
@@ -49,9 +49,21 @@ def not_order_message(event: CloudEvent) -> bool:
             return True
 
 
+def no_sender(event: CloudEvent) -> bool:
+    """Whether the message has no sender name to save the order under: the Zalo reader sends "" when Zalo shows only
+    the sender's id, and the order book refuses a line with no name."""
+    match event.data:
+        case {"sender": str(name)}:
+            return not name.strip()
+        case _:
+            return True
+
+
 def before(event: CloudEvent) -> Blocked | IgnoreMessage | None:
     if not_order_message(event):
         return IgnoreMessage("other chat")
+    if no_sender(event):
+        return IgnoreMessage("no sender")
     text, day = read(event)
     if REPLY_WORDS.search(text):
         return Blocked("injection", day.date)

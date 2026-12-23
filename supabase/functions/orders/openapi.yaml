@@ -1,17 +1,64 @@
 openapi: 3.1.0
 info:
   title: Order API
-  version: 1.0.0
+  version: 1.1.0
   description: >
     Other systems (the Zalo Order Assistant, the Assistant's voice worker) add one line to a customer's order for a
-    day (docs/specs/order-ledger). Lines are immutable; the order total is the sum of its lines. The pair
-    (source, external_id) is the idempotency key: the same body again is a replay, a different body is a conflict.
+    day, and read a customer's open orders (docs/specs/order-ledger). Lines are immutable; the order total is the sum
+    of its lines. The pair (source, external_id) is the idempotency key: the same body again is a replay, a different
+    body is a conflict.
 servers:
   - url: /functions/v1
 security:
   - apiKey: []
 paths:
   /orders:
+    get:
+      operationId: listOpenOrders
+      summary: Read one customer's open orders from a day on, as they are now or as they stood just before a time.
+      description: >
+        Each open order of the customer in the key's restaurant whose day is `from` or later, earliest day first
+        (order-ledger 11.1). With `placed_before`, each order as it stood just before that time: one that was neither
+        delivered nor deleted before it and had a line placed before it, with the total of those lines (11.2). An order
+        carries no lines, messages or names (11.3). Counts against the key's rate limit, as a write does.
+      parameters:
+        - name: customer_id
+          in: query
+          required: true
+          description: The caller's customer id, as sent in `LineRequest.customer_id` (e.g. zalo:<uid>).
+          schema: { type: string, minLength: 1 }
+        - name: from
+          in: query
+          required: true
+          description: The first delivery day, YYYY-MM-DD in Asia/Ho_Chi_Minh.
+          schema: { type: string, format: date }
+        - name: placed_before
+          in: query
+          required: false
+          description: >
+            RFC 3339 with an explicit offset, percent-encoded (`+` is `%2B`). A line placed at this time or later is
+            not counted. Absent means as the orders are now.
+          schema: { type: string, format: date-time }
+        - name: traceparent
+          in: header
+          required: false
+          description: W3C Trace Context. Its trace id is logged with the request; a new one is made when absent.
+          schema: { type: string, pattern: "^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$" }
+      responses:
+        "200":
+          description: The orders; an empty list when there is none (11.4). Sent with `Cache-Control` `no-store`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OpenOrders" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "405": { $ref: "#/components/responses/Problem" }
+        "422":
+          description: Validation failed (11.5). `fields` names each bad parameter.
+          content:
+            application/problem+json:
+              schema: { $ref: "#/components/schemas/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
     post:
       operationId: addOrderLine
       summary: Add one line (add, reduce, set, cancel, delete or note) to the customer's open order for a day.
@@ -76,7 +123,9 @@ components:
       type: apiKey
       in: header
       name: x-api-key
-      description: Each key acts for one restaurant. Every line goes to the key's restaurant; nothing in the body can change it.
+      description: >
+        Each key acts for one restaurant. Every line goes to, and every read is of, the key's restaurant; nothing in the
+        body or the query can change it.
   responses:
     Problem:
       description: Problem Details (RFC 9457).
@@ -164,6 +213,24 @@ components:
         source: { type: string }
         external_id: { type: [string, "null"] }
         placed_at: { type: string, format: date-time }
+    OpenOrders:
+      type: object
+      required: [orders]
+      properties:
+        orders:
+          type: array
+          items:
+            type: object
+            required: [id, delivery_date, quantity, portion_lines]
+            properties:
+              id: { type: string, format: uuid }
+              delivery_date: { type: string, format: date }
+              quantity: { type: integer, description: The total, as of `placed_before` when given. }
+              portion_lines:
+                type: integer
+                description: >
+                  How many of the counted lines add, reduce, set or cancel portions. 0 means the order holds only notes,
+                  such as one a note opened (order-ledger 4.4).
     OrderWithLine:
       type: object
       properties:

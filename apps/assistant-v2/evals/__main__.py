@@ -24,7 +24,7 @@ def evaluate(name: str, model: Model) -> Report:
 
     def answer(case: Input) -> Answer:
         try:
-            return run_turn(model, case.event())
+            return run_turn(model, case.event(), case.order_book())
         except (UnexpectedModelBehavior, ValueError) as error:  # the model answered, but not with a decision
             return NoUsableAnswer(type(error).__name__)
 

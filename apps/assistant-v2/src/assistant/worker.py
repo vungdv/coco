@@ -14,6 +14,7 @@ from pydantic_ai.models import Model
 from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.event_queue import EventQueue
+from assistant.order_book import OrderBook
 from assistant.telemetry.propagation import in_trace_of
 from assistant.turn import run_turn
 
@@ -30,14 +31,14 @@ class DecisionHandler(Protocol):
         ...
 
 
-def _handle(event: CloudEvent, model: Model, handlers: Mapping[str, DecisionHandler]) -> str:
+def _handle(event: CloudEvent, model: Model, order_book: OrderBook, handlers: Mapping[str, DecisionHandler]) -> str:
     """The line to print for one event: its decision and what was done with it, or why there is no decision. Raises
     on any other failure, such as a model that cannot be asked or an order book that refuses the line.
 
     The model gives the same answer to the same event, so an event it cannot answer would come back and stop every
     later run: it gets a line like any other, and the worker removes it."""
     try:
-        decision = run_turn(model, event)
+        decision = run_turn(model, event, order_book)
     # The errors the evals grade "no usable answer": an answer that is no decision, or an event of a type the agent
     # does not read. Only the kind is printed, never the message: it may quote the customer's words (Q-SEC-4).
     except (UnexpectedModelBehavior, ValueError) as error:
@@ -48,9 +49,10 @@ def _handle(event: CloudEvent, model: Model, handlers: Mapping[str, DecisionHand
     return str(decision) if done is None else f"{decision} -> {done}"
 
 
-def run(queue: EventQueue, model: Model, handlers: Mapping[str, DecisionHandler]) -> None:
-    """Handle every waiting event and print its line. An event is removed only once it is handled: when handling raises,
-    the run stops and the event comes back when its lease runs out."""
+def run(queue: EventQueue, model: Model, order_book: OrderBook, handlers: Mapping[str, DecisionHandler]) -> None:
+    """Handle every waiting event and print its line. The turn reads the order book; the handlers write to it. An event
+    is removed only once it is handled: when handling raises, the run stops and the event comes back when its lease runs
+    out."""
     while delivery := queue.consume(INBOXES):
-        print(_handle(delivery.event, model, handlers))
+        print(_handle(delivery.event, model, order_book, handlers))
         queue.ack(delivery)

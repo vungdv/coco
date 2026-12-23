@@ -7,7 +7,7 @@ import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 from assistant.adapters.order_book import OrderBookClient, OrderBookError
-from assistant.order_book import AppliedLine, OrderLine
+from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 from assistant.telemetry import telemetry
 from assistant.telemetry.propagation import in_trace_of
 
@@ -128,7 +128,70 @@ def test_a_field_the_line_leaves_empty_is_not_sent() -> None:
     assert api.sent()["note_opens_order"] is True
 
 
+def test_a_read_asks_for_the_customers_orders_as_they_stood_and_gets_their_days_and_totals() -> None:
+    """Given the Order API answers two open orders, when the customer's open orders are read as of the message's time,
+    then the request is a GET with the restaurant's key, the customer, the day and the time with its offset, and the
+    answer gives each order's day, total and portion lines (order-ledger 11): protects against a read the Order API
+    takes for another customer, another day or another moment, which would show the model someone else's order."""
+    api = FakeOrderApi(
+        200,
+        {
+            "orders": [
+                {"id": "o1", "delivery_date": "2026-12-22", "quantity": 4, "portion_lines": 1},
+                {"id": "o2", "delivery_date": "2026-12-24", "quantity": 0, "portion_lines": 0},
+            ]
+        },
+    )
+
+    orders = api.client().open_orders(
+        "zalo:42", date(2026, 12, 22), datetime.fromisoformat("2026-12-22T09:30:00+07:00")
+    )
+
+    assert orders == [OpenOrder(date(2026, 12, 22), 4, 1), OpenOrder(date(2026, 12, 24), 0, 0)]
+    (request,) = api.requests
+    assert request.method == "GET"
+    assert request.headers["x-api-key"] == API_KEY
+    assert (request.url.scheme, request.url.host, request.url.path) == ("http", "supabase.test", "/functions/v1/orders")
+    assert dict(request.url.params) == {
+        "customer_id": "zalo:42",
+        "from": "2026-12-22",
+        "placed_before": "2026-12-22T09:30:00+07:00",
+    }
+    assert "placed_before=2026-12-22T09%3A30%3A00%2B07%3A00" in str(request.url)  # a raw + would arrive as a space
+
+
+def test_the_read_carries_the_events_trace_in_its_own_span_without_the_customer(collector: dict[str, bytes]) -> None:
+    """Given the event's trace is current, when the customer's open orders are read, then one client span joins that
+    trace with the HTTP status, names no customer, and `traceparent` names that span: protects the read from being
+    lost in the trace, and the customer's id from the trace (Q-SEC-4)."""
+    api = FakeOrderApi(200, {"orders": []})
+    trace_id = "1af7651916cd43dd8448eb211c80319c"
+
+    with telemetry(), in_trace_of(f"00-{trace_id}-{EVENT_SPAN_ID}-01"):
+        api.client().open_orders("zalo:42", date(2026, 12, 22), datetime.fromisoformat("2026-12-22T09:30:00+07:00"))
+
+    found = ExportTraceServiceRequest.FromString(collector["/v1/traces"])
+    [span] = [s for r in found.resource_spans for x in r.scope_spans for s in x.spans if s.trace_id.hex() == trace_id]
+    attributes = {a.key: a.value for a in span.attributes}
+    assert span.name == "GET /functions/v1/orders"
+    assert attributes["http.response.status_code"].int_value == 200
+    assert attributes["url.full"].string_value == f"{SUPABASE_URL}/functions/v1/orders"
+    assert api.requests[0].headers["traceparent"] == f"00-{trace_id}-{span.span_id.hex()}-01"
+    assert "zalo:42" not in str(span)
+
+
 # --- error conditions -------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("status", [401, 422, 429, 500])
+def test_a_read_the_order_api_refuses_raises_with_the_status_only(status: int) -> None:
+    """Given the Order API refuses the read, or fails, when the customer's open orders are read, then it raises with
+    the status and not the body: protects the model from reading a message as if the customer had no order, and the log
+    from the customer's id."""
+    with pytest.raises(OrderBookError, match=rf"^order book: HTTP {status}$"):
+        FakeOrderApi(status, problem(status)).client().open_orders(
+            "zalo:42", date(2026, 12, 22), datetime.fromisoformat("2026-12-22T09:30:00+07:00")
+        )
 
 
 def test_a_key_used_with_other_content_is_a_conflict() -> None:
@@ -149,3 +212,18 @@ def test_any_other_answer_raises_with_the_status_only(status: int, error: str | 
     body: protects the event from being acked when its line was not saved, and the log from the customer's words."""
     with pytest.raises(OrderBookError, match=rf"^order book: HTTP {status}$"):
         FakeOrderApi(status, problem(status, error)).client().add_line(LINE)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"orders": [{"delivery_date": "22/12", "quantity": 4, "portion_lines": 1}]}, {"orders": [{"id": "o1"}]}, {}],
+    ids=["bad day", "missing fields", "no orders"],
+)
+def test_a_read_answered_with_something_else_raises_an_order_book_error(body: dict[str, Any]) -> None:
+    """Given the Order API answers 200 with a body that is not OpenOrders, when the customer's open orders are read,
+    then it raises OrderBookError, not ValueError: protects the message from being removed as "no usable answer" with
+    no line saved, since the worker removes an event whose turn raises ValueError."""
+    with pytest.raises(OrderBookError, match="not OpenOrders"):
+        FakeOrderApi(200, body).client().open_orders(
+            "zalo:42", date(2026, 12, 22), datetime.fromisoformat("2026-12-22T09:30:00+07:00")
+        )

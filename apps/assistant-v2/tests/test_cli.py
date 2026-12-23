@@ -25,18 +25,20 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Given a spoken command and a Zalo order waiting in the queue, when the command runs, then the model, queue and
-    order book it makes from its settings handle both, the order reaches the Order API and the queue is left empty:
-    protects against wiring that leaves out a part, so that each part passes its own tests and the command does
-    nothing."""
+    order book it makes from its settings handle both, the Zalo turn reads the customer's open orders, the order reaches
+    the Order API and the queue is left empty: protects against wiring that leaves out a part, so that each part passes
+    its own tests and the command does nothing."""
     api = FakeEventQueueApi()
     sample = events_of(SAMPLE)
     api.publish("inbox.voice", next(e for e in sample if e["type"] == COMMAND_V1))
     api.publish("inbox.zalo", next(e for e in sample if e["type"] == ORDER_MESSAGE_V1))
-    posted: list[httpx2.Request] = []
+    called: list[httpx2.Request] = []
 
     def order_api(request: httpx2.Request) -> httpx2.Response:
-        posted.append(request)
-        return httpx2.Response(201, json=ORDER)
+        called.append(request)
+        return (
+            httpx2.Response(200, json={"orders": []}) if request.method == "GET" else httpx2.Response(201, json=ORDER)
+        )
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         zalo = "Zalo group" in (info.instructions or "")
@@ -55,7 +57,7 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
         "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
         " -> stored: date=2026-12-22 total=2 op=add",
     ]
-    assert len(posted) == 1
+    assert [r.method for r in called] == ["GET", "POST"]
     assert all(rows == [] for rows in api.queues.values())
 
 

@@ -1,6 +1,6 @@
 """The order book in Supabase, reached through the Order API: an Edge Function that checks the restaurant's API key
-(supabase/functions/orders/openapi.yaml). Every line goes to the key's restaurant. It implements the port in
-assistant.order_book.
+(supabase/functions/orders/openapi.yaml). Every line goes to, and every read is of, the key's restaurant. It implements
+the port in assistant.order_book.
 
 Each call is one span, with the HTTP status, that carries the trace on to the Order API in `traceparent` (W3C Trace
 Context). Neither the span nor an error ever holds the message, the name or the note (Q-SEC-4)."""
@@ -13,7 +13,7 @@ from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from assistant.order_book import AppliedLine, OrderLine
+from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 
 PATH = "/functions/v1/orders"
 
@@ -27,17 +27,24 @@ class OrderBookClient:
         self._api_key = api_key
 
     def add_line(self, line: OrderLine) -> AppliedLine:
-        # The names of the OpenTelemetry semantic conventions for an HTTP client span.
-        with _tracer.start_as_current_span(f"POST {PATH}", kind=SpanKind.CLIENT, record_exception=False) as span:
-            span.set_attributes({"http.request.method": "POST", "url.template": PATH, "url.full": self._url})
+        return applied(self._call("POST", json=body(line)))
+
+    def open_orders(self, customer_id: str, from_day: dt.date, as_of: dt.datetime) -> list[OpenOrder]:
+        return listed(self._call("GET", params=query(customer_id, from_day, as_of)))
+
+    def _call(self, method: str, **request: Any) -> httpx2.Response:
+        # The names of the OpenTelemetry semantic conventions for an HTTP client span. `url.full` has no query: the
+        # query names the customer.
+        with _tracer.start_as_current_span(f"{method} {PATH}", kind=SpanKind.CLIENT, record_exception=False) as span:
+            span.set_attributes({"http.request.method": method, "url.template": PATH, "url.full": self._url})
             headers = {"x-api-key": self._api_key}
             TraceContextTextMapPropagator().inject(headers)  # this span is the Order API's parent
-            r = self._http.post(self._url, json=body(line), headers=headers)
+            r = self._http.request(method, self._url, headers=headers, **request)
             span.set_attribute("http.response.status_code", r.status_code)
             if r.status_code >= 400:
                 span.set_attribute("error.type", str(r.status_code))
                 span.set_status(StatusCode.ERROR)
-            return applied(r)
+            return r
 
     def close(self) -> None:
         self._http.close()
@@ -89,6 +96,25 @@ def applied(r: httpx2.Response) -> AppliedLine:
     raise OrderBookError(f"order book: HTTP {r.status_code}")
 
 
+def query(customer_id: str, from_day: dt.date, as_of: dt.datetime) -> dict[str, str]:
+    """The query of a read (order-ledger 11): `placed_before` keeps its offset, which the client percent-encodes."""
+    return {"customer_id": customer_id, "from": from_day.isoformat(), "placed_before": as_of.isoformat()}
+
+
+def listed(r: httpx2.Response) -> list[OpenOrder]:
+    """The open orders, from the answer to a read. Raises OrderBookError for any answer but 200, and for a 200 it cannot
+    read: the turn runs the read, and a ValueError there would count as no usable answer and remove the message."""
+    if r.status_code != 200:
+        raise OrderBookError(f"order book: HTTP {r.status_code}")
+    try:
+        return [
+            OpenOrder(dt.date.fromisoformat(o["delivery_date"]), int(o["quantity"]), int(o["portion_lines"]))
+            for o in r.json()["orders"]
+        ]
+    except (ValueError, KeyError, TypeError):
+        raise OrderBookError("order book: an answer that is not OpenOrders") from None
+
+
 def _problem_error(r: httpx2.Response) -> object:
     try:
         problem = r.json()
@@ -98,4 +124,5 @@ def _problem_error(r: httpx2.Response) -> object:
 
 
 class OrderBookError(RuntimeError):
-    """The Order API did not take the line: a bad key (401), a line it refuses (422), a fault (5xx)..."""
+    """The Order API did not take the line or answer the read: a bad key (401), a request it refuses (422), a fault
+    (5xx)..."""

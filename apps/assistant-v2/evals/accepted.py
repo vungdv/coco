@@ -107,7 +107,7 @@ def _request(inputs: Input) -> list[Any]:
         raise _Caught
 
     try:
-        return [str(run_turn(FunctionModel(catch), inputs.event()))]
+        return [str(run_turn(FunctionModel(catch), inputs.event(), inputs.order_book()))]
     except _Caught:
         return caught
 

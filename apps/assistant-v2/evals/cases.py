@@ -4,6 +4,7 @@ Each set is a Pydantic Evals dataset in `evals/cases/`. All of it is invented: t
 goes in.
 """
 
+import datetime as dt
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -14,6 +15,7 @@ from pydantic_evals import Dataset
 
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
+from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 from assistant.vietnamese import VN_TZ
 from assistant.voice import COMMAND_V1
 from assistant.zalo import ORDER_MESSAGE_V1
@@ -21,12 +23,40 @@ from assistant.zalo.guard import KITCHEN_GROUP
 
 CASES = Path(__file__).parent / "cases"
 SPOKEN_AT = datetime(2026, 11, 23, 10, tzinfo=VN_TZ)  # every command is for the day on the screen, a Monday
+CUSTOMER = "zalo:case"
+
+
+@dataclass(frozen=True)
+class Order:
+    """An open order the customer has when the message is read, as it stood then. `notes_only` is an order that chat
+    opened, with a total of 0, which the model is never shown."""
+
+    day: date
+    total: int
+    notes_only: bool = False
+
+
+@dataclass(frozen=True)
+class CaseOrders:
+    """The order book a case is read with: it answers the case's open orders and takes no line. The evals grade the
+    decision, never what is written."""
+
+    orders: tuple[Order, ...] = ()
+
+    def open_orders(self, customer_id: str, from_day: dt.date, as_of: dt.datetime) -> list[OpenOrder]:
+        return [OpenOrder(o.day, o.total, 0 if o.notes_only else 1) for o in self.orders if o.day >= from_day]
+
+    def add_line(self, line: OrderLine) -> AppliedLine:
+        raise AssertionError("a case never writes to the order book")
 
 
 @dataclass(frozen=True)
 class ZaloMessage:
     text: str
     written: AwareDatetime
+    # None: the message names no customer, so it is read without orders (preorder 4.13). A list, even an empty one:
+    # the customer's open orders when the message was written.
+    open_orders: list[Order] | None = None
 
     @property
     def words(self) -> str:
@@ -44,8 +74,12 @@ class ZaloMessage:
             source="/evals",
             type=ORDER_MESSAGE_V1,
             time=self.written,
+            subject=None if self.open_orders is None else CUSTOMER,
             data={"text": self.text, "sender": "Khách", "chat": {"kind": "group", "name": KITCHEN_GROUP}},
         )
+
+    def order_book(self) -> CaseOrders:
+        return CaseOrders(tuple(self.open_orders or ()))
 
 
 @dataclass(frozen=True)
@@ -70,6 +104,9 @@ class SpokenCommand:
             time=SPOKEN_AT,
             data={"transcript": self.transcript, "delivery_date": SPOKEN_AT.date().isoformat()},
         )
+
+    def order_book(self) -> CaseOrders:
+        return CaseOrders()  # a spoken command loads nothing
 
 
 @dataclass(frozen=True)

@@ -83,13 +83,20 @@ def api() -> FakeEventQueueApi:
 
 def run(api: FakeEventQueueApi, model: FunctionModel, order_book: FakeOrderBook | None = None) -> None:
     """Run the worker on the fake API with this model and the real handlers of each kind, on this order book."""
-    run_with(api, model, {ORDER_MESSAGE_V1: ZaloHandler(order_book or FakeOrderBook()), COMMAND_V1: VoiceHandler()})
+    book = order_book or FakeOrderBook()
+    run_with(api, model, {ORDER_MESSAGE_V1: ZaloHandler(book), COMMAND_V1: VoiceHandler()}, book)
 
 
-def run_with(api: FakeEventQueueApi, model: FunctionModel, handlers: Mapping[str, worker.DecisionHandler]) -> None:
-    """Run the worker on the fake API, through the real queue client, with this model and these handlers."""
+def run_with(
+    api: FakeEventQueueApi,
+    model: FunctionModel,
+    handlers: Mapping[str, worker.DecisionHandler],
+    order_book: FakeOrderBook | None = None,
+) -> None:
+    """Run the worker on the fake API, through the real queue client, with this model, these handlers and this order
+    book, which the turn reads."""
     with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
-        worker.run(queue, model, handlers)
+        worker.run(queue, model, order_book or FakeOrderBook(), handlers)
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------

@@ -53,6 +53,8 @@ The event's `type` decides what the model is asked:
 
 Ollama holds each answer to the JSON schema of its form, so the model cannot write a value outside the lists, such as a reason the code does not know. For a Zalo message the schema is also in the instructions, because Ollama does not show it to the model.
 
+A Zalo message with a `subject` (the customer's Zalo id) is read with the customer's open orders: before the model is asked, the turn reads them through the [Order API](../../supabase/functions/orders/openapi.yaml) as they stood just before the message's `time`, so neither its own line nor a later one counts. The model sees each day and total above the message, never a name, an id or a note, so it reads "À 5s nhé" against the order it corrects, and a thank-you changes nothing. An order that holds only notes is left out. A message with no `subject`, a message the guard stops, and a spoken command read no orders ([the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#4-change-2-read-the-message-with-the-customers-open-orders)). The read needs the Order API's `GET`; an Order API without it answers `405`, and the run stops.
+
 In a Zalo message, day words such as "mai" (tomorrow) count from the event's `time`, not from the day of the run. For a spoken command, the model sees only the words, never the day's customers that the event also lists. It could "correct" a misheard name to the wrong person.
 
 The [checks the current assistant makes](../assistant/src/assistant/order_assistant/voice/checks.py) on the answer to a spoken command, such as that the name and the number were really said, are not here yet.
@@ -119,7 +121,7 @@ The guard also corrects an answer when the words are plain: the day always comes
 
 ## See what a run did
 
-Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the model call, its time and tokens), its token counts and its scores. The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the read of the customer's open orders, the model call, its time and tokens), its token counts and its scores. The `turn` span of a Zalo message with a customer says how many open orders the Order API answered (`assistant.open_orders.answered`) and how many the model was shown (`assistant.open_orders.shown`). The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
 
 The words of a message or command are never sent, and neither is the model's answer. The `outcome` score says what the turn decided. An error is sent with its type only.
 

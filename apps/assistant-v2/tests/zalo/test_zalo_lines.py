@@ -143,6 +143,24 @@ def test_a_long_message_is_cut_at_the_order_books_limit() -> None:
     assert line(message("2 phần " + "x" * 3000), RecordOrder("add", 2)).message == ("2 phần " + "x" * 3000)[:2000]
 
 
+def test_a_long_message_with_emoji_is_cut_at_the_limit_as_the_order_book_counts_it() -> None:
+    """Given a long message full of emoji, when it becomes a line, then its words are at most 2,000 long as the Order
+    API counts them, where an emoji counts as two, and no emoji is cut in half (preorder 2.3): protects the Zalo inbox
+    from a line the order book refuses every time, which would stop every later run."""
+    words = line(message("2 phần 😍" * 600), RecordOrder("add", 2)).message
+
+    assert len(words.encode("utf-16-le")) // 2 == 2000
+    assert ("2 phần 😍" * 600).startswith(words)
+
+
+def test_a_cut_that_would_split_an_emoji_leaves_it_out() -> None:
+    """Given a message whose 2,000th unit, as the Order API counts it, is the first half of an emoji, when it becomes a
+    line, then the emoji is left out whole: protects against words that are no longer valid text."""
+    words = line(message("x" * 1999 + "😍" + "x"), RecordOrder("add", 2)).message
+
+    assert words == "x" * 1999
+
+
 def test_a_message_with_no_sender_id_is_kept_by_the_name() -> None:
     """Given a customer's message with no readable Zalo id, when it becomes a line, then it carries no customer id, so
     the order book keys the customer by name (preorder 5.6): protects against a message that is dropped."""

@@ -14,7 +14,7 @@ from assistant.order_book import LineOp, OrderLine
 from assistant.zalo import text_and_day
 
 SOURCE = "zalo"
-MESSAGE_MAX_CHARS = 2000  # the Order API's limit (preorder 2.3)
+MESSAGE_MAX_UNITS = 2000  # the Order API's limit (preorder 2.3), in UTF-16 code units, as JavaScript counts a length
 
 
 def order_line(event: CloudEvent, decision: Decision) -> OrderLine | None:
@@ -33,7 +33,7 @@ def order_line(event: CloudEvent, decision: Decision) -> OrderLine | None:
         customer_id=event.subject,  # zalo:<uid>; absent for the shop's own messages and unknown senders (5.1, 5.6)
         delivery_date=written,  # 3.2: no day named is the day the message was written
         placed_at=event.time,  # 5.4: when the customer wrote it
-        message=text[:MESSAGE_MAX_CHARS],
+        message=_within_limit(text),
         note_opens_order=not own,  # 2.6; the shop's own chat never opens an order (5.5)
     )
     if isinstance(decision, RecordOrder):
@@ -67,3 +67,9 @@ def _change(note: OrderLine, day: dt.date, op: LineOp, qty: int | None, *, own: 
 
 def _as_note(note: OrderLine, day: dt.date) -> OrderLine | None:
     return replace(note, delivery_date=day) if note.message.strip() else None  # 2.6: a note needs words
+
+
+def _within_limit(text: str) -> str:
+    """The longest start of the words the Order API takes. It counts a length as JavaScript does, so an emoji, or any
+    other character beyond the first 65,536, counts as two. A cut never splits one in half: a half is left out."""
+    return text.encode("utf-16-le")[: MESSAGE_MAX_UNITS * 2].decode("utf-16-le", errors="ignore")

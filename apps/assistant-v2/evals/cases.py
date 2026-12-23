@@ -44,7 +44,7 @@ class ZaloMessage:
             source="/evals",
             type=ORDER_MESSAGE_V1,
             time=self.written,
-            data={"text": self.text, "chat": {"kind": "group", "name": KITCHEN_GROUP}},
+            data={"text": self.text, "sender": "Khách", "chat": {"kind": "group", "name": KITCHEN_GROUP}},
         )
 
 

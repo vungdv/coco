@@ -71,7 +71,7 @@ Each Zalo decision becomes one line in the order book, through the [Order API](.
 | `record_order` `reduce`, `set` or `cancel` | Changes the order; from a customer with no open order, it is saved as a note instead. A set of 0 is a cancel |
 | `record_order` `note`, or with `multiple_orders` | A note, which opens the order when none is open |
 | `blocked` or `ignore_message` | A note, so the kitchen sees every customer message |
-| `ignore_message` with reason `other chat` | None |
+| `ignore_message` with reason `other chat` or `no sender` | None |
 
 The line's key is the event's `id`, so a message handled again is a replay, never a second line. The shop's own messages never open an order, and without a sender id they may only add. A message with no words makes no note.
 
@@ -92,6 +92,12 @@ First, a Zalo message must come from a private chat or from the kitchen's group,
 
 ```bash
 # ignore_message: reason=other chat
+```
+
+A message with no sender name is ignored the same way, as the [preorder](../../docs/specs/preorder/1.requirements.md) criterion 5.3 asks. The Zalo reader sends an empty name when Zalo shows only the sender's id. The order book refuses a line with no name, so the message would stop every run:
+
+```bash
+# ignore_message: reason=no sender
 ```
 
 Then, what the words do not plainly say is blocked:

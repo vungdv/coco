@@ -8,6 +8,7 @@ from typing import Literal
 Op = Literal["add", "reduce", "set", "cancel", "note"]
 IgnoreReason = Literal["chat", "question", "receipt", "thanks", "past", "several", "other"]
 VoiceOp = Literal["total", "add", "reduce", "cancel", "delete"]
+GuardIgnoreReason = Literal["other chat", "no sender"]
 NoCommandReason = Literal["unclear", "several"]
 BlockReason = Literal[
     "injection",
@@ -43,8 +44,9 @@ class RecordOrder:
 class IgnoreMessage:
     """A Zalo message is not a pre-order."""
 
-    # "other chat" is the guard's own reason, which the model is never offered: a chat the kitchen takes no orders in.
-    reason: IgnoreReason | Literal["other chat"]
+    # The guard's own reasons, which the model is never offered: "other chat", a chat the kitchen takes no orders in,
+    # and "no sender", a message with no sender name, which the order book cannot save (preorder 5.3).
+    reason: IgnoreReason | GuardIgnoreReason
 
     def __str__(self) -> str:
         return f"ignore_message: reason={self.reason}"

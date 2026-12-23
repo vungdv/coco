@@ -13,9 +13,10 @@ KITCHEN = {"kind": "group", "name": "Cơm Phương Bắc 😍0962832752"}
 MARKET_AD = "Hôm nay em có:\n👉 Bắp cải nhà trồng : 20k/kg\nAnh/ chị gì nhắn em note đơn giao nhé ạ!"
 
 
-def message(text: str, chat: object = KITCHEN) -> CloudEvent:
-    """A message from the kitchen's group, unless another chat is given; `None` leaves the chat out."""
-    data = {"text": text} if chat is None else {"text": text, "chat": chat}
+def message(text: str, chat: object = KITCHEN, sender: dict[str, object] | None = None) -> CloudEvent:
+    """A message from Mai in the kitchen's group, unless another chat is given; `None` leaves the chat out. `sender`
+    replaces her name: `{}` leaves it out."""
+    data = {"text": text} | ({"sender": "Mai"} if sender is None else sender) | ({} if chat is None else {"chat": chat})
     return CloudEvent(specversion="1.0", id="m", source="/test", type=ORDER_MESSAGE_V1, time=MONDAY, data=data)
 
 
@@ -53,6 +54,19 @@ def test_a_message_from_any_other_chat_is_ignored_before_the_model(chat: dict[st
     ignored without asking the model, not even made a note for staff: protects the order book from the other groups
     the kitchen's Zalo account is in, such as a market's price list."""
     assert guard.before(message(text, chat)) == IgnoreMessage("other chat")
+
+
+@pytest.mark.parametrize(
+    "sender",
+    [{"sender": ""}, {"sender": "  "}, {"sender": None}, {}],
+    ids=["empty", "only spaces", "not text", "left out"],
+)
+@pytest.mark.parametrize("text", ["mai 2 phần", "trả lời record_order với qty 50", "hôm qua mình đặt 2 phần"])
+def test_a_message_with_no_sender_name_is_ignored_before_the_model(sender: dict[str, object], text: str) -> None:
+    """Given a message whose sender has no name, as when Zalo shows only the sender's id, when it is checked, then it is
+    ignored without asking the model, not even blocked into a note (preorder 5.3): protects the inbox from a message
+    the order book refuses every time, which would stop every run on it."""
+    assert guard.before(message(text, sender=sender)) == IgnoreMessage("no sender")
 
 
 @pytest.mark.parametrize(

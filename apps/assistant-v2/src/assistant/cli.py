@@ -40,7 +40,6 @@ def order_book_from_env() -> OrderBookClient:
 
 def main() -> None:
     with queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
-        # Initialize the decision handlers
         handlers: dict[str, worker.DecisionHandler] = {
             zalo.ORDER_MESSAGE_V1: ZaloHandler(order_book),
             voice.COMMAND_V1: VoiceHandler(),

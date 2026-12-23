@@ -1,13 +1,17 @@
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import pytest
+from opentelemetry import trace
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant import worker
 from assistant.adapters.event_queue import EventQueueClient
+from assistant.decision import Decision
 from assistant.event import CloudEvent
-from assistant.handler import EventHandler
 from assistant.order_book import AppliedLine, OrderLine
 from assistant.turn import question
 from assistant.voice import COMMAND_V1
@@ -19,6 +23,36 @@ from tests.fake_order_book import FakeOrderBook
 from tests.zalo_answer import zalo_answer
 
 SAMPLE = Path(__file__).resolve().parent / "data" / "input.jsonl"
+EVENTS = events_of(SAMPLE)
+SPOKEN = next(e for e in EVENTS if e["type"] == COMMAND_V1)
+ZALO = next(e for e in EVENTS if e["type"] == ORDER_MESSAGE_V1 and e["data"].get("text", "").strip())
+ADD_2 = zalo_answer("record_order", op="add", qty=2, date=None)
+COMMAND = TextPart('{"tool": "kitchen_command", "customer": "Mai", "op": "total", "qty": 4}')
+DECIDED = "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
+
+
+@dataclass
+class Recording:
+    """The handler of one kind of event: it keeps each decision it is given, with the trace that was current, and says
+    it did `done`."""
+
+    done: str | None = "done"
+    decisions: list[tuple[str, Decision, int]] = field(default_factory=list)
+
+    def handle(self, event: CloudEvent, decision: Decision) -> str | None:
+        self.decisions.append((event.id, decision, trace.get_current_span().get_span_context().trace_id))
+        return self.done
+
+
+def run_one(
+    event: dict[str, Any], part: TextPart, zalo: Recording, voice: Recording | None = None
+) -> FakeEventQueueApi:
+    """Run the worker on a queue that holds only this event, with a model that gives this answer and these handlers for
+    each kind. Returns the queue, to check what is left in it."""
+    api = queue_of([event])
+    model = FunctionModel(lambda messages, info: ModelResponse(parts=[part]))
+    run_with(api, model, {ORDER_MESSAGE_V1: zalo, COMMAND_V1: voice or Recording()})
+    return api
 
 
 def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
@@ -33,20 +67,29 @@ def is_zalo(info: AgentInfo) -> bool:
     return "Zalo group" in (info.instructions or "")
 
 
-@pytest.fixture
-def api() -> FakeEventQueueApi:
-    """The sample events, each in its channel's inbox, behind a fake Event Queue API."""
+def queue_of(events: list[dict[str, Any]]) -> FakeEventQueueApi:
+    """These events, each in its channel's inbox, behind a fake Event Queue API."""
     api = FakeEventQueueApi()
-    for event in events_of(SAMPLE):
+    for event in events:
         api.publish("inbox.voice" if event["type"] == COMMAND_V1 else "inbox.zalo", event)
     return api
 
 
+@pytest.fixture
+def api() -> FakeEventQueueApi:
+    """The sample events, each in its channel's inbox, behind a fake Event Queue API."""
+    return queue_of(EVENTS)
+
+
 def run(api: FakeEventQueueApi, model: FunctionModel, order_book: FakeOrderBook | None = None) -> None:
-    """Run the worker on the fake API, through the real queue client, with a handler on this model and order book."""
+    """Run the worker on the fake API with this model and the real handlers of each kind, on this order book."""
+    run_with(api, model, {ORDER_MESSAGE_V1: ZaloHandler(order_book or FakeOrderBook()), COMMAND_V1: VoiceHandler()})
+
+
+def run_with(api: FakeEventQueueApi, model: FunctionModel, handlers: Mapping[str, worker.DecisionHandler]) -> None:
+    """Run the worker on the fake API, through the real queue client, with this model and these handlers."""
     with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
-        handlers = {ORDER_MESSAGE_V1: ZaloHandler(order_book or FakeOrderBook()), COMMAND_V1: VoiceHandler()}
-        worker.run(queue, EventHandler(model, handlers))
+        worker.run(queue, model, handlers)
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------
@@ -77,6 +120,40 @@ def test_the_sample_events_are_events_the_agent_can_read() -> None:
 
     assert all(question(e) for e in events)
     assert {e.type for e in events} == {ORDER_MESSAGE_V1, COMMAND_V1}
+
+
+def test_the_decision_goes_to_the_handler_of_its_kind_and_both_are_printed(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a Zalo message the model reads as an order, when it is handled, then the Zalo handler gets the decision as
+    the guard left it, and the printed line says what was decided and what was done: protects against a decision that
+    is shown but never carried out, or carried out by the wrong kind's rules."""
+    zalo, voice = Recording("stored"), Recording()
+
+    run_one(ZALO, ADD_2, zalo, voice)
+
+    assert [(event_id, str(decision)) for event_id, decision, _ in zalo.decisions] == [(ZALO["id"], DECIDED)]
+    assert voice.decisions == []
+    assert capsys.readouterr().out.splitlines() == [f"{DECIDED} -> stored"]
+
+
+def test_a_decision_nothing_is_done_with_is_printed_alone(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a spoken command whose handler does nothing with it, when it is handled, then only the decision is printed:
+    protects against a line that says something was done when nothing was."""
+    voice = Recording(done=None)
+
+    run_one(SPOKEN, COMMAND, Recording(), voice)
+
+    assert capsys.readouterr().out.splitlines() == ["kitchen_command: customer='Mai' op=total qty=4"]
+    assert len(voice.decisions) == 1
+
+
+def test_the_decision_is_carried_out_in_the_events_trace() -> None:
+    """Given an event with a trace, when its decision is carried out, then that trace is current: protects against a
+    call to the order book that cannot be found from the event."""
+    zalo = Recording()
+
+    run_one(ZALO, ADD_2, zalo)
+
+    assert f"{zalo.decisions[0][2]:032x}" == ZALO["traceparent"].split("-")[1]
 
 
 # --- error conditions -------------------------------------------------------------------------------------------------
@@ -159,4 +236,18 @@ def test_a_line_the_order_book_answers_with_a_conflict_is_printed_and_removed(
     run(api, FunctionModel(answer), Conflicting())
 
     assert any(p.endswith(" -> conflict") for p in capsys.readouterr().out.splitlines())
+    assert all(rows == [] for rows in api.queues.values())
+
+
+def test_an_answer_that_is_no_decision_is_not_carried_out(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a model that answers in plain text instead of in the JSON schema, when the worker runs on a Zalo message,
+    then the line is "no usable answer" with the kind of error only, no kind's handler is called, and the message is
+    removed: protects against carrying out an answer that is no decision, and the customer's words from the printed
+    line (Q-SEC-4)."""
+    zalo = Recording()
+
+    api = run_one(ZALO, TextPart("Dạ em ghi rồi ạ"), zalo)
+
+    assert capsys.readouterr().out.splitlines() == ["no usable answer: UnexpectedModelBehavior"]
+    assert zalo.decisions == []
     assert all(rows == [] for rows in api.queues.values())

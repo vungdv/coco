@@ -1,16 +1,56 @@
-"""The loop that delivers the waiting events to the handler, one at a time, and removes each once it is handled. It
-stops when no event is left."""
+"""The loop that delivers the waiting events, one at a time, and removes each once it is handled. It stops when no
+event is left (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.1).
 
+Handling one event: the agent gives a decision, then the handler of the event's kind carries it out. Each kind has its
+own handler, in its own package (zalo/handler.py, voice/handler.py): a Zalo decision is saved as an order line, and a
+spoken command will also answer the chef. The command line gives each kind its handler."""
+
+from collections.abc import Mapping
+from typing import Protocol
+
+from pydantic_ai.exceptions import UnexpectedModelBehavior
+from pydantic_ai.models import Model
+
+from assistant.decision import Decision
+from assistant.event import CloudEvent
 from assistant.event_queue import EventQueue
-from assistant.handler import EventHandler
+from assistant.telemetry.propagation import in_trace_of
+from assistant.turn import run_turn
 
 # In priority order, as the current assistant asks: while a spoken command waits, no Zalo message is taken.
 INBOXES = ("inbox.voice", "inbox.zalo")
 
 
-def run(queue: EventQueue, handler: EventHandler) -> None:
+class DecisionHandler(Protocol):
+    """Carries out the decisions about one kind of event."""
+
+    def handle(self, event: CloudEvent, decision: Decision) -> str | None:
+        """What was done, to print after the decision, or None when nothing was. It holds no message, name or note of
+        the customer's (Q-SEC-4). Raises when it could not be done: the event must then stay in the queue."""
+        ...
+
+
+def _handle(event: CloudEvent, model: Model, handlers: Mapping[str, DecisionHandler]) -> str:
+    """The line to print for one event: its decision and what was done with it, or why there is no decision. Raises
+    on any other failure, such as a model that cannot be asked or an order book that refuses the line.
+
+    The model gives the same answer to the same event, so an event it cannot answer would come back and stop every
+    later run: it gets a line like any other, and the worker removes it."""
+    try:
+        decision = run_turn(model, event)
+    # The errors the evals grade "no usable answer": an answer that is no decision, or an event of a type the agent
+    # does not read. Only the kind is printed, never the message: it may quote the customer's words (Q-SEC-4).
+    except (UnexpectedModelBehavior, ValueError) as error:
+        return f"no usable answer: {type(error).__name__}"
+    # The turn has read the event, so its type is one the agent reads; each such type has a handler.
+    with in_trace_of(event.traceparent):  # what is done is in the event's trace, with its turn
+        done = handlers[event.type].handle(event, decision)
+    return str(decision) if done is None else f"{decision} -> {done}"
+
+
+def run(queue: EventQueue, model: Model, handlers: Mapping[str, DecisionHandler]) -> None:
     """Handle every waiting event and print its line. An event is removed only once it is handled: when handling raises,
     the run stops and the event comes back when its lease runs out."""
     while delivery := queue.consume(INBOXES):
-        print(handler.handle(delivery.event))
+        print(_handle(delivery.event, model, handlers))
         queue.ack(delivery)

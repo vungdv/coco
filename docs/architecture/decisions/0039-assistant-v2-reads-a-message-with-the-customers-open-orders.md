@@ -1,6 +1,6 @@
 # ADR-0039: Assistant v2 reads a Zalo message with the customer's open orders, as they stood when it was written
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-23
 - Delivered by: [slices 4 and 5](../../specs/order-assistant/3.task-assistant-v2-order-book.md) of the assistant v2 order book plan
 
@@ -71,7 +71,7 @@ Options 1a, 2a, 3b and 4a.
 - **What each order carries.** Each order in the answer carries:
   - its delivery day;
   - its total as of that time;
-  - whether any of those lines changed its portions.
+  - how many of those lines change its portions (add, reduce, set or cancel).
 
   It carries no lines, no messages and no names. The Assistant leaves out an order whose lines are all notes: chat that opened an order of 0 (preorder 2.6) is not an order the customer made.
 - **Who calls it.** The Zalo turn calls `OrderBook.open_orders` after `guard.before` and only for a message with a `subject`. `zalo/prompt.py` writes the orders as a block of days and totals before the message. A message with no `subject` gets no block (preorder 4.13). A spoken command loads nothing.
@@ -86,6 +86,7 @@ Options 1a, 2a, 3b and 4a.
 - Bad: once the read is deployed, the current assistant's readiness check gets `401` instead of `405` and reports the Order API as not ready, though writing still works. The fix is slice 3, which is deferred.
 - Bad: each Zalo message with a `subject` now makes two calls to the Order API, a read and a write. Both count against the key's limit of 60 a minute.
 - Bad: an order split over two messages is still missed (option 1b).
+- Bad: the total is the sum of the stored changes of the lines placed before the time. A set, reduce or cancel stores its change against the total when it was stored. When a message was stored after a later one, because of a backlog, the total as of a time between them may differ from any total the order had.
 - To do before slice 4 starts: rewrite these to match this decision:
   - order ledger 11.1 and 11.2: the answer is as of `placed_before`, with totals and no lines;
   - design 4.2 and the contract sketch in design 5;

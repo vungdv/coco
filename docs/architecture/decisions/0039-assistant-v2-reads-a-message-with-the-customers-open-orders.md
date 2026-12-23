@@ -75,7 +75,7 @@ Options 1a, 2a, 3b and 4a.
 
   It carries no lines, no messages and no names. The Assistant leaves out an order whose lines are all notes: chat that opened an order of 0 (preorder 2.6) is not an order the customer made.
 - **Who calls it.** The Zalo turn calls `OrderBook.open_orders` after `guard.before` and only for a message with a `subject`. `zalo/prompt.py` writes the orders as a block of days and totals before the message. A message with no `subject` gets no block (preorder 4.13). A spoken command loads nothing.
-- **A message with no `time`.** The Assistant sends no `placed_before` and reads the orders as they are now. The Zalo reader always sets `time`, so this is a fallback, not a path the evals cover.
+- **A message with no `time`.** Assistant v2 does not read it at all: with no time it cannot tell which day "mai" means, so the turn gives no usable answer. The Zalo reader always sets `time`. `placed_before` stays optional for other callers, who then read the orders as they are now.
 
 ## Consequences
 

@@ -19,3 +19,11 @@ export function respond({ status, order, line }: PlaceResult): Response {
   // spec v3 §6: a delete answers 200, because the order it returns is gone from the list
   return json(status === 'created' && line?.op !== 'delete' ? 201 : 200, { ...order, line })
 }
+
+/** A read's answer (order-ledger 11.1): the orders under `orders`, never cached, because it is one customer's and one
+ *  key's, and the next write changes it. */
+export function listed(orders: unknown): Response {
+  const r = json(200, { orders: Array.isArray(orders) ? orders : [] })
+  r.headers.set('cache-control', 'no-store')
+  return r
+}

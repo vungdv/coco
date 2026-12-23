@@ -47,3 +47,21 @@ export function validate(b: Record<string, unknown>) {
       Number.isNaN(Date.parse(b.placed_at)))) f.placed_at = 'must be an RFC 3339 date-time with offset'
   return f
 }
+
+/** A calendar day, YYYY-MM-DD, that exists: "2030-02-30" is refused here, not by the database. */
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) &&
+  new Date(s).toISOString().slice(0, 10) === s
+
+/** The query of a read of one customer's open orders (order-ledger 11.5). Each bad parameter is named, as for a write. */
+export function validateRead(q: URLSearchParams) {
+  const f: Record<string, string> = {}
+  if (!q.get('customer_id')?.trim()) f.customer_id = 'required'
+  const from = q.get('from')
+  if (from === null || !isDay(from)) f.from = 'must be YYYY-MM-DD'
+  const before = q.get('placed_before')
+  // a '+' left unencoded in the offset reads as a space, so it is refused here rather than read in another zone
+  if (before !== null && (!DATE_TIME.test(before) || Number.isNaN(Date.parse(before)))) {
+    f.placed_before = 'must be an RFC 3339 date-time with offset'
+  }
+  return f
+}

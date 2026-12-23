@@ -73,14 +73,25 @@ def save_accepted(name: str, accepted: Accepted) -> None:
     (ACCEPTED / f"{name}.json").write_text(accepted.dump())
 
 
+# The modules of each kind that carry out a decision once it is made. They run after the turn, so no answer depends on
+# them, and a change to them needs no new run of the model.
+CARRY_OUT = ("handler.py", "lines.py")
+
+
 def fingerprint(cases: Cases) -> str:
     """Changes when an answer could: with the cases' inputs, the prompt, the tools, the settings, the code that decides
     after the model (each kind's answers and guard, and the Vietnamese words they match) or the version of Pydantic AI,
     which writes the request."""
     asked = [[case.name, _request(case.inputs)] for case in cases.cases]
-    code = sorted(path for package in (zalo, voice, vietnamese) for path in Path(package.__path__[0]).glob("*.py"))
-    parts = [version("pydantic-ai-slim"), [path.read_text() for path in code], asked]
+    parts = [version("pydantic-ai-slim"), [path.read_text() for path in decision_code()], asked]
     return hashlib.sha256(_json(parts).encode()).hexdigest()
+
+
+def decision_code() -> list[Path]:
+    """The files whose code can change an answer: every module of each kind and of the Vietnamese words, but those that
+    carry out a decision. A new module counts until it is named in `CARRY_OUT`, so the check can only ask too often."""
+    packages = (zalo, voice, vietnamese)
+    return sorted(p for pkg in packages for p in Path(pkg.__path__[0]).glob("*.py") if p.name not in CARRY_OUT)
 
 
 def _request(inputs: Input) -> list[Any]:

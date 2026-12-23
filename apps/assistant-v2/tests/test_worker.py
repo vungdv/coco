@@ -1,3 +1,4 @@
+import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -94,9 +95,17 @@ def run_with(
     order_book: FakeOrderBook | None = None,
 ) -> None:
     """Run the worker on the fake API, through the real queue client, with this model, these handlers and this order
-    book, which the turn reads."""
+    book, which the turn reads. The run ends at its first wait, once the queue is empty."""
     with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
-        worker.run(queue, model, order_book or FakeOrderBook(), handlers)
+        worker.run(queue, model, order_book or FakeOrderBook(), handlers, StopWhenIdle())
+
+
+class StopWhenIdle(threading.Event):
+    """A stop that comes during the first wait, as Ctrl+C would; the wait it ends returns at once."""
+
+    def wait(self, timeout: float | None = None) -> bool:
+        self.set()
+        return True
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------
@@ -111,12 +120,43 @@ def test_the_worker_prints_a_line_for_each_waiting_event_and_removes_it(
     run(api, FunctionModel(answer))
 
     printed = capsys.readouterr().out.splitlines()
-    assert len(printed) == len(events_of(SAMPLE))
+    assert len(printed) == len(events_of(SAMPLE)) + 1
     assert printed[:2] == ["kitchen_command: customer='Mai' op=total qty=4", "blocked: reason=name not said date=None"]
     assert printed[7] == (
         "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
         " -> stored: date=2026-12-22 total=2 op=add"
     )
+    assert all(rows == [] for rows in api.queues.values())
+
+
+def test_with_no_event_waiting_the_worker_prints_no_event_waits_and_takes_the_next_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Given an empty queue, when the worker runs and a spoken command arrives during its wait, then it prints
+    "no event", waits a second, and then handles the command: protects against a worker that exits once the queue is
+    empty, or asks the queue again with no pause."""
+    api = queue_of([])
+    waits: list[float | None] = []
+
+    class ArrivesDuringTheFirstWait(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            waits.append(timeout)
+            if len(waits) == 1:
+                api.publish("inbox.voice", SPOKEN)
+                return False
+            self.set()
+            return True
+
+    model = FunctionModel(lambda messages, info: ModelResponse(parts=[COMMAND]))
+    with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
+        worker.run(queue, model, FakeOrderBook(), {COMMAND_V1: Recording(done=None)}, ArrivesDuringTheFirstWait())
+
+    assert capsys.readouterr().out.splitlines() == [
+        "no event",
+        "kitchen_command: customer='Mai' op=total qty=4",
+        "no event",
+    ]
+    assert waits == [worker.IDLE_SECONDS, worker.IDLE_SECONDS] == [1.0, 1.0]
     assert all(rows == [] for rows in api.queues.values())
 
 
@@ -139,7 +179,7 @@ def test_the_decision_goes_to_the_handler_of_its_kind_and_both_are_printed(capsy
 
     assert [(event_id, str(decision)) for event_id, decision, _ in zalo.decisions] == [(ZALO["id"], DECIDED)]
     assert voice.decisions == []
-    assert capsys.readouterr().out.splitlines() == [f"{DECIDED} -> stored"]
+    assert capsys.readouterr().out.splitlines() == [f"{DECIDED} -> stored", "no event"]
 
 
 def test_a_decision_nothing_is_done_with_is_printed_alone(capsys: pytest.CaptureFixture[str]) -> None:
@@ -149,7 +189,7 @@ def test_a_decision_nothing_is_done_with_is_printed_alone(capsys: pytest.Capture
 
     run_one(SPOKEN, COMMAND, Recording(), voice)
 
-    assert capsys.readouterr().out.splitlines() == ["kitchen_command: customer='Mai' op=total qty=4"]
+    assert capsys.readouterr().out.splitlines() == ["kitchen_command: customer='Mai' op=total qty=4", "no event"]
     assert len(voice.decisions) == 1
 
 
@@ -161,6 +201,45 @@ def test_the_decision_is_carried_out_in_the_events_trace() -> None:
     run_one(ZALO, ADD_2, zalo)
 
     assert f"{zalo.decisions[0][2]:032x}" == ZALO["traceparent"].split("-")[1]
+
+
+# --- shutdown ---------------------------------------------------------------------------------------------------------
+
+
+def test_a_stop_during_an_event_ends_the_run_after_that_event_is_acked(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given two spoken commands waiting, when the stop comes while the first is handled, then the first is printed and
+    removed, the second is left for the next start, and the run ends without waiting: protects against a stop that
+    drops the event in hand, or that works through the whole queue before it stops."""
+    second = SPOKEN | {"id": "second"}
+    api = queue_of([SPOKEN, second])
+    stop = threading.Event()
+
+    class StopsTheRun(Recording):
+        def handle(self, event: CloudEvent, decision: Decision) -> str | None:
+            stop.set()  # as the signal handler does, between two lines of the worker
+            return super().handle(event, decision)
+
+    model = FunctionModel(lambda messages, info: ModelResponse(parts=[COMMAND]))
+    with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
+        worker.run(queue, model, FakeOrderBook(), {COMMAND_V1: StopsTheRun(done=None)}, stop)
+
+    assert capsys.readouterr().out.splitlines() == ["kitchen_command: customer='Mai' op=total qty=4"]
+    assert [row["event"]["id"] for row in api.queues["inbox.voice"]] == ["second"]
+
+
+def test_a_stop_before_the_run_takes_no_event(api: FakeEventQueueApi, capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a stop that came during setup, when the worker runs, then it takes no event: protects against handling an
+    event after the user asked to stop."""
+    stop = threading.Event()
+    stop.set()
+    waiting = {name: len(rows) for name, rows in api.queues.items()}
+
+    with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
+        worker.run(queue, FunctionModel(answer), FakeOrderBook(), {}, stop)
+
+    assert capsys.readouterr().out == ""
+    assert {name: len(rows) for name, rows in api.queues.items()} == waiting
+    assert all(row["lease"] is None for rows in api.queues.values() for row in rows)
 
 
 # --- error conditions -------------------------------------------------------------------------------------------------
@@ -255,6 +334,6 @@ def test_an_answer_that_is_no_decision_is_not_carried_out(capsys: pytest.Capture
 
     api = run_one(ZALO, TextPart("Dạ em ghi rồi ạ"), zalo)
 
-    assert capsys.readouterr().out.splitlines() == ["no usable answer: UnexpectedModelBehavior"]
+    assert capsys.readouterr().out.splitlines() == ["no usable answer: UnexpectedModelBehavior", "no event"]
     assert zalo.decisions == []
     assert all(rows == [] for rows in api.queues.values())

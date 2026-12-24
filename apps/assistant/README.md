@@ -1,5 +1,7 @@
 # Zalo Order Assistant
 
+> **Retired ([ADR-0040](../../docs/architecture/decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)).** The shop runs [assistant v2](../assistant-v2/README.md) instead. Do not start this app: both take events from the same inboxes. Its code stays here until a later change deletes it; this manual describes it as it was.
+
 Takes the pre-order messages ("mai cho chị 2 phần") that the Zalo reader put in the queue, and saves each one as an order in the Bếp Phương Bắc Supabase app: customer name, number of portions, delivery date and the original message. Staff then see the orders per day in the app, as they do today.
 
 - The Zalo group is read by a separate app, the [Zalo reader](../zalo-reader/README.md), which runs on the same computer. This app and the reader talk only through the queue in Supabase, so either can be stopped and started without the other. Start this app first or second; the order does not matter.

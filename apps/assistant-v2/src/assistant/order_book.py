@@ -6,7 +6,7 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-LineOp = Literal["add", "reduce", "set", "cancel", "note"]
+LineOp = Literal["add", "reduce", "set", "cancel", "delete", "note"]
 
 
 @dataclass(frozen=True)
@@ -29,13 +29,15 @@ class OrderLine:
 
 @dataclass(frozen=True)
 class AppliedLine:
-    """What the order book did with a line. It holds the order's day, total and the op stored, never a message, a name
-    or a note (Q-SEC-4)."""
+    """What the order book did with a line. It holds the order's id, day and total, the op stored and the change it
+    made, never a message, a name or a note (Q-SEC-4)."""
 
     result: Literal["stored", "replay", "conflict", "not applied"]
     delivery_date: dt.date | None = None
     total: int | None = None
     op: str | None = None
+    order_id: str | None = None
+    change: int | None = None  # what the line added to the total, or took off it
 
     def __str__(self) -> str:
         if self.result in ("stored", "replay"):

@@ -65,6 +65,21 @@ def test_queues_are_asked_in_the_order_given() -> None:
     assert api.requests[0].read() == b'{"queues":["inbox.voice","inbox.zalo"]}'
 
 
+def test_a_published_event_waits_in_its_queue_as_it_was_given() -> None:
+    """Given an event, when it is published to a queue, then the call carries the restaurant's key, and the event waits
+    there with its attributes and data, and no attribute it does not have: protects the board from an answer it cannot
+    read, and the envelope from a null, which the contract refuses."""
+    api = FakeEventQueueApi()
+
+    queue_of(api).publish("replies.voice.u1", CloudEvent.model_validate(EVENT))
+
+    [row] = api.queues["replies.voice.u1"]
+    assert CloudEvent.model_validate(row["event"]) == CloudEvent.model_validate(EVENT)
+    assert None not in row["event"].values()
+    assert str(api.requests[0].url) == f"{SUPABASE_URL}/functions/v1/event-queue/publish"
+    assert api.requests[0].headers["x-api-key"] == API_KEY
+
+
 # --- edge cases -------------------------------------------------------------------------------------------------------
 
 
@@ -97,3 +112,10 @@ def test_an_ack_under_a_lease_no_longer_held_is_an_error() -> None:
     with pytest.raises(QueueError, match=r"HTTP 409"):
         queue.ack(delivery)
     assert len(api.queues["inbox.zalo"]) == 1
+
+
+def test_an_event_that_is_not_stored_is_an_error() -> None:
+    """Given a key the API refuses, when an event is published, then it raises with the status only: protects against a
+    command that is acked although the chef never got its answer."""
+    with pytest.raises(QueueError, match=r"^event queue publish: HTTP 401$"):
+        queue_of(FakeEventQueueApi(), key="wrong-key").publish("replies.voice.u1", CloudEvent.model_validate(EVENT))

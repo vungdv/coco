@@ -80,11 +80,16 @@ def applied(r: httpx2.Response) -> AppliedLine:
     """What the order book did, from its answer. Raises OrderBookError for any answer but those the port names."""
     if r.status_code in (200, 201):
         order = r.json()
+        line = order["line"]
+        # A delete always answers 200, so its first time cannot be told from a replay: it counts as stored.
+        replay = r.status_code == 200 and line["op"] != "delete"
         return AppliedLine(
-            "stored" if r.status_code == 201 else "replay",
+            "replay" if replay else "stored",
             dt.date.fromisoformat(order["delivery_date"]),
             int(order["quantity"]),
-            str(order["line"]["op"]),
+            str(line["op"]),
+            order_id=str(order["id"]),
+            change=int(line["quantity"]),
         )
     if r.status_code == 409:
         match _problem_error(r):

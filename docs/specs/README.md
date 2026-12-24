@@ -116,8 +116,8 @@ The order book and restaurants serve every activity. The order book stays one ca
 | Capability | Activity | Status |
 |---|---|---|
 | [preorder](preorder/1.requirements.md) | Order by chat | Built here, running at the shop. Each message is read with the customer's open orders. Notes sent on Zalo: planned. |
-| [order-assistant](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here, running at the shop: the redesigned Assistant, which reads chat messages better, since 2026-12-23. It saves every chat message, and does nothing yet with a spoken command. It stops when something it needs is down, until someone starts it again. These gaps are its next [tasks](order-assistant/3.tasks.md#gaps-since-the-switch). |
-| [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. The Assistant at the shop does not carry spoken commands out yet: the board says it has not picked them up ([task 6](order-assistant/3.tasks.md#gaps-since-the-switch)). |
+| [order-assistant](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here, running at the shop: the redesigned Assistant, which reads chat messages better, since 2026-12-23. It saves every chat message, and carries out each spoken command and answers the chef. It stops when something it needs is down, until someone starts it again. These gaps are its next [tasks](order-assistant/3.tasks.md#gaps-since-the-switch). |
+| [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
 | [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (staff app). Shown with the talk bar. |
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (staff app). Live. |
 | [order-board](order-board/1.requirements.md) | Serve the day | Built here (staff app). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |

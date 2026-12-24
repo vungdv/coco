@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, datetime
 from typing import Any
 
@@ -30,9 +31,10 @@ LINE = OrderLine(
 )
 
 
-def order(op: str = "add", total: int = 2) -> dict[str, Any]:
+def order(op: str = "add", total: int = 2, change: int = 2) -> dict[str, Any]:
     """The `OrderWithLine` the Order API answers with."""
-    return {"id": "o1", "customer_id": "zalo:42", "delivery_date": "2026-12-23", "quantity": total, "line": {"op": op}}
+    line = {"op": op, "quantity": change}
+    return {"id": "o1", "customer_id": "zalo:42", "delivery_date": "2026-12-23", "quantity": total, "line": line}
 
 
 class FakeOrderApi:
@@ -73,7 +75,7 @@ def test_a_line_is_posted_with_the_restaurants_key_and_its_order_comes_back() ->
 
     applied = api.client().add_line(LINE)
 
-    assert applied == AppliedLine("stored", date(2026, 12, 23), 4, "add")
+    assert applied == AppliedLine("stored", date(2026, 12, 23), 4, "add", order_id="o1", change=2)
     assert str(api.requests[0].url) == f"{SUPABASE_URL}/functions/v1/orders"
     assert api.requests[0].method == "POST"
     assert api.requests[0].headers["x-api-key"] == API_KEY
@@ -93,7 +95,17 @@ def test_a_line_is_posted_with_the_restaurants_key_and_its_order_comes_back() ->
 def test_a_replay_gives_back_the_stored_order() -> None:
     """Given a line the order book already stored (200), when it is added again, then the answer is a replay with the
     stored order: protects a message read again from counting as a failure."""
-    assert FakeOrderApi(200, order()).client().add_line(LINE) == AppliedLine("replay", date(2026, 12, 23), 2, "add")
+    applied = FakeOrderApi(200, order()).client().add_line(LINE)
+
+    assert applied == AppliedLine("replay", date(2026, 12, 23), 2, "add", order_id="o1", change=2)
+
+
+def test_a_delete_counts_as_stored() -> None:
+    """Given the order book deletes an order, which it answers with 200 as the order is gone from the list, when the
+    line is added, then the answer is `stored`: protects the printed line from calling a first delete a replay."""
+    applied = FakeOrderApi(200, order("delete", 0, -2)).client().add_line(replace(LINE, op="delete", quantity=None))
+
+    assert applied == AppliedLine("stored", date(2026, 12, 23), 0, "delete", order_id="o1", change=-2)
 
 
 def test_the_order_book_call_carries_the_events_trace_in_its_own_span(collector: dict[str, bytes]) -> None:

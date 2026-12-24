@@ -49,7 +49,7 @@ def main() -> None:
     with shutdown.on_signals(), queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
         handlers: dict[str, worker.DecisionHandler] = {
             zalo.ORDER_MESSAGE_V1: ZaloHandler(order_book),
-            voice.COMMAND_V1: VoiceHandler(),
+            voice.COMMAND_V1: VoiceHandler(order_book, queue),
         }
 
         worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop)

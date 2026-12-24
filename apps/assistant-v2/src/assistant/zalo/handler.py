@@ -16,3 +16,7 @@ class ZaloHandler:
         order book does not take the line."""
         line = order_line(event, decision)
         return None if line is None else str(self._order_book.add_line(line))
+
+    def no_answer(self, event: CloudEvent) -> None:
+        """Nothing is done with a message the model gave no decision about."""
+        return None

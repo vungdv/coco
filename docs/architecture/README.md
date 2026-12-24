@@ -177,7 +177,7 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 - **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Message channel, environment variables for the Assistant.
 - **Language**: the web UI in Vietnamese and English; order data never translated; Vietnamese matched with and without accents where the rules say so.
 - **Language model**: the Assistant asks the local model through Pydantic AI, and its guard, plain code, checks every answer ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)). A hosted route per use ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)) is not in the running Assistant ([ADR-0040](decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)). Providers, models, contracts, prompts, accuracy reports and gaps: [LLM routing](llm-routing.md). How the redesigned assistant is checked, before a release and on live messages: [evals for the order assistant](agent-evals.md).
-- **Feature switches**: `VITE_VOICE` (talk bar and walk-in). The Assistant always takes spoken commands, but does not carry them out yet ([order-assistant task 6](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)).
+- **Feature switches**: `VITE_VOICE` (talk bar and walk-in). The Assistant always takes spoken commands.
 
 ## 9. Architecture decisions
 

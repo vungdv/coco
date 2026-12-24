@@ -1,12 +1,63 @@
-"""What the Assistant does with a decision about a spoken command. Nothing yet: the decision is only printed. Slice 2
-of the delivery plan applies the command to the order book and answers the chef at the event's `replyto`
+"""What the Assistant does with a decision about a spoken command: it adds the command's order line to the order book,
+then answers the chef at the event's `replyto`
 (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.3)."""
+
+import time
+from collections.abc import Callable
 
 from assistant.decision import Decision
 from assistant.event import CloudEvent
+from assistant.event_queue import EventQueue
+from assistant.order_book import OrderBook
+from assistant.voice.command import Command, read_command
+from assistant.voice.lines import order_line
+from assistant.voice.outcome import Done, Failed, Outcome, outcome_event
 
 
 class VoiceHandler:
-    def handle(self, event: CloudEvent, decision: Decision) -> str | None:
-        """None: nothing is done with a spoken command yet."""
-        return None
+    def __init__(self, order_book: OrderBook, queue: EventQueue, clock: Callable[[], float] = time.time) -> None:
+        self._order_book = order_book
+        self._queue = queue
+        self._clock = clock  # the Unix time now
+
+    def handle(self, event: CloudEvent, decision: Decision) -> str:
+        """Carry out the command and answer the chef. Raises when the order book does not take the line or the answer
+        cannot be published: the command then comes back after its deadline, and the chef is told to check."""
+        try:
+            command = read_command(event)
+        except ValueError:
+            return self._answer(event, Failed("assistant_error", "invalid event"))
+        return self._answer(event, self._carry_out(command, decision))
+
+    def no_answer(self, event: CloudEvent) -> str:
+        """The model's answer was no decision, or the event cannot be read: nothing changes, and the chef is told."""
+        try:
+            read_command(event)
+        except ValueError:
+            return self._answer(event, Failed("assistant_error", "invalid event"))
+        return self._answer(event, Failed("not_understood", "invalid output"))
+
+    def _carry_out(self, command: Command, decision: Decision) -> Outcome:
+        line = order_line(command, decision)
+        if isinstance(line, Failed):
+            return line
+        # Too late to change an order: the chef may have changed it by hand since. An earlier run may have added the
+        # line and died before it answered, and nothing here can tell, so the chef is asked to check (order-intake 3.8).
+        if self._clock() >= command.deadline:
+            return Failed("result_unknown", "deadline")
+        applied = self._order_book.add_line(line)
+        match applied.result:
+            case "stored" | "replay":
+                return Done(line, applied)
+            case "not applied":  # 4.6
+                return Failed("no_open_order")
+            case "conflict":
+                return Failed("order_api_error", "conflict")
+
+    def _answer(self, event: CloudEvent, outcome: Outcome) -> str:
+        """Publish the outcome to the queue that wants it. Returns what to print, which holds no name."""
+        done = f"{outcome.applied}, " if isinstance(outcome, Done) else ""
+        if event.replyto is None:
+            return f"{done}{outcome} (no replyto)"
+        self._queue.publish(event.replyto, outcome_event(event, outcome))
+        return f"{done}answered {outcome}"

@@ -1,5 +1,5 @@
 """What the worker needs from the event queue (ADR-0026): the port. The adapter that reaches the real queue is in
-assistant.adapters.event_queue; tests may pass any other object with these two methods."""
+assistant.adapters.event_queue; tests may pass any other object with these methods."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -28,4 +28,8 @@ class EventQueue(Protocol):
 
     def ack(self, delivery: Delivery) -> None:
         """Remove the event. Raises when the lease is no longer held: the event was handed out again, or is gone."""
+        ...
+
+    def publish(self, queue: str, event: CloudEvent) -> None:
+        """Store the event, ready, in the queue with this name. Raises when it is not stored."""
         ...

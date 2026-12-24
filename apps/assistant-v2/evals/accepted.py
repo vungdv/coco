@@ -75,7 +75,7 @@ def save_accepted(name: str, accepted: Accepted) -> None:
 
 # The modules of each kind that carry out a decision once it is made. They run after the turn, so no answer depends on
 # them, and a change to them needs no new run of the model.
-CARRY_OUT = ("handler.py", "lines.py")
+CARRY_OUT = ("handler.py", "lines.py", "command.py", "names.py", "outcome.py")
 
 
 def fingerprint(cases: Cases) -> str:

@@ -5,6 +5,7 @@ message was written, and keeps what it was asked."""
 
 import datetime as dt
 from dataclasses import dataclass, field
+from typing import Literal
 
 from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 
@@ -26,16 +27,22 @@ class FakeOrderBook:
         key = (line.customer_id or line.customer_name.lower(), line.delivery_date)
         same_key = (s for s in self.lines if (s.source, s.external_id) == (line.source, line.external_id))
         if stored := next(same_key, None):
-            return AppliedLine("replay", line.delivery_date, self.totals[key], line.op) if stored == line else CONFLICT
+            return self._applied("replay", line, line.op, self.totals.get(key, 0), 0) if stored == line else CONFLICT
         total = self.totals.get(key)
         op = line.op
         if total is None and op != "add" and not (op == "note" and line.note_opens_order):
             if line.on_no_open_order is None:
                 return AppliedLine("not applied")
             op = line.on_no_open_order
-        qty = line.quantity or 0
-        self.totals[key] = {"add": (total or 0) + qty, "reduce": (total or 0) - qty, "set": qty, "cancel": 0}.get(
-            op, total or 0
-        )
+        qty, before = line.quantity or 0, total or 0
+        after = {"add": before + qty, "reduce": before - qty, "set": qty, "cancel": 0, "delete": 0}.get(op, before)
+        self.totals[key] = after
+        if op == "delete":
+            del self.totals[key]
         self.lines.append(line)
-        return AppliedLine("stored", line.delivery_date, self.totals[key], op)
+        return self._applied("stored", line, op, after, after - before)
+
+    @staticmethod
+    def _applied(result: Literal["stored", "replay"], line: OrderLine, op: str, total: int, change: int) -> AppliedLine:
+        order_id = f"order of {line.external_id}"
+        return AppliedLine(result, line.delivery_date, total, op, order_id=order_id, change=change)

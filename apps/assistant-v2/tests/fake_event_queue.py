@@ -1,6 +1,6 @@
 """A stand-in for the Event Queue API (supabase/functions/event-queue/openapi.yaml), served over HTTP to the real
 client through `httpx2.MockTransport`. It keeps the rules the client relies on: the oldest event first, a leased head
-holds back the queues after it, and `ack` needs the lease that `consume` gave."""
+holds back the queues after it, `ack` needs the lease that `consume` gave, and a published event waits in its queue."""
 
 import json
 import uuid
@@ -36,6 +36,9 @@ class FakeEventQueueApi:
                 return self._consume(body["queues"])
             case "/functions/v1/event-queue/ack":
                 return self._ack(body["seq"], body["lease"])
+            case "/functions/v1/event-queue/publish":
+                self.publish(body["queue"], body["event"])
+                return httpx2.Response(201)
         return httpx2.Response(404)
 
     def _consume(self, queues: list[str]) -> httpx2.Response:

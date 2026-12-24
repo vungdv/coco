@@ -1,6 +1,6 @@
 # Assistant v2
 
-The Assistant that runs at the shop ([ADR-0040](../../docs/architecture/decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)), the redesign of the [first assistant](../assistant/README.md), which is retired. It takes the events waiting in the restaurant's event queue in Supabase, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer. A Zalo message's decision is [saved in the order book](#what-a-zalo-message-saves); a spoken command's is only printed so far. What it does not do yet is [below](#what-it-does-not-do-yet).
+The Assistant that runs at the shop ([ADR-0040](../../docs/architecture/decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)), the redesign of the [first assistant](../assistant/README.md), which is retired. It takes the events waiting in the restaurant's event queue in Supabase, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer. A Zalo message's decision is [saved in the order book](#what-a-zalo-message-saves); a spoken command [changes an order, and the chef is answered](#what-a-spoken-command-does). What it does not do yet is [below](#what-it-does-not-do-yet).
 
 ## Setup
 
@@ -19,13 +19,13 @@ uv sync
 export SUPABASE_URL=...       # the Supabase project
 export SUPABASE_API_KEY=...   # a restaurant's API key; never commit or share it
 uv run assistant
-# kitchen_command: customer='Mai' op=total qty=4
+# kitchen_command: customer='Mai' op=total qty=4 -> stored: date=2026-12-21 total=4 op=set, answered done
 # ...
 # record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False -> stored: date=2026-12-22 total=2 op=add
 # ...
 ```
 
-It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, and for a Zalo message what the order book did with its line. Then it removes the event from the queue. When no event is waiting, it prints `no event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
+It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, what the order book did with its line, and for a spoken command what the chef was told. Then it removes the event from the queue. When no event is waiting, it prints `no event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
 
 **Run one Assistant per restaurant**, and never the first assistant beside it: both take events from the same inboxes. To try a change, use a local Supabase, or a test restaurant with its own key.
 
@@ -34,7 +34,8 @@ An event is removed only after its order line is saved and its line is printed. 
 To try the sample events in [tests/data/input.jsonl](tests/data/input.jsonl), put them in the queue first:
 
 ```bash
-jq -c '{queue: (if .type == "intake.voice.command.v1" then "inbox.voice" else "inbox.zalo" end), event: .}' \
+jq -c 'if .type == "intake.voice.command.v1" then {queue: "inbox.voice", event: (.data.deadline = now + 105)}
+       else {queue: "inbox.zalo", event: .} end' \
   tests/data/input.jsonl |
 while read -r body; do
   curl -sf -X POST "$SUPABASE_URL/functions/v1/event-queue/publish" \
@@ -42,7 +43,7 @@ while read -r body; do
 done
 ```
 
-Use invented messages only, because the file is in git.
+The spoken commands get a new deadline, 105 seconds from now, as the database gives them; a later one changes no order. Use invented messages only, because the file is in git.
 
 The event's `type` decides what the model is asked:
 
@@ -57,8 +58,6 @@ A Zalo message with a `subject` (the customer's Zalo id) is read with the custom
 
 In a Zalo message, day words such as "mai" (tomorrow) count from the event's `time`, not from the day of the run. For a spoken command, the model sees only the words, never the day's customers that the event also lists. It could "correct" a misheard name to the wrong person.
 
-The [checks the first assistant made](../assistant/src/assistant/order_assistant/voice/checks.py) on the answer to a spoken command, such as that the name and the number were really said, are not here yet.
-
 An event of any other type gets no usable answer, and the model is not asked about it.
 
 To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`.
@@ -69,9 +68,8 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 
 | Gap | What the shop sees | Until then | Task |
 |---|---|---|---|
-| A spoken command changes nothing | The command is printed and removed from the queue. The board gets no answer and says the command was not picked up | Use the row's buttons, or the walk-in form | 6 |
 | The printed line can hold the model's note and the customer's name, and names no event key | Words of customers in the terminal | Do not save the terminal's output to a file | 7 |
-| No retry and no timeout | A failure, such as Ollama stopped, stops the run. A slow model holds it for up to 10 minutes a call | Look at the terminal now and then; start it again. Nothing is lost: the event comes back after its lease | 8 |
+| No retry and no timeout | A failure, such as Ollama stopped, stops the run. A slow model holds it for up to 10 minutes a call | Look at the terminal now and then; start it again. A message is not lost: it comes back after its lease. A spoken command comes back too late to be carried out, so the chef is asked to check the order | 8 |
 | No start check, no state log, no health check | It starts even when the key or the model is wrong, and stops at the first event | Read the first lines it prints | 9 |
 | It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
 | Only the local model | Needs Ollama and the model on the shop's computer | | 11 |
@@ -98,6 +96,21 @@ What the order book answers is printed after `->`:
 | The message's key was used with other content (`409`) | `conflict`: the first line stands | Removed |
 | The shop's own change finds no open order (`409`) | `not applied` | Removed |
 | Anything else | The run stops with the status | Stays, and comes back when its lease ends |
+
+## What a spoken command does
+
+The guard has checked that the name, the action and the number were really said. Then [voice/names.py](src/assistant/voice/names.py) looks the name up among the day's orders, which the event lists, and [voice/lines.py](src/assistant/voice/lines.py) makes the order line. The answer goes to the event's `replyto`, the chef's own queue, and the board shows it. The rules of matching a name and every outcome are in [the voice design](../../docs/specs/voice-commands/2.design.md#outcomes).
+
+| What happens | The chef's answer | Printed after `->` |
+|---|---|---|
+| The order is changed, or a new name with a number opens one | The name, the new total and the change | `stored: date=... total=... op=..., answered done` |
+| The words are no command, or the guard blocked them, or the model gave no usable answer | Not understood | `answered failed: not_understood` |
+| The name fits several customers | Their names, to say one in full | `answered failed: ambiguous` |
+| A change for a name with no order that day | Not found | `answered failed: not_found` |
+| The customer's order is already delivered, so none is open | No open order | `answered failed: no_open_order` |
+| The command is past its deadline, 105 seconds after it was spoken | Check the order | `answered failed: result_unknown` |
+
+A late command changes nothing, because the chef may have fixed the order by hand since. It is late when the Assistant was stopped, or died while it handled the command.
 
 ## The guard
 

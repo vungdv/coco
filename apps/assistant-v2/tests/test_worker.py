@@ -39,9 +39,14 @@ class Recording:
 
     done: str | None = "done"
     decisions: list[tuple[str, Decision, int]] = field(default_factory=list)
+    unanswered: list[str] = field(default_factory=list)
 
     def handle(self, event: CloudEvent, decision: Decision) -> str | None:
         self.decisions.append((event.id, decision, trace.get_current_span().get_span_context().trace_id))
+        return self.done
+
+    def no_answer(self, event: CloudEvent) -> str | None:
+        self.unanswered.append(event.id)
         return self.done
 
 
@@ -85,7 +90,13 @@ def api() -> FakeEventQueueApi:
 def run(api: FakeEventQueueApi, model: FunctionModel, order_book: FakeOrderBook | None = None) -> None:
     """Run the worker on the fake API with this model and the real handlers of each kind, on this order book."""
     book = order_book or FakeOrderBook()
-    run_with(api, model, {ORDER_MESSAGE_V1: ZaloHandler(book), COMMAND_V1: VoiceHandler()}, book)
+    with EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()) as queue:
+        in_time = VoiceHandler(book, queue, clock=lambda: 0.0)  # before every sample command's deadline
+        worker.run(queue, model, book, {ORDER_MESSAGE_V1: ZaloHandler(book), COMMAND_V1: in_time}, StopWhenIdle())
+
+
+def inboxes_are_empty(api: FakeEventQueueApi) -> bool:
+    return all(api.queues.get(name, []) == [] for name in worker.INBOXES)
 
 
 def run_with(
@@ -121,12 +132,15 @@ def test_the_worker_prints_a_line_for_each_waiting_event_and_removes_it(
 
     printed = capsys.readouterr().out.splitlines()
     assert len(printed) == len(events_of(SAMPLE)) + 1
-    assert printed[:2] == ["kitchen_command: customer='Mai' op=total qty=4", "blocked: reason=name not said date=None"]
+    assert printed[:2] == [
+        "kitchen_command: customer='Mai' op=total qty=4 -> stored: date=2026-12-21 total=4 op=add, answered done",
+        "blocked: reason=name not said date=None -> answered failed: not_understood",
+    ]
     assert printed[7] == (
         "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
         " -> stored: date=2026-12-22 total=2 op=add"
     )
-    assert all(rows == [] for rows in api.queues.values())
+    assert inboxes_are_empty(api)
 
 
 def test_with_no_event_waiting_the_worker_prints_no_event_waits_and_takes_the_next_one(
@@ -157,7 +171,7 @@ def test_with_no_event_waiting_the_worker_prints_no_event_waits_and_takes_the_ne
         "no event",
     ]
     assert waits == [worker.IDLE_SECONDS, worker.IDLE_SECONDS] == [1.0, 1.0]
-    assert all(rows == [] for rows in api.queues.values())
+    assert inboxes_are_empty(api)
 
 
 def test_the_sample_events_are_events_the_agent_can_read() -> None:
@@ -259,7 +273,7 @@ def test_an_answer_that_is_no_decision_is_printed_and_the_run_goes_on(
 
     printed = capsys.readouterr().out.splitlines()
     assert [p for p in printed[7:] if p.startswith("no usable")] == ["no usable answer: UnexpectedModelBehavior"] * 4
-    assert all(rows == [] for rows in api.queues.values())
+    assert inboxes_are_empty(api)
 
 
 def test_an_event_of_a_type_the_agent_does_not_read_is_printed_and_removed(
@@ -273,8 +287,9 @@ def test_an_event_of_a_type_the_agent_does_not_read_is_printed_and_removed(
     run(api, FunctionModel(answer))
 
     printed = capsys.readouterr().out.splitlines()
-    assert printed[:2] == ["no usable answer: ValueError", "kitchen_command: customer='Mai' op=total qty=4"]
-    assert all(rows == [] for rows in api.queues.values())
+    assert printed[0] == "no usable answer: ValueError"
+    assert printed[1].startswith("kitchen_command: customer='Mai' op=total qty=4 -> stored")
+    assert inboxes_are_empty(api)
 
 
 def test_an_event_whose_handling_fails_stays_in_the_queue(api: FakeEventQueueApi) -> None:
@@ -292,7 +307,7 @@ def test_an_event_whose_handling_fails_stays_in_the_queue(api: FakeEventQueueApi
     assert len(api.queues["inbox.voice"]) == waiting
 
 
-def test_an_event_whose_line_the_order_book_refuses_stays_in_the_queue(api: FakeEventQueueApi) -> None:
+def test_an_event_whose_line_the_order_book_refuses_stays_in_the_queue() -> None:
     """Given an order book that refuses every line (for real, the Order API answers 422 or 500), when the worker runs,
     then it stops and the Zalo message it was on is not removed: protects an order from being acked before it is
     saved."""
@@ -301,12 +316,12 @@ def test_an_event_whose_line_the_order_book_refuses_stays_in_the_queue(api: Fake
         def add_line(self, line: OrderLine) -> AppliedLine:
             raise RuntimeError("order book: HTTP 500")
 
-    waiting = len(api.queues["inbox.zalo"])
+    api = queue_of([ZALO])
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
         run(api, FunctionModel(answer), Refusing())
 
-    assert len(api.queues["inbox.zalo"]) == waiting
+    assert [row["event"]["id"] for row in api.queues["inbox.zalo"]] == [ZALO["id"]]
 
 
 def test_a_line_the_order_book_answers_with_a_conflict_is_printed_and_removed(
@@ -322,7 +337,7 @@ def test_a_line_the_order_book_answers_with_a_conflict_is_printed_and_removed(
     run(api, FunctionModel(answer), Conflicting())
 
     assert any(p.endswith(" -> conflict") for p in capsys.readouterr().out.splitlines())
-    assert all(rows == [] for rows in api.queues.values())
+    assert inboxes_are_empty(api)
 
 
 def test_an_answer_that_is_no_decision_is_not_carried_out(capsys: pytest.CaptureFixture[str]) -> None:
@@ -330,10 +345,25 @@ def test_an_answer_that_is_no_decision_is_not_carried_out(capsys: pytest.Capture
     then the line is "no usable answer" with the kind of error only, no kind's handler is called, and the message is
     removed: protects against carrying out an answer that is no decision, and the customer's words from the printed
     line (Q-SEC-4)."""
-    zalo = Recording()
+    zalo = Recording(done=None)
 
     api = run_one(ZALO, TextPart("Dạ em ghi rồi ạ"), zalo)
 
     assert capsys.readouterr().out.splitlines() == ["no usable answer: UnexpectedModelBehavior", "no event"]
     assert zalo.decisions == []
-    assert all(rows == [] for rows in api.queues.values())
+    assert inboxes_are_empty(api)
+
+
+def test_a_command_the_model_gives_no_usable_answer_to_is_still_passed_to_its_handler(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Given a model that answers a spoken command in plain text, when the worker runs, then the voice handler is told
+    there is no answer, and what it did is printed (voice-commands 7.5): protects the chef from waiting for an answer
+    that never comes."""
+    voice = Recording("answered")
+
+    api = run_one(SPOKEN, TextPart("Dạ"), Recording(), voice)
+
+    assert (voice.unanswered, voice.decisions) == ([SPOKEN["id"]], [])
+    assert capsys.readouterr().out.splitlines()[0] == "no usable answer: UnexpectedModelBehavior -> answered"
+    assert inboxes_are_empty(api)

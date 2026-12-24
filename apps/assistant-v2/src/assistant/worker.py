@@ -4,7 +4,7 @@ asked to stop: when no event is waiting, it prints "no event" and asks again a s
 
 Handling one event: the agent gives a decision, then the handler of the event's kind carries it out. Each kind has its
 own handler, in its own package (zalo/handler.py, voice/handler.py): a Zalo decision is saved as an order line, and a
-spoken command will also answer the chef. The command line gives each kind its handler."""
+spoken command changes an order and answers the chef. The command line gives each kind its handler."""
 
 import threading
 from collections.abc import Mapping
@@ -35,6 +35,10 @@ class DecisionHandler(Protocol):
         the customer's (Q-SEC-4). Raises when it could not be done: the event must then stay in the queue."""
         ...
 
+    def no_answer(self, event: CloudEvent) -> str | None:
+        """The same, for an event the agent gave no usable answer to: whoever waits for an answer must still get one."""
+        ...
+
 
 def _handle(event: CloudEvent, model: Model, order_book: OrderBook, handlers: Mapping[str, DecisionHandler]) -> str:
     """The line to print for one event: its decision and what was done with it, or why there is no decision. Raises
@@ -47,11 +51,15 @@ def _handle(event: CloudEvent, model: Model, order_book: OrderBook, handlers: Ma
     # The errors the evals grade "no usable answer": an answer that is no decision, or an event of a type the agent
     # does not read. Only the kind is printed, never the message: it may quote the customer's words (Q-SEC-4).
     except (UnexpectedModelBehavior, ValueError) as error:
-        return f"no usable answer: {type(error).__name__}"
-    # The turn has read the event, so its type is one the agent reads; each such type has a handler.
-    with in_trace_of(event.traceparent):  # what is done is in the event's trace, with its turn
-        done = handlers[event.type].handle(event, decision)
-    return str(decision) if done is None else f"{decision} -> {done}"
+        said = f"no usable answer: {type(error).__name__}"
+        handler = handlers.get(event.type)  # None for a type the agent does not read: nobody waits for its answer
+        with in_trace_of(event.traceparent):
+            done = handler.no_answer(event) if handler else None
+    else:
+        said = str(decision)
+        with in_trace_of(event.traceparent):  # what is done is in the event's trace, with its turn
+            done = handlers[event.type].handle(event, decision)
+    return said if done is None else f"{said} -> {done}"
 
 
 def run(

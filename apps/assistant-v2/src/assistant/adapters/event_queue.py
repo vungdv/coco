@@ -27,6 +27,10 @@ class EventQueueClient:
     def ack(self, delivery: Delivery) -> None:
         self._post("ack", {"seq": delivery.seq, "lease": delivery.lease}, expected=(204,))
 
+    def publish(self, queue: str, event: CloudEvent) -> None:
+        envelope = event.model_dump(mode="json", exclude_none=True)
+        self._post("publish", {"queue": queue, "event": envelope}, expected=(201,))
+
     def _post(self, path: str, body: dict[str, object], *, expected: tuple[int, ...]) -> httpx2.Response:
         r = self._http.post(f"{self._url}/{path}", json=body, headers=self._headers)
         if r.status_code not in expected:

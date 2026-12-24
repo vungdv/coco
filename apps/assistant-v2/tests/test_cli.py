@@ -1,7 +1,9 @@
+import json
 import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import httpx2
@@ -19,7 +21,7 @@ from tests.zalo_answer import zalo_answer
 
 SAMPLE = Path(__file__).resolve().parent / "data" / "input.jsonl"
 COMMAND = TextPart('{"tool": "kitchen_command", "customer": "Mai", "op": "total", "qty": 4}')
-ORDER = {"id": "o1", "customer_id": "zalo:42", "delivery_date": "2026-12-22", "quantity": 2, "line": {"op": "add"}}
+ORDER = {"id": "o1", "customer_id": "zalo:42", "delivery_date": "2026-12-22", "quantity": 2}
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------
@@ -29,23 +31,29 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     """Given a spoken command and a Zalo order waiting in the queue, when the command runs, then the model, queue and
-    order book it makes from its settings handle both, the Zalo turn reads the customer's open orders, the order reaches
-    the Order API and the queue is left empty; and when `kill` comes while the order is being saved, the command acks
-    it and exits with 143 instead of waiting: protects against wiring that leaves out a part, so that each part passes
-    its own tests and the command does nothing, and against a stop that drops the event in hand."""
+    order book it makes from its settings handle both, the Zalo turn reads the customer's open orders, both lines reach
+    the Order API, the chef's answer waits in the chef's own queue and the inboxes are left empty; and when `kill` comes
+    while the order is being saved, the command acks it and exits with 143 instead of waiting: protects against wiring
+    that leaves out a part, so that each part passes its own tests and the command does nothing, and against a stop that
+    drops the event in hand."""
     api = FakeEventQueueApi()
     sample = events_of(SAMPLE)
-    api.publish("inbox.voice", next(e for e in sample if e["type"] == COMMAND_V1))
+    spoken = next(e for e in sample if e["type"] == COMMAND_V1)
+    in_time = spoken | {"data": spoken["data"] | {"deadline": time.time() + 105}}
+    api.publish("inbox.voice", in_time)
     api.publish("inbox.zalo", next(e for e in sample if e["type"] == ORDER_MESSAGE_V1))
     called: list[httpx2.Request] = []
 
     def order_api(request: httpx2.Request) -> httpx2.Response:
         called.append(request)
-        if request.method == "POST":
+        if request.method == "GET":
+            return httpx2.Response(200, json={"orders": []})
+        line = json.loads(request.content)
+        if line["source"] == "zalo":
             os.kill(os.getpid(), signal.SIGTERM)  # `kill` while the Zalo line is being saved
-        return (
-            httpx2.Response(200, json={"orders": []}) if request.method == "GET" else httpx2.Response(201, json=ORDER)
-        )
+        stored = {"op": line["op"], "quantity": 1}
+        order = ORDER | {"delivery_date": line["delivery_date"], "quantity": line["quantity"], "line": stored}
+        return httpx2.Response(201, json=order)
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         zalo = "Zalo group" in (info.instructions or "")
@@ -63,12 +71,21 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     assert exit.value.code == 128 + signal.SIGTERM
 
     assert capfd.readouterr().out.splitlines() == [
-        "kitchen_command: customer='Mai' op=total qty=4",
+        "kitchen_command: customer='Mai' op=total qty=4 -> stored: date=2026-12-21 total=4 op=set, answered done",
         "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
         " -> stored: date=2026-12-22 total=2 op=add",
     ]
-    assert [r.method for r in called] == ["GET", "POST"]
-    assert all(rows == [] for rows in api.queues.values())
+    assert [r.method for r in called] == ["POST", "GET", "POST"]
+    assert api.queues["inbox.voice"] == api.queues["inbox.zalo"] == []
+    [answer_row] = api.queues[spoken["replyto"]]
+    assert answer_row["event"]["subject"] == spoken["id"]
+    assert answer_row["event"]["data"]["result"] == {
+        "op": "set",
+        "order_id": "o1",
+        "customer_name": "Mai",
+        "quantity": 4,
+        "delta": 1,
+    }
 
 
 # --- error conditions -------------------------------------------------------------------------------------------------

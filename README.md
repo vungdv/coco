@@ -14,7 +14,7 @@ This page is for whoever develops the product or sets it up.
 |---|---|---|
 | [`apps/web`](apps/web) | Staff web app: Vue 3, Vite, TypeScript | GitHub Pages |
 | [`apps/zalo-reader`](apps/zalo-reader) | The Zalo reader: reads the Zalo group in Zalo Web and puts each message in the queue. Python 3.12, uv, playwright-cli. [Operator manual](apps/zalo-reader/README.md). | The shop's computer |
-| [`apps/assistant-v2`](apps/assistant-v2) | The Assistant: turns the queued Zalo messages into order lines. It takes spoken commands but [does not carry them out yet](apps/assistant-v2/README.md#what-it-does-not-do-yet). Python 3.12, uv, Pydantic AI, local Ollama model. [Manual](apps/assistant-v2/README.md). | The shop's computer |
+| [`apps/assistant-v2`](apps/assistant-v2) | The Assistant: turns the queued Zalo messages and spoken commands into order lines, and answers the chef. Python 3.12, uv, Pydantic AI, local Ollama model. [Manual](apps/assistant-v2/README.md). | The shop's computer |
 | [`apps/assistant`](apps/assistant) | The first assistant, retired ([ADR-0040](docs/architecture/decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)). Its code stays until a later change deletes it | Nowhere |
 | [`supabase`](supabase) | Database migrations, seed, pgTAP tests; Edge Functions `orders` ([Order API](supabase/functions/orders/openapi.yaml)), `event-queue` ([Event Queue API](supabase/functions/event-queue/openapi.yaml)) and `zalo-login` ([Zalo Login API](supabase/functions/zalo-login/openapi.yaml)) | Hosted Supabase |
 | [`local/obs`](local/obs) | Local observability stack: OpenTelemetry Collector, Tempo, Loki, Prometheus and Grafana. [How to use it](local/obs/README.md). | A developer's computer, in Docker |
@@ -44,7 +44,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
    - Secret `SUPABASE_DB_URL`: the **Session pooler** connection string (Supabase dashboard → Connect; port 5432, password percent-encoded).
    - Secret `SUPABASE_ACCESS_TOKEN`: a Supabase access token for this project only, with `edge_functions_write`, `edge_functions_read` and `projects_read`.
    - Variable `SUPABASE_PROJECT_REF`: the project ref, which is the subdomain of `VITE_SUPABASE_URL`.
-2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once the Assistant carries out spoken commands (it does not yet: [order-assistant task 6](docs/specs/order-assistant/3.tasks.md#gaps-since-the-switch)). Then re-run the deploy workflow.
+2. Repo → Settings → Variables: set `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_VOICE=1` once an Assistant with spoken commands runs at the shop. Then re-run the deploy workflow.
 3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#setting-up-a-restaurant)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. A new restaurant is one row in `restaurants`; then add its people and its key as below.
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
    - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders. Delete the row to take their access away; it ends on their next request.

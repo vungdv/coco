@@ -43,3 +43,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0037](0037-pydantic-evals-grades-the-redesigned-assistant.md) | Pydantic Evals grades the redesigned assistant | Accepted |
 | [0038](0038-the-zalo-reader-publishes-only-messages.md) | The Zalo reader publishes only messages | Accepted |
 | [0039](0039-assistant-v2-reads-a-message-with-the-customers-open-orders.md) | Assistant v2 reads a Zalo message with the customer's open orders, as the Order API answers them at the message's time | Accepted |
+| [0040](0040-the-shop-runs-assistant-v2-before-its-resilience-step.md) | The shop runs assistant v2 before its resilience step, and the first assistant is retired | Accepted |

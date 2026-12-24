@@ -9,7 +9,7 @@ The product turns pre-orders from a Zalo group, and the chef's spoken and typed 
 Top quality goals, in order:
 
 1. **Reliability**: no order lost or doubled, whatever is down ([Q-REL-1](quality/reliability.md), [Q-REL-2](quality/reliability.md)).
-2. **Privacy and security**: chat text and spoken commands stay at the shop unless the owner routes that use to a hosted model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)); only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
+2. **Privacy and security**: chat text and spoken commands are understood at the shop, by the local model ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)); only staff see orders ([Q-SEC-1](quality/security.md), [Q-SEC-7](quality/security.md)).
 3. **Interaction**: usable one-handed, on a phone, on a weak connection ([Q-INT-1](quality/interaction.md) to [Q-INT-7](quality/interaction.md), [Q-PERF-1](quality/performance.md)).
 
 Stakeholders: the operator (runs the product, sets up restaurants, staff and keys), the shop owner (runs the Assistant, owns the restaurant's data), the chef and staff (daily users), customers (write in Zalo; their data is processed), the developer.
@@ -89,7 +89,7 @@ systemBoundary svcBox["Services (shop's computer)"]:::hereGroup
   ch["`Message channel
 *apps/zalo-reader, Python: Playwright*`"]:::here
   asst["`Assistant
-*apps/assistant, Python: Order extraction, Voice command proccessing*`"]:::here
+*apps/assistant-v2, Python: Zalo messages, spoken commands*`"]:::here
 end
 
 systemBoundary webBox["apps/web (GitHub Pages)"]:::hereGroup
@@ -110,15 +110,15 @@ systemBoundary outsideBox["Outside this repo"]:::outsideGroup
   zaloweb["Zalo Web in Chrome"]:::outside
   platform["PostgREST, Realtime, Auth"]:::outside
   llm["`Language model
-*local or hosted, chosen per use*`"]:::outside
+*local: Ollama*`"]:::outside
 end
 
 customer -- "messages the shop" --> zaloweb
 ch -- "reads" --> zaloweb
 ch -- "publish, x-api-key" --> queueapi
 asst -- "consume, ack, x-api-key" --> queueapi
-asst -- "via the model adapter" --> llm
-asst -- "POST /orders, x-api-key" --> orderapi
+asst -- "Pydantic AI" --> llm
+asst -- "GET and POST /orders, x-api-key" --> orderapi
 orderapi --> db
 queueapi --> db
 staff --> web
@@ -142,8 +142,8 @@ class live dotted
 | Database | [`supabase/migrations`](../../supabase/migrations) | [order-ledger](../specs/order-ledger/2.design.md), [restaurants](../specs/restaurants/2.design.md), and the staff RPCs and queue of the capabilities above | `place_order_line()`; `my_restaurant_id()`; staff RPCs `set_delivered`, `apply_order_command`, `add_order`; read model `orders` + `order_lines` |
 | Order API | [`supabase/functions/orders`](../../supabase/functions/orders) | order-ledger; the key check of restaurants | [openapi.yaml](../../supabase/functions/orders/openapi.yaml) |
 | Event Queue API | [`supabase/functions/event-queue`](../../supabase/functions/event-queue) | order-assistant (the queue); the key check of restaurants | [openapi.yaml](../../supabase/functions/event-queue/openapi.yaml) |
-| Message channel | `apps/zalo-reader` (to be split out of [`apps/assistant`](../../apps/assistant)) | [preorder](../specs/preorder/2.design.md) (the Zalo reader) | none; publishes to the Event Queue API |
-| Assistant | [`apps/assistant`](../../apps/assistant) | [order-intake](../specs/order-intake/2.design.md) (the Order Assistant), [preorder](../specs/preorder/2.design.md) (the intent), voice-commands (the voice intent) | none; consumes the Event Queue API and calls the Order API |
+| Message channel | [`apps/zalo-reader`](../../apps/zalo-reader) | [preorder](../specs/preorder/2.design.md) (the Zalo reader), [order-intake](../specs/order-intake/2.design.md) (the event it publishes) | The `intake.zalo.message.v1` [schema](../../apps/zalo-reader/contracts/intake.zalo.message.v1.schema.json); publishes to the Event Queue API |
+| Assistant | [`apps/assistant-v2`](../../apps/assistant-v2) ([ADR-0040](decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)); the first assistant, [`apps/assistant`](../../apps/assistant), is retired and runs nowhere | [order-assistant](../specs/order-assistant/2.design.md) (the Assistant), [preorder](../specs/preorder/2.design.md) (Zalo messages), [voice-commands](../specs/voice-commands/2.design.md) (spoken commands) | none; consumes the Event Queue API and calls the Order API |
 
 Inside each container, modules follow the capability boundaries; each capability's `2.design.md` has its component view.
 
@@ -151,7 +151,7 @@ Inside each container, modules follow the capability boundaries; each capability
 
 Key scenarios, each drawn in its capability's design:
 
-- A Zalo message becomes an order line: [order-intake design](../specs/order-intake/2.design.md#components) (into the queue and out), [preorder design](../specs/preorder/2.design.md#order-rules) (what becomes of it).
+- A Zalo message becomes an order line: [order-intake design](../specs/order-intake/2.design.md#components) (into the queue and out), [Order Assistant design](../specs/order-assistant/2.design.md#2-one-event-from-the-queue-to-the-order-book) (one event), [preorder design](../specs/preorder/2.design.md#order-rules) (what becomes of it).
 - A spoken command, from the talk bar to the result bar: [voice-commands design](../specs/voice-commands/2.design.md#components).
 - A row command or a walk-in, straight to the ledger: [row-commands design](../specs/row-commands/2.design.md#contracts), [walk-in design](../specs/walk-in/2.design.md#contracts).
 - Every write, with its lock and line math: [order-ledger design](../specs/order-ledger/2.design.md#line-math).
@@ -161,8 +161,8 @@ Key scenarios, each drawn in its capability's design:
 | Node | What runs | How it is deployed |
 |---|---|---|
 | GitHub Pages | `apps/web/dist` at `https://vungdv.github.io/coco/` | `.github/workflows/deploy.yml` on push to `main` (web, migration or function changes): build, `supabase db push`, `supabase functions deploy`, then publish. The web never goes live before its schema and functions. |
-| Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `voice-commands` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
-| The shop's computer (Mac or Linux) | Two services: the Message channel (`apps/zalo-reader`) with Chrome and Zalo Web, and the Assistant (`apps/assistant`) with, for each use of the language model (Zalo messages, voice commands) routed to the local provider, that provider and its model ([LLM routing](llm-routing.md)). A use routed to the hosted provider needs no local model ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). | Each app's own `start.sh`, started and stopped on its own; each has its own `.env` and `data/` (the Zalo login is in `apps/zalo-reader/data`), which stay on that computer. |
+| Supabase (hosted, region ap-southeast-1) | Postgres, Auth, Realtime, PostgREST, Edge Functions `orders`, `event-queue`, `zalo-login` | Migrations and functions by the deploy workflow (`SUPABASE_DB_URL` and `SUPABASE_ACCESS_TOKEN` secrets, `SUPABASE_PROJECT_REF` variable). |
+| The shop's computer (Mac or Linux) | Two services: the Message channel (`apps/zalo-reader`) with Chrome and Zalo Web, and the Assistant (`apps/assistant-v2`) with Ollama and its model ([LLM routing](llm-routing.md)). Optionally the [local observability stack](../../local/obs/README.md) in Docker, which receives the Assistant's traces and scores. | Each app is started and stopped on its own, in its own terminal: the Message channel with its `start.sh`, `.env` and `data/` (the Zalo login); the Assistant with `uv run assistant` and its settings in the environment. Each has its own API key ([ADR-0027](decisions/0027-the-zalo-reader-runs-as-its-own-app.md)). |
 
 Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([Q-MNT-3](quality/maintainability.md)).
 
@@ -173,11 +173,11 @@ Checks before merge: `.github/workflows/ci.yml` runs each changed app's tests ([
 - **Idempotency**: every line has `(source, external_id)`: the Zalo message key, the voice command id, or a staff command id made by the browser. A replay stores nothing; other content with the same key is a conflict.
 - **Time**: days are `Asia/Ho_Chi_Minh` dates; times are RFC 3339 with an offset; the Assistant resolves day words from the message's created date, never the clock.
 - **Errors**: HTTP APIs answer RFC 9457 Problem Details with an `error` code; staff RPCs answer a `status` in the body.
-- **Observability**: W3C Trace Context at every HTTP entrypoint and on every input in the Assistant's intake queue; one JSON log line per request; no content in logs ([Q-MNT-1](quality/maintainability.md), [Q-SEC-4](quality/security.md); gaps TD-5, TD-10).
-- **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Assistant.
+- **Observability**: W3C Trace Context at every HTTP entrypoint and on every event in the queue; one JSON log line per request; the Assistant's traces, token metrics and scores over OTLP; no content in logs or traces ([Q-MNT-1](quality/maintainability.md), [Q-SEC-4](quality/security.md); gaps TD-5, TD-10).
+- **Configuration**: from the environment (12-factor): `VITE_*` build variables for the web, Supabase secrets for functions, `.env` for the Message channel, environment variables for the Assistant.
 - **Language**: the web UI in Vietnamese and English; order data never translated; Vietnamese matched with and without accents where the rules say so.
-- **Language model**: every use of a language model goes through one adapter and is routed per use to a local or a hosted provider; code checks every answer ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)). Providers, models, contracts, prompts, accuracy reports and gaps: [LLM routing](llm-routing.md). How the redesigned assistant is checked, before a release and on live messages: [evals for the order assistant](agent-evals.md).
-- **Feature switches**: `VITE_VOICE` (talk bar and walk-in). The Assistant's voice channel is always on.
+- **Language model**: the Assistant asks the local model through Pydantic AI, and its guard, plain code, checks every answer ([ADR-0009](decisions/0009-local-language-model-checked-by-code.md)). A hosted route per use ([ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md)) is not in the running Assistant ([ADR-0040](decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)). Providers, models, contracts, prompts, accuracy reports and gaps: [LLM routing](llm-routing.md). How the redesigned assistant is checked, before a release and on live messages: [evals for the order assistant](agent-evals.md).
+- **Feature switches**: `VITE_VOICE` (talk bar and walk-in). The Assistant always takes spoken commands, but does not carry them out yet ([order-assistant task 6](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)).
 
 ## 9. Architecture decisions
 
@@ -201,5 +201,5 @@ Each capability's `1.requirements.md` holds its own glossary (one ubiquitous lan
 | Board, row, live update | The staff app's main screen | [order-board](../specs/order-board/1.requirements.md#glossary) |
 | Result bar | Where command outcomes show | [row-commands](../specs/row-commands/1.requirements.md#glossary), [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
 | Talk bar | The hold-to-talk button | [voice-commands](../specs/voice-commands/1.requirements.md#glossary) |
-| The Assistant | The Zalo Order Assistant, on the shop's computer: turns the queued Zalo messages and spoken commands into orders. The Zalo reader is a second program next to it ([ADR-0027](decisions/0027-the-zalo-reader-runs-as-its-own-app.md)) | [big picture](../specs/README.md#3-product-flow) |
+| The Assistant | The Zalo Order Assistant, on the shop's computer: turns the queued Zalo messages and spoken commands into orders. It is assistant v2, `apps/assistant-v2` ([ADR-0040](decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)); the first assistant is retired. The Zalo reader is a second program next to it ([ADR-0027](decisions/0027-the-zalo-reader-runs-as-its-own-app.md)) | [big picture](../specs/README.md#3-product-flow) |
 | Restaurant, member, operator, key | Who owns which data, and who may act for it | [restaurants](../specs/restaurants/1.requirements.md#glossary) |

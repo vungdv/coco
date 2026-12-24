@@ -1,112 +1,94 @@
 # LLM routing
 
-Which language model answers each use of it, how a call is routed, and what is known about the answers' quality. It is for whoever tunes, swaps or measures a model. Everything that names a provider or a model lives here: the specs and the rest of the architecture view say only "the local provider" and "the hosted provider". Why it is built this way: [ADR-0017](decisions/0017-order-extractor-model-is-configurable.md), [ADR-0018](decisions/0018-one-model-adapter-for-every-use-of-the-model.md), amended by [ADR-0019](decisions/0019-order-assistant-reads-an-internal-message-queue.md) step 3: every call runs through Pydantic AI ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). What a use sends and gets back, whatever the provider: [model contract](../specs/order-assistant/2.design-model-contract.md).
+Which language model answers each use of it, how a call is made, and what is known about the answers' quality. It is for whoever tunes, swaps or measures a model. Everything that names a provider or a model lives here: the specs and the rest of the architecture view say only "the local model" and "the hosted provider". The Assistant that runs is assistant v2 ([ADR-0040](decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)); how it calls the model: the [Order Assistant design](../specs/order-assistant/2.design.md#4-asking-the-model).
 
 ## 1. Uses and routing
 
-Two uses call the model, each through the model adapter (`shared/model_adapter/`, see [preorder design](../specs/preorder/2.design.md#model-providers)). Each use is an intent, which keeps its own prompt, answer parser and code checks, and knows no model. Each is routed by its own settings.
+Two uses call the model, one for each kind of event. Each has its own prompt, its own form of answer and its own guard, which checks the answer in code. Both go to the same local model.
 
-| Use | Capability | Prompt and parser | Provider setting | Default | Timeout |
-|---|---|---|---|---|---|
-| `zalo` intent: is this Zalo message a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#extraction) | `order_assistant/preorder/prompt.py` (`system_prompt`, `PreorderAnswer`, `parse_answer`) | `LLM_PROVIDER` | local | `LLM_TIMEOUT_SECONDS`, 20 s |
-| `voice` intent: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md) | `order_assistant/voice/prompt.py` (`SYSTEM_PROMPT`, `VoiceAnswer`, `parse_answer`) | `VOICE_LLM_PROVIDER` | local, whatever `LLM_PROVIDER` is | `VOICE_LLM_TIMEOUT_SECONDS`, 15 s |
+| Use | Capability | Prompt and answer | Model setting | Timeout |
+|---|---|---|---|---|
+| A Zalo message: is it a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#reading-a-message) | `zalo/prompt.py`; `record_order` or `ignore_message` in `zalo/answers.py` | `OLLAMA_MODEL` | None of its own ([task 8](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)) |
+| A spoken command: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md#model-answer) | `voice/prompt.py`; `voice_answer` in `voice/answers.py` | `OLLAMA_MODEL` | None of its own |
+
+Paths are under `apps/assistant-v2/src/assistant/`.
 
 ```mermaid
 flowchart LR
-  subgraph uses ["Uses (own prompt, parser, checks)"]
-    extractor["zalo intent"]
-    voice["voice intent"]
+  subgraph uses ["Assistant v2: one turn per event"]
+    zalo["Zalo messages<br/><small>zalo/</small>"]
+    voice["Spoken commands<br/><small>voice/</small>"]
   end
-  adapter(["ModelRuntime, Pydantic AI<br/><small>shared/model_adapter/</small>"])
-  local["Local provider<br/><small>Ollama</small>"]
-  hosted["Hosted provider<br/><small>Cloudflare Workers AI</small>"]
-  extractor -->|LLM_PROVIDER| adapter
-  voice -->|VOICE_LLM_PROVIDER| adapter
-  adapter -->|default| local
-  adapter -->|owner's choice| hosted
-  classDef outside fill:#f3f3f3,stroke:#888888,stroke-dasharray:5 5,color:#333333
-  class local,hosted outside
+  agent["One Pydantic AI Agent per turn<br/><small>turn.py</small>"]:::key
+  local["Local model<br/><small>Ollama</small>"]
+  zalo --> agent
+  voice --> agent
+  agent -->|OLLAMA_URL| local
+  classDef key fill:#1d4ed8,stroke:#93c5fd,stroke-width:4px,color:#ffffff
 ```
 
-No automatic fallback from one provider to the other. A mistake in a use's settings stops the Assistant at start with exit code 2; the voice settings are read only while voice is on.
+There is no hosted route, and no setting per use: a shop needs Ollama and the model on its own computer ([task 11](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)).
 
 ## 2. Providers
 
 | | Local | Hosted |
 |---|---|---|
-| Provider | Ollama on the shop's computer | Cloudflare Workers AI |
-| Runtime model (Pydantic AI) | `OpenAIChatModel` with `OllamaProvider` | `CloudflareChatModel` with `CloudflareProvider`, JSON mode on |
-| Default model | `qwen2.5:7b-instruct` | `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, a starting point to be confirmed (task 15) |
-| Model setting | Zalo `OLLAMA_MODEL`; voice `VOICE_OLLAMA_MODEL` (default: Zalo's) | Zalo `CLOUDFLARE_MODEL`; voice `VOICE_CLOUDFLARE_MODEL` (default: Zalo's) |
-| Other settings | Ollama address | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` (secret, shared by both uses, redacted from logs) |
-| Where text goes | Stays on the shop's computer | To Cloudflare, over HTTPS. Zalo: message text and the day it was written. Voice: the transcript only. Never a sender, a customer list or a key ([Q-SEC-9](quality/security.md)) |
-
-The full list of settings is in the [Assistant's manual](../../apps/assistant/README.md#4-configuration).
+| Provider | Ollama on the shop's computer | None in the running Assistant. The first assistant had Cloudflare Workers AI, never called live |
+| Runtime model (Pydantic AI) | `OpenAIChatModel` with `OllamaProvider`, at `<OLLAMA_URL>/v1` | |
+| Model | `qwen2.5:7b-instruct` (`OLLAMA_MODEL`) | |
+| Address | `http://localhost:11434` (`OLLAMA_URL`) | |
+| Where text goes | Stays on the shop's computer | |
 
 ### Local contract
 
-`POST <address>/v1/chat/completions`, Ollama's OpenAI-compatible endpoint, with `response_format: {"type": "json_object"}`, `temperature: 0`, `stream: false`, and the use's prompt as the system message and the quoted text as the user message. The answer is `choices[0].message.content`, read as a JSON object. The body also holds `reasoning_effort: "none"`, which turns thinking off for a model that thinks (`qwen3`) and is ignored by others. Before order-intake slice 3 the endpoint was `/api/chat` with `format: json` and `think: false`, which `/v1` ignores.
-
-### Hosted contract
-
-`POST https://api.cloudflare.com/client/v4/accounts/<account>/ai/v1/chat/completions`, the OpenAI-compatible endpoint of Workers AI ([its documentation](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/); the URL and JSON mode for the chosen model are to be confirmed, preorder task 15). Header `Authorization: Bearer <token>`. Body: `model`, `temperature: 0`, `response_format: {"type": "json_object"}`, and the same system and user messages as for the local provider. The answer is `choices[0].message.content`, read as a JSON object. Unchanged in slice 3.
+`POST <OLLAMA_URL>/v1/chat/completions`, Ollama's OpenAI-compatible endpoint, with `temperature: 0`, the use's instructions as the system message and the quoted text as the user message. The answer is held to the JSON schema of its form (`response_format` with a JSON schema), and read by Pydantic AI into that form.
 
 ### Structured answers
 
-Every call asks for a JSON object and gives the model its use's prompt unchanged (Pydantic AI `PromptedOutput`, no schema text added). The answer is then read as a JSON object, and the use's own code checks what it says, as before. Asking the provider to hold the answer to a JSON schema (`NativeOutput`) was measured and not chosen ([order-intake design](../specs/order-intake/2.design.md#model-runtime)). Pydantic AI's Workers AI profile claims JSON-schema answers only for `llama-4-scout` and no JSON mode for the default model, so the adapter turns JSON mode on for the hosted route, as the client before did. Live behaviour is still preorder task 15.
+Every call uses `NativeOutput`: Ollama holds the answer to the schema of the use's form, so the model cannot write a tool, an op or a reason outside the lists. For a Zalo message the schema is also written into the instructions, because Ollama does not show it to the model. The first assistant used `PromptedOutput` and parsed any JSON object in code; `NativeOutput` was measured then and fixed one answer on the 7B model.
 
-Every call is one request: no tools, no output retry, no retry inside the provider's SDK, and the use's timeout or the time left if less ([ADR-0019](decisions/0019-order-assistant-reads-an-internal-message-queue.md) rule 8).
+Every call is one request: no tools, and no second try when the answer is no decision (`retries=0`).
 
-### Failure mapping
+### Failures
 
-Both routes raise the same three kinds, so the Order Assistant treats every provider alike. The adapter maps the runtime's errors to them (`error_map.py`), with the same kinds and reasons as the clients before slice 3, apart from two deliberate cases and the names of rare transport errors ([order-intake design](../specs/order-intake/2.design.md#model-runtime)).
+| What happens | What the Assistant does |
+|---|---|
+| The answer is no decision (`UnexpectedModelBehavior`) | Prints `no usable answer` and acks the event, as the evals grade it |
+| Ollama cannot be reached, answers an HTTP error, or is slow | Nothing of its own: the run stops, and the event comes back when its lease ends. A call waits up to the HTTP client's default, 600 s |
 
-| Response | Local | Hosted | Kind |
-|---|---|---|---|
-| Not reachable (connection error) | yes | yes | `SYSTEMIC` |
-| Model missing | 404 | 404 | `SYSTEMIC` |
-| Token refused | n/a | 401, 403 | `SYSTEMIC` |
-| Rate limit or quota: every call would fail alike | n/a | 429 | `SYSTEMIC` |
-| Gateway or service down: every call would fail alike, giving each up would lose it | n/a | 502, 503, 504 | `SYSTEMIC` |
-| Read timeout | yes | yes | `PER_MESSAGE` |
-| Server error | 5xx | 408 or another 5xx | `PER_MESSAGE` |
-| Other client error, no answer (empty, a tool call, a body that is not JSON), answer that is not JSON, JSON that is not an object, or an object that names none of the use's tools | yes | yes | `PERMANENT` |
-
-`SYSTEMIC` holds the queue and shows "model unavailable"; `PER_MESSAGE` is retried up to the attempt limit; `PERMANENT` is recorded and the queue moves on ([preorder design](../specs/preorder/2.design.md#failure-kinds), voice-commands 6.3–6.4).
+The first assistant sorted each failure into three kinds (held the queue, counted a try, or recorded it as failed). v2 does not yet ([task 8](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)).
 
 ## 3. Prompts
 
-The prompt of each use is in code, next to its parser, and is data to the model: the message or transcript is quoted, and the prompt says that instructions inside it are not to be followed. The code checks run after any provider, so a prompt change is judged by the accuracy runs in §4, never by reading.
+The prompt of each use is in code, next to its answer's form, and the message or command is quoted as data: the prompt says that instructions inside it are not to be followed. The guard runs after the model, so a prompt change is judged by the evals in §4, never by reading.
 
 | Use | What the model is asked | What code does instead |
 |---|---|---|
-| `zalo` intent | `record_order` (op, qty, date, multipleOrders) or `ignore_message` (reason) | Day words are resolved in code and stated in the prompt; the op is checked against words in the text; number bounds; injection words never reach the model |
-| `voice` intent | `kitchen_command` (customer, op, qty) or `not_a_command` (reason) | The model never sees the day's customer list: matching a name is done in code, so a misheard name is not "corrected" to someone else |
+| Zalo messages | `record_order` (op, qty, date, note, multiple_orders) or `ignore_message` (reason), with the customer's open orders by day and total | The day comes from code, never from the model; the op is checked against words in the text; number bounds; the model's reply words never reach it; other chats and messages with no sender never reach it |
+| Spoken commands | `kitchen_command` (customer, op, qty) or `not_a_command` (reason) | The model never sees the day's customers: the name must be in the words, and matching it to an order is code's job |
 
 ## 4. Evaluation
 
-Reports are in [`apps/assistant/reports/`](../../apps/assistant/reports/). They are produced by `pytest -m llm` against the fixture sets in `tests/fixtures/`, and are all on the local provider.
+The evals are in [`apps/assistant-v2/evals/`](../../apps/assistant-v2/evals): four case sets, graded against the last accepted result, run on the developer's computer with the real model ([manual](../../apps/assistant-v2/README.md#check-how-well-the-model-answers), [why this way](agent-evals.md)).
 
-| Use | Report | Model | Cases | Result |
-|---|---|---|---|---|
-| Order extractor | [extractor-accuracy-t4-baseline](../../apps/assistant/reports/extractor-accuracy-t4-baseline.md) | `qwen2.5:7b-instruct`, model only | 69 | 87 % fully correct |
-| | [extractor-accuracy](../../apps/assistant/reports/extractor-accuracy.md) | `qwen2.5:7b-instruct` + date resolver in code | 69 | 97 % |
-| | [extractor-accuracy-shortform](../../apps/assistant/reports/extractor-accuracy-shortform.md) | `qwen2.5:7b-instruct` | 74 | 95 % |
-| | [extractor-accuracy-v2](../../apps/assistant/reports/extractor-accuracy-v2.md) | `qwen2.5:7b-instruct`, current prompt | 105 | 100 %, median 1.8 s |
-| | [extractor-accuracy-14b](../../apps/assistant/reports/extractor-accuracy-14b.md) | `qwen2.5:14b-instruct` | 105 | 97 %, median 2.2 s, slowest 22.6 s |
-| Voice command parser | [voice-accuracy-v3](../../apps/assistant/reports/voice-accuracy-v3.md) | `qwen2.5:7b-instruct` | 81 (52 change an order) | 0 wrong actions; 96 % of valid commands done; p95 1.4 s |
-| Both, order-intake slice 3 (Pydantic AI, prompted answers) | [order-intake design](../specs/order-intake/2.design.md#model-runtime) | `qwen2.5:7b-instruct` | 109 messages, 81 commands | The same as before on both: extractor 107/109 with the same two misses; voice 0 wrong actions, 50/52. `qwen2.5:14b-instruct` also the same as before (99/109; 0 wrong actions, 48/52), and `qwen3:4b` with thinking off (97/109; 1 wrong action, the model's, on both) |
+| Set | Cases | First run with the guard, 2026-12-21, `qwen2.5:7b-instruct` |
+|---|---|---|
+| Zalo messages | 109 | 93 fully right, 0 wrong actions |
+| Zalo, held out | 40 | 34 fully right, 2 wrong actions |
+| Spoken commands | 81 | 78 fully right, 0 wrong actions |
+| Spoken commands, held out | 40 | 36 fully right, 0 wrong actions |
 
-Pass bar for voice: 0 wrong actions, at least 95 % of valid commands done. Pass bar for the extractor: [preorder design](../specs/preorder/2.design.md#testing). A hosted model is accepted for a use only when it meets the same bar on the same fixture set (preorder task 15, voice-commands task 10).
+The prompt has changed since, with the open orders; each change comes with a new accepted result in the same pull request, and CI fails on a new wrong action. The first assistant's accuracy reports, on other fixtures and graders, stay in [`apps/assistant/reports/`](../../apps/assistant/reports/) until that app is deleted.
+
+Pass bar: no new wrong action against the accepted result, and every other newly broken case accepted by a person.
 
 ## 5. Gaps
 
 | Gap | Why it matters | Where it is tracked |
 |---|---|---|
-| No hosted-model report for either use | Accuracy, latency against the timeouts, cost and quota are unknown | preorder task 15, voice-commands task 10, [R-9](risks.md) |
-| The hosted endpoint and JSON mode for the chosen model are unconfirmed | The contract in §2 may need changing | preorder task 15 |
+| No hosted route | A shop without a strong computer cannot run the Assistant | [order-assistant task 11](../specs/order-assistant/3.tasks.md#gaps-since-the-switch), [R-9](risks.md) |
+| No timeout below the lease, and no retry while the model is down | A slow or stopped model stops the run | [order-assistant task 8](../specs/order-assistant/3.tasks.md#gaps-since-the-switch) |
+| Pydantic AI's update check is on | A call to `info.pydantic.dev` that the product does not need | [order-assistant task 7](../specs/order-assistant/3.tasks.md#gaps-since-the-switch) |
 | Voice latency during a Zalo backfill is not measured | Both uses share one local model, so a command can wait behind a backfill | voice-commands task 7, [R-5](risks.md) |
-| Fixture sets are synthetic and small (105 messages, 81 commands) | A real chat may differ; 100 % on 105 is not a promise | Add real, anonymised cases as they appear |
-| No run-time comparison of providers | Owner switches by trial, on the fixture set | Non-goal (preorder story 9) |
-| The model runtime is a pinned third-party library (Pydantic AI) | A new version can change the request on the wire or the answers; an old one misses fixes | [R-10](risks.md): upgrade at least every three months, only when both accuracy runs match |
-| Hosted use sends customers' text to a third party abroad | Duties as in [R-8](risks.md); the owner's notice to customers | [R-9](risks.md), [Q-SEC-9](quality/security.md) |
+| The case sets are synthetic and small | A real chat may differ | Add real, anonymised cases from staff corrections ([agent-evals](agent-evals.md#layer-3-learn)) |
+| The model runtime is a pinned third-party library (Pydantic AI) | A new version can change the request on the wire or the answers | [R-10](risks.md): upgrade at least every three months, only with a new accepted eval result |

@@ -107,7 +107,7 @@ The activities run left to right in the order a day goes. Under each is the capa
 |---|---|---|---|
 | [preorder](preorder/1.requirements.md): pre-orders, changes and cancellations written in the Zalo group become order lines | [voice-commands](voice-commands/1.requirements.md): the chef says "Lê Hương, 4 suất" and the Assistant does it | [row-commands](row-commands/1.requirements.md): slide a row to change its number, cancel, delete, or record a note by voice | [order-board](order-board/1.requirements.md): the day's orders and counts, ticked delivered, live on every phone |
 | | [walk-in](walk-in/1.requirements.md): the chef says a name, swipes right and types the number, without the Assistant | | |
-| [order-assistant](order-assistant/1.requirements.md), under both ways to order: one Order Assistant takes every Zalo message and every spoken command, keeps it until it has handled it, handles it once, and keeps a record of what made no order | | | |
+| [order-assistant](order-intake/1.requirements.md), under both ways to order: one Order Assistant takes every Zalo message and every spoken command, keeps it until it has handled it, handles it once, and keeps a record of what made no order | | | |
 | [order-ledger](order-ledger/1.requirements.md), under every activity: the order book that keeps each customer's order and every change to it | | | |
 | [restaurants](restaurants/1.requirements.md), under every activity: each restaurant sees and changes only its own orders | | | |
 
@@ -115,9 +115,9 @@ The order book and restaurants serve every activity. The order book stays one ca
 
 | Capability | Activity | Status |
 |---|---|---|
-| [preorder](preorder/1.requirements.md) | Order by chat | Built here, running at the shop. Notes sent on Zalo: planned. |
-| [order-assistant](order-assistant/1.requirements.md) | Order by chat, Order at the counter | Built here. One Order Assistant handles the messages of [preorder](preorder/1.requirements.md) and the spoken commands of [voice-commands](voice-commands/1.requirements.md), each on its own channel, through one queue. |
-| [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app and Assistant). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. |
+| [preorder](preorder/1.requirements.md) | Order by chat | Built here, running at the shop. Each message is read with the customer's open orders. Notes sent on Zalo: planned. |
+| [order-assistant](order-intake/1.requirements.md) | Order by chat, Order at the counter | Built here, running at the shop: the redesigned Assistant, which reads chat messages better, since 2026-12-23. It saves every chat message, and does nothing yet with a spoken command. It stops when something it needs is down, until someone starts it again. These gaps are its next [tasks](order-assistant/3.tasks.md#gaps-since-the-switch). |
+| [voice-commands](voice-commands/1.requirements.md) | Order at the counter | Built here (staff app). Shown when the talk bar is switched on. Not yet checked with real speech on a phone. The Assistant at the shop does not carry spoken commands out yet: the board says it has not picked them up ([task 6](order-assistant/3.tasks.md#gaps-since-the-switch)). |
 | [walk-in](walk-in/1.requirements.md) | Order at the counter | Built here (staff app). Shown with the talk bar. |
 | [row-commands](row-commands/1.requirements.md) | Fix an order on the list | Built here (staff app). Live. |
 | [order-board](order-board/1.requirements.md) | Serve the day | Built here (staff app). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |

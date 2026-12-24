@@ -1,6 +1,6 @@
 # Assistant v2
 
-The redesign of the [assistant](../assistant/README.md). It takes the events waiting in the restaurant's event queue in Supabase, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer. A Zalo message's decision is [saved in the order book](#what-a-zalo-message-saves); a spoken command's is only printed so far. The current assistant is still the one that runs.
+The Assistant that runs at the shop ([ADR-0040](../../docs/architecture/decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)), the redesign of the [first assistant](../assistant/README.md), which is retired. It takes the events waiting in the restaurant's event queue in Supabase, each one a [CloudEvent](https://cloudevents.io/), and asks the model about each. An event is a Zalo message, or a command the chef spoke to the board, already turned into text. Each kind has its own prompt. A [guard](#the-guard) checks the message and the answer. A Zalo message's decision is [saved in the order book](#what-a-zalo-message-saves); a spoken command's is only printed so far. What it does not do yet is [below](#what-it-does-not-do-yet).
 
 ## Setup
 
@@ -13,7 +13,7 @@ uv sync
 
 ## Run
 
-[Ollama](https://ollama.com) must be running, with the model pulled (`ollama pull qwen2.5:7b-instruct`). Set where the queue is and the restaurant's key, as for the [current assistant](../assistant/README.md):
+[Ollama](https://ollama.com) must be running, with the model pulled (`ollama pull qwen2.5:7b-instruct`). Set where the queue is and the restaurant's key ([how to make a key](../../README.md#go-live-with-supabase)):
 
 ```bash
 export SUPABASE_URL=...       # the Supabase project
@@ -27,7 +27,7 @@ uv run assistant
 
 It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, and for a Zalo message what the order book did with its line. Then it removes the event from the queue. When no event is waiting, it prints `no event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
 
-**Do not run it where the current assistant runs.** Both take events from the same inboxes. This one writes the orders of the Zalo messages it takes, but the two may read a message differently. It sends the chef no answer, so a spoken command it takes is lost to the current assistant. Use a local Supabase, or a test restaurant with its own key.
+**Run one Assistant per restaurant**, and never the first assistant beside it: both take events from the same inboxes. To try a change, use a local Supabase, or a test restaurant with its own key.
 
 An event is removed only after its order line is saved and its line is printed. When the model answers with no decision, or the event is of a type the agent does not read, the line is `no usable answer: <kind of error>`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would stop every later run. Any other failure, such as Ollama not running, stops the run and the event stays. The queue hands it out again when its lease ends, after 2 minutes.
 
@@ -57,15 +57,28 @@ A Zalo message with a `subject` (the customer's Zalo id) is read with the custom
 
 In a Zalo message, day words such as "mai" (tomorrow) count from the event's `time`, not from the day of the run. For a spoken command, the model sees only the words, never the day's customers that the event also lists. It could "correct" a misheard name to the wrong person.
 
-The [checks the current assistant makes](../assistant/src/assistant/order_assistant/voice/checks.py) on the answer to a spoken command, such as that the name and the number were really said, are not here yet.
+The [checks the first assistant made](../assistant/src/assistant/order_assistant/voice/checks.py) on the answer to a spoken command, such as that the name and the number were really said, are not here yet.
 
 An event of any other type gets no usable answer, and the model is not asked about it.
 
 To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`.
 
+### What it does not do yet
+
+The shop runs this Assistant before these are built. Each one is a [task](../../docs/specs/order-assistant/3.tasks.md#gaps-since-the-switch), in this order:
+
+| Gap | What the shop sees | Until then | Task |
+|---|---|---|---|
+| A spoken command changes nothing | The command is printed and removed from the queue. The board gets no answer and says the command was not picked up | Use the row's buttons, or the walk-in form | 6 |
+| The printed line can hold the model's note and the customer's name, and names no event key | Words of customers in the terminal | Do not save the terminal's output to a file | 7 |
+| No retry and no timeout | A failure, such as Ollama stopped, stops the run. A slow model holds it for up to 10 minutes a call | Look at the terminal now and then; start it again. Nothing is lost: the event comes back after its lease | 8 |
+| No start check, no state log, no health check | It starts even when the key or the model is wrong, and stops at the first event | Read the first lines it prints | 9 |
+| It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
+| Only the local model | Needs Ollama and the model on the shop's computer | | 11 |
+
 ## What a Zalo message saves
 
-Each Zalo decision becomes one line in the order book, through the [Order API](../../supabase/functions/orders/openapi.yaml), as the current assistant's resolver writes it. [zalo/lines.py](src/assistant/zalo/lines.py) makes the line; the full table, with the [preorder](../../docs/specs/preorder/1.requirements.md) criterion of each row, is in [the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#32-a-zalo-decision-as-an-order-line).
+Each Zalo decision becomes one line in the order book, through the [Order API](../../supabase/functions/orders/openapi.yaml), as the first assistant's resolver wrote it. [zalo/lines.py](src/assistant/zalo/lines.py) makes the line; the full table, with the [preorder](../../docs/specs/preorder/1.requirements.md) criterion of each row, is in [the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#32-a-zalo-decision-as-an-order-line).
 
 | Decision | Line |
 |---|---|

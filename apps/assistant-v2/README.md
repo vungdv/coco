@@ -73,6 +73,12 @@ jq -c 'select(.status and .status != "done") | [.time, .key, .status, .reason //
 
 A Zalo message's `key` is Zalo's id for it. A message saved as a note has the status `done`, `"op": "note"` in its `line`, and a `reason` why it is no order. Every field and status is in [the design](../../docs/specs/order-assistant/2.design.md#the-log).
 
+Each line also goes to [the local stack](../../local/obs/README.md), which keeps it for 7 days. To list the same events there, open **Explore** in Grafana, pick Loki and run:
+
+```logql
+{service_name="assistant-v2"} | assistant_status!="" | assistant_status!="done"
+```
+
 ### What it does not do yet
 
 The shop runs this Assistant before these are built. Each one is a [task](../../docs/specs/order-assistant/3.tasks.md#gaps-since-the-switch), in this order:
@@ -178,7 +184,7 @@ Every event gets a score for what its decision would do, from [telemetry/scores.
 
 A score is a fixed label. It needs no right answer, so it can score live messages, unlike [the evals](#check-how-well-the-model-answers). The scores are made just after each turn, in the background, and the command waits for them before it ends.
 
-Without the stack, a run still answers, but it prints export errors and takes several seconds longer to end. To send nothing, set `OTEL_SDK_DISABLED=true`. To send elsewhere, set `OTEL_EXPORTER_OTLP_ENDPOINT`.
+Without the stack, a run still answers, but it prints export errors on stderr every few seconds, also while the queue is empty, and takes several seconds longer to end. To send nothing, set `OTEL_SDK_DISABLED=true`; the log is then on stdout only. To send elsewhere, set `OTEL_EXPORTER_OTLP_ENDPOINT`.
 
 ## Check how well the model answers
 

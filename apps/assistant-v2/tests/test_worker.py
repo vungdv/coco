@@ -24,7 +24,7 @@ from assistant.event import CloudEvent
 from assistant.event_queue import Delivery, EventQueue
 from assistant.handled import Handled
 from assistant.order_book import OpenOrder
-from assistant.telemetry.log import log_to_stdout
+from assistant.telemetry.log import start_log
 from assistant.voice import COMMAND_V1
 from assistant.zalo import ORDER_MESSAGE_V1
 from tests.fake_event_queue import sample_events
@@ -132,7 +132,7 @@ def run(
     stop: threading.Event | None = None,
 ) -> None:
     """Run the worker on this queue. Everything not given works, and the run ends once the queue is empty."""
-    log_to_stdout()  # to the stdout of this test
+    start_log()  # to the stdout of this test
     handlers = {COMMAND_V1: voice or FakeHandler(), ORDER_MESSAGE_V1: zalo or FakeHandler()}
     worker.run(queue, model or model_says(COMMAND), order_book or FakeOrderBook(), handlers, stop or StopWhenIdle())
 

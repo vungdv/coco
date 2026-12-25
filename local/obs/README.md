@@ -2,7 +2,7 @@
 
 Traces, logs and metrics of the apps you run on your own computer, in one Grafana. For developers only: it has no login, so it listens on `127.0.0.1` and must not run on a shared machine.
 
-Two apps send to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a-run-did), its traces, token counts and scores; and the [Zalo reader](../../apps/zalo-reader/README.md#telemetry), its traces, metrics and logs.
+Two apps send to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a-run-did), its traces, token counts, scores and log; and the [Zalo reader](../../apps/zalo-reader/README.md#telemetry), its traces, metrics and logs.
 
 ## Run
 

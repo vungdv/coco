@@ -15,6 +15,7 @@ import threading
 from dotenv import find_dotenv, load_dotenv
 
 from zalo_reader import create_reader
+from zalo_reader.channel_numbers import ChannelNumbers, CountedQueue
 from zalo_reader.config import Config
 from zalo_reader.logs import setup_logging
 from zalo_reader.qr_store import SupabaseLoginQrStore
@@ -40,9 +41,11 @@ def main() -> None:
 def run(config: Config, tel: Telemetry) -> None:
     log.info("starting backfill_time=%s", config.reader.backfill_time)
     http_queue = SupabaseQueuePublisher(config.supabase_url, config.api_key, timeout=config.publish_timeout_seconds)
-    queue = RetryingQueue(http_queue, RetryPolicy(max_seconds=config.retry_max_backoff_seconds))
+    numbers = ChannelNumbers(tel.meter, config.reader.backfill_time)
+    policy = RetryPolicy(max_seconds=config.retry_max_backoff_seconds)
+    queue = RetryingQueue(CountedQueue(http_queue, numbers), policy)
     qr_store = SupabaseLoginQrStore(config.supabase_url, config.api_key, timeout=config.login_qr_timeout_seconds)
-    reader = create_reader(queue, config.reader, qr_store, tel)
+    reader = create_reader(queue, config.reader, qr_store, tel, numbers)
     stop = threading.Event()
 
     def on_signal(signum: int, _frame: object) -> None:

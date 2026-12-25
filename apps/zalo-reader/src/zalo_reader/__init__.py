@@ -4,6 +4,7 @@ talks to. Only this package knows the browser and the selectors."""
 
 from zalo_reader.adapter import ZaloWebAdapter
 from zalo_reader.browser import BrowserDriver
+from zalo_reader.channel_numbers import NO_NUMBERS, ChannelNumbers
 from zalo_reader.config import Config, ReaderConfig
 from zalo_reader.inbox import AllChatsPoller, ChatSwitcher
 from zalo_reader.login import LoginWatcher
@@ -14,7 +15,11 @@ from zalo_reader.telemetry import NOOP, Telemetry
 
 
 def create_reader(
-    queue: EventQueue, config: ReaderConfig, login_qr: LoginQrStore | None = None, telemetry: Telemetry = NOOP
+    queue: EventQueue,
+    config: ReaderConfig,
+    login_qr: LoginQrStore | None = None,
+    telemetry: Telemetry = NOOP,
+    numbers: ChannelNumbers = NO_NUMBERS,
 ) -> ZaloReader:
     selectors = load_selectors(config.selectors_path)
     driver = BrowserDriver(config)
@@ -40,7 +45,13 @@ def create_reader(
         else None
     )
     return ZaloReader(
-        queue, poller, driver, poll_interval_seconds=config.poll_interval_seconds, login=login, telemetry=telemetry
+        queue,
+        poller,
+        driver,
+        poll_interval_seconds=config.poll_interval_seconds,
+        login=login,
+        telemetry=telemetry,
+        numbers=numbers,
     )
 
 

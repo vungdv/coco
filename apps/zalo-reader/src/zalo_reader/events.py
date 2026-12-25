@@ -33,6 +33,20 @@ class Message:
     is_group: bool = False  # a group chat; False is a private chat with one person
 
 
+class IgnoredReason(StrEnum):
+    """Why a message the reader saw was not passed on."""
+
+    NOT_TEXT = "not_text"  # a photo, a sticker, a voice message, or a bubble with no text in it
+    UNREADABLE = "unreadable"  # it cannot be a valid event
+    NO_TIME = "no_time"  # when it was sent is not known (yet)
+
+
+@dataclass(frozen=True)
+class IgnoredMessage:
+    key: str
+    reason: IgnoredReason
+
+
 @dataclass(frozen=True)
 class LoginQr:
     """The QR code Zalo Web shows for logging in. A credential while it is valid: never logged."""

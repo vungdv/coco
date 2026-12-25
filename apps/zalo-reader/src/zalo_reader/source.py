@@ -19,7 +19,8 @@ from opentelemetry.trace import SpanKind
 
 from zalo_reader.adapter import PollResult
 from zalo_reader.browser import BrowserError, Driver
-from zalo_reader.events import Message, ReaderStatus
+from zalo_reader.channel_numbers import NO_NUMBERS, ChannelNumbers
+from zalo_reader.events import IgnoredMessage, IgnoredReason, Message, ReaderStatus
 from zalo_reader.ports import EventQueue, PublishAborted
 from zalo_reader.telemetry import NOOP, Telemetry
 from zalo_reader.trace_context import current_traceparent, trace_id
@@ -52,8 +53,10 @@ class ZaloReader:
         clock: Callable[[], float] = time.monotonic,
         login: LoginPort | None = None,
         telemetry: Telemetry = NOOP,
+        numbers: ChannelNumbers = NO_NUMBERS,
     ) -> None:
         self._tel = telemetry
+        self._numbers = numbers
         self._queue = queue
         self._poller = poller
         self._driver = driver
@@ -62,6 +65,7 @@ class ZaloReader:
         self._stopping = threading.Event()
         self._thread: threading.Thread | None = None
         self._emitted: set[str] = set()
+        self._ignored: set[str] = set()  # kept apart: a message ignored now may be readable, and published, later
         self._state: ReaderStatus | None = None
         self._state_repeat, self._clock = state_repeat_seconds, clock
         self._state_at = 0.0
@@ -99,6 +103,7 @@ class ZaloReader:
             raise
         except Exception as exc:  # never die silently: log the fatal state
             log.exception("reader_crashed error_type=%s", type(exc).__name__)
+            self._numbers.polled(ReaderStatus.BROWSER_FAILED)
             self._log_state(ReaderStatus.BROWSER_FAILED, fatal=True)
 
     def _open_browser(self) -> None:
@@ -114,6 +119,7 @@ class ZaloReader:
         attrs = {"state": result.state.value}
         self._tel.polls.add(1, attrs)
         self._tel.poll_duration.record(self._clock() - started, attrs)
+        self._numbers.polled(result.state)
         self._report(result.state)
         self._keep_login_qr(result.state)
         if result.state is ReaderStatus.BROWSER_FAILED:
@@ -121,6 +127,7 @@ class ZaloReader:
                 self._log_state(ReaderStatus.BROWSER_FAILED, fatal=True)
                 return False
             return True
+        self._count_ignored(result.ignored)
         for m in result.messages:  # oldest first
             if m.key in self._emitted:
                 continue
@@ -129,9 +136,18 @@ class ZaloReader:
                 check_message(m)
             except ValueError as exc:
                 log.warning("message_unreadable key=%s reason=%s", m.key, exc)
+                self._numbers.ignored(IgnoredReason.UNREADABLE)
                 continue
             self._publish_message(m)
         return True
+
+    def _count_ignored(self, messages: list[IgnoredMessage]) -> None:
+        """Once per message and run, however often it is seen. One that was published and then recalled in Zalo is not
+        text any more, but it was passed on."""
+        for m in messages:
+            if m.key not in self._ignored and m.key not in self._emitted:
+                self._ignored.add(m.key)
+                self._numbers.ignored(m.reason)
 
     def _keep_login_qr(self, state: ReaderStatus) -> None:
         """While the login page shows, keep its QR code stored; once it does not, remove it (preorder story 10)."""

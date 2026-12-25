@@ -47,6 +47,7 @@ class Telemetry:
     """The tracer and the metric instruments the reader records with."""
 
     tracer: Tracer
+    meter: Meter  # for channel_numbers.py
     polls: Counter
     poll_duration: Histogram
     published: Counter
@@ -54,6 +55,7 @@ class Telemetry:
 
     def __init__(self, tracer: Tracer, meter: Meter) -> None:
         self.tracer = tracer
+        self.meter = meter
         self.polls = meter.create_counter("zalo_reader.polls", description="Polls of Zalo Web, by the state they found")
         self.poll_duration = meter.create_histogram(
             "zalo_reader.poll.duration",

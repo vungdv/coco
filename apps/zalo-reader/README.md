@@ -68,6 +68,7 @@ Message text, the API key and the login QR code are never written to the log.
 | `NO_CHAT_OPEN` | No chat is open yet; the reader is opening one. With no chat open and nothing unread the state is `READY`. | Wait a few seconds. |
 | `SELECTOR_DRIFT` | Zalo changed its web page and messages can no longer be read. | Developer task: update `src/zalo_reader/selectors.json` (see section 6). |
 | `BROWSER_FAILED` | The Chrome window could not be reached. It is relaunched up to `BROWSER_MAX_RESTARTS` times, then the reader logs `BROWSER_FAILED` and exits (the Assistant keeps running). | Close any stuck Chrome window of the assistant and run `./start.sh` again in the reader's folder. |
+| `WAITING_FOR_QUEUE` | The queue cannot be reached, so the reader tries again to put a message on it, and reads no chat meanwhile. Only the [numbers](#telemetry) show this state; the log has `queue_publish_failed`. | Do not restart it. Check the internet and Supabase. |
 
 
 ### Telemetry
@@ -76,6 +77,10 @@ With `OTEL_EXPORTER_OTLP_ENDPOINT` set, the reader sends its traces, metrics and
 
 - **Traces**: one trace per message put on the queue, named `publish inbox.zalo`. The event carries that trace's `traceparent`, so the Assistant's work on the message can join it. A failed publish records its error type on the span.
 - **Metrics**: `zalo_reader.polls` and `zalo_reader.poll.duration` (by the state a poll found), `zalo_reader.events.published` and `zalo_reader.publish.duration` (by queue, and by `error.type` when it failed). A publish's time includes the waits while the queue is out of reach.
+- **Numbers for monitoring**: what the owner's dashboard and alerts need. The [monitoring design](../../docs/specs/monitoring/2.design.md#contracts-the-numbers) defines each one.
+  - `bep.channel.state`, `bep.channel.last_report.time`, `bep.channel.last_read.time` and `bep.channel.reading_window`: does the reader work, and how long can it stay stopped before messages are missed.
+  - `messaging.client.sent.messages`: each try to put a message on the queue. A try that failed has an `error.type`: `QueueUnavailable` (tried again) or `ValueError` (the queue refused the message, and the reader stops). It follows the OpenTelemetry messaging conventions v1.46.0.
+  - `bep.channel.messages.ignored`: messages seen and not passed on, by `reason`: `not_text`, `unreadable` or `no_time`. Each counts once per run.
 - **Logs**: the lines the console shows, each tied to the trace it was written in.
 
 Message text, chat titles and the API key are never sent.
@@ -95,7 +100,7 @@ uv run ruff check . && uv run mypy
 
 The event the reader publishes is a published contract: `intake.zalo.message.v1`, as a JSON Schema with examples in [contracts/](contracts/). The reader's tests check every event it builds against it; the Assistant's tests read the examples. Neither app imports the other.
 
-Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop that publishes messages and logs repeated states, exit when the browser is lost), `inbox.py` and `adapter.py` (open the next unread chat, read and backfill it), `browser.py` (`playwright-cli`), `wire.py` (the message event), `ports.py` (the `EventQueue` and `LoginQrStore` ports, the two things the reader talks to), `queue.py` (the Event Queue API behind the first) and `retry.py` (tries a publish again while the queue is out of reach), `login.py` and `qr_store.py` (keep the login QR code in the Zalo Login API while a login is needed; the code is a latest value, so a failed call is dropped, never retried in a loop).
+Code, in run order, under `src/zalo_reader/`: `main.py` (start and stop), `source.py` (the polling loop that publishes messages and logs repeated states, exit when the browser is lost), `inbox.py` and `adapter.py` (open the next unread chat, read and backfill it), `browser.py` (`playwright-cli`), `wire.py` (the message event), `ports.py` (the `EventQueue` and `LoginQrStore` ports, the two things the reader talks to), `queue.py` (the Event Queue API behind the first) and `retry.py` (tries a publish again while the queue is out of reach), `channel_numbers.py` (the numbers for monitoring), `login.py` and `qr_store.py` (keep the login QR code in the Zalo Login API while a login is needed; the code is a latest value, so a failed call is dropped, never retried in a loop).
 
 ### Verifying the unread mark and the strangers' box
 

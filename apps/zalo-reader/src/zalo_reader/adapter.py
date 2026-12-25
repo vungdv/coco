@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from pydantic import ValidationError
 
 from zalo_reader.browser import BrowserError, Driver
-from zalo_reader.events import VN_TZ, Message, ReaderStatus
+from zalo_reader.events import VN_TZ, IgnoredMessage, IgnoredReason, Message, ReaderStatus
 from zalo_reader.reader import Conversation, PageState, ReaderMessage
 
 log = logging.getLogger(__name__)
@@ -49,6 +49,7 @@ def _sender_id(raw: ReaderMessage) -> str:
 class PollResult:
     state: ReaderStatus
     messages: list[Message] = field(default_factory=list)
+    ignored: list[IgnoredMessage] = field(default_factory=list)  # seen inside the window, but not in `messages`
 
 
 class ZaloWebAdapter:
@@ -140,7 +141,7 @@ class ZaloWebAdapter:
         read = [m.sent_at_ms for m in raws if m.sent_at_ms >= EARLIEST_MS]
         self._watermark[conv.key] = max([mark or 0, *read])
         raws = self._within_window(raws)  # the visible messages too: a quiet chat shows old bubbles
-        return PollResult(ReaderStatus.READY, self._to_messages(conv, senders, raws))
+        return PollResult(ReaderStatus.READY, *self._to_messages(conv, senders, raws))
 
     def _cutoff_ms(self) -> int:
         return int((self.clock() - self.backfill_time.total_seconds()) * 1000) if self.backfill_time else 0
@@ -191,20 +192,26 @@ class ZaloWebAdapter:
                 log.warning("backfill_scroll_back_failed error=%s", exc)
         return list(collected.values()), senders
 
-    def _to_messages(self, conv: Conversation, senders: dict[str, str], raws: list[ReaderMessage]) -> list[Message]:
+    def _to_messages(
+        self, conv: Conversation, senders: dict[str, str], raws: list[ReaderMessage]
+    ) -> tuple[list[Message], list[IgnoredMessage]]:
         title = " ".join((conv.title or "").split())  # Zalo Web spaces a title with no-break spaces (U+00A0)
         out: list[Message] = []
+        ignored: list[IgnoredMessage] = []
         for raw in sorted(raws, key=lambda m: m.sent_at_ms):
             key = f"{conv.key}/{raw.message_key}"
             if raw.kind != "text" or not raw.text:
+                ignored.append(IgnoredMessage(key, IgnoredReason.NOT_TEXT))
                 continue
             if raw.sent_at_ms < EARLIEST_MS:  # not emitted, so not queued: read again once the bubble has a time
                 log.warning("time_unknown key=%s", key)
+                ignored.append(IgnoredMessage(key, IgnoredReason.NO_TIME))
                 continue
             try:
                 sent_at = datetime.fromtimestamp(raw.sent_at_ms / 1000, VN_TZ)
             except (OverflowError, OSError, ValueError):  # a time no date can hold: the bubble was misread
                 log.warning("message_unreadable key=%s reason=time_out_of_range", key)
+                ignored.append(IgnoredMessage(key, IgnoredReason.UNREADABLE))
                 continue
             sender = (
                 raw.sender
@@ -224,7 +231,7 @@ class ZaloWebAdapter:
                     is_group=conv.is_group,
                 )
             )
-        return out
+        return out, ignored
 
     def _browser_failed(self, exc: BrowserError) -> ReaderStatus:
         log.error("browser_failed error=%s", exc)

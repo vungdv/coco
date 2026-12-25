@@ -5,6 +5,7 @@ import pytest
 
 from assistant.adapters.event_queue import EventQueueClient, QueueError
 from assistant.decision import KitchenCommand, NotACommand
+from assistant.handled import Handled
 from assistant.order_book import AppliedLine, OrderLine
 from assistant.voice.handler import VoiceHandler
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi
@@ -44,7 +45,7 @@ def test_a_command_changes_the_order_and_the_chef_gets_the_change() -> None:
     event = spoken_command()
     rig.book.totals["zalo:1", DAY] = 7
 
-    printed = rig.handler.handle(event, SET_4)
+    handled = rig.handler.handle(event, SET_4)
 
     assert rig.book.totals["zalo:1", DAY] == 4
     [answer] = rig.answers()
@@ -59,7 +60,8 @@ def test_a_command_changes_the_order_and_the_chef_gets_the_change() -> None:
         "done",
         {"op": "set", "order_id": "order of c1", "customer_name": "Lê Hương", "quantity": 4, "delta": -3},
     )
-    assert printed == "stored: date=2026-12-21 total=4 op=set, answered done"
+    assert (handled.status, handled.reason, handled.answered) == ("done", None, True)
+    assert handled.applied and (handled.applied.op, handled.applied.total) == ("set", 4)
 
 
 def test_a_command_not_understood_changes_nothing_and_the_chef_is_told() -> None:
@@ -67,23 +69,25 @@ def test_a_command_not_understood_changes_nothing_and_the_chef_is_told() -> None
     protects the chef from waiting for a change that will not come."""
     rig = Rig()
 
-    assert rig.handler.handle(spoken_command(), NotACommand("several")) == "answered failed: not_understood"
+    assert rig.handler.handle(spoken_command(), NotACommand("several")) == Handled(
+        "failed", "not_understood", answered=True
+    )
     assert rig.book.lines == []
     assert rig.result() == ("failed", {"error": "not_understood", "detail": "several"})
 
 
 def test_an_ambiguous_name_is_answered_with_the_customers_it_fits() -> None:
-    """Given a name two customers share, when it is handled, then the answer lists both, and the printed line names
-    nobody (4.2, Q-SEC-4): protects the chef from guessing, and the customers' names from the terminal."""
+    """Given a name two customers share, when it is handled, then the answer lists both, and what is logged names
+    nobody (4.2, 8.2, Q-SEC-4): protects the chef from guessing, and the customers' names from the log."""
     rig = Rig()
 
-    printed = rig.handler.handle(spoken_command(), KitchenCommand("Hương", "total", 4))
+    handled = rig.handler.handle(spoken_command(), KitchenCommand("Hương", "total", 4))
 
     assert rig.result() == (
         "failed",
         {"error": "ambiguous", "detail": "Hương", "candidates": ["Lê Hương", "Hương Giang"]},
     )
-    assert printed == "answered failed: ambiguous"
+    assert handled == Handled("failed", "ambiguous", answered=True)
 
 
 # --- edge cases -------------------------------------------------------------------------------------------------------
@@ -94,8 +98,9 @@ def test_a_change_with_no_open_order_is_answered_so() -> None:
     (4.6): protects against a cancel shown as done."""
     rig = Rig()
 
-    rig.handler.handle(spoken_command(), KitchenCommand("Mai", "cancel"))
+    handled = rig.handler.handle(spoken_command(), KitchenCommand("Mai", "cancel"))
 
+    assert handled == Handled("not_applied", "no_open_order", answered=True)
     assert rig.result() == ("failed", {"error": "no_open_order"})
 
 
@@ -105,7 +110,9 @@ def test_a_command_handled_again_in_time_is_a_replay_and_is_answered_done() -> N
     rig = Rig()
     rig.handler.handle(spoken_command(), SET_4)
 
-    assert rig.handler.handle(spoken_command(), SET_4).startswith("replay: ")
+    again = rig.handler.handle(spoken_command(), SET_4)
+
+    assert again.applied and again.applied.result == "replay"
     assert len(rig.book.lines) == 1
     assert [a["data"]["status"] for a in rig.answers()] == ["done", "done"]
     assert len({a["id"] for a in rig.answers()}) == 1
@@ -129,10 +136,10 @@ def test_a_command_that_wants_no_answer_is_carried_out() -> None:
     against a run stopped by a script's event."""
     rig = Rig()
 
-    printed = rig.handler.handle(spoken_command(replyto=None), SET_4)
+    handled = rig.handler.handle(spoken_command(replyto=None), SET_4)
 
     assert len(rig.book.lines) == 1 and rig.api.queues == {}
-    assert printed.endswith("done (no replyto)")
+    assert (handled.status, handled.answered) == ("done", False)
 
 
 # --- error conditions -------------------------------------------------------------------------------------------------
@@ -143,7 +150,7 @@ def test_a_command_with_no_usable_answer_from_the_model_is_answered() -> None:
     understood (3.8, 7.5): protects the chef from silence."""
     rig = Rig()
 
-    assert rig.handler.no_answer(spoken_command()) == "answered failed: not_understood"
+    assert rig.handler.no_answer(spoken_command()) == Handled("failed", "not_understood", answered=True)
     assert rig.result() == ("failed", {"error": "not_understood", "detail": "invalid output"})
 
 

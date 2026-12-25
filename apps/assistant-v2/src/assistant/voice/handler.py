@@ -8,6 +8,7 @@ from collections.abc import Callable
 from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.event_queue import EventQueue
+from assistant.handled import Handled, Status
 from assistant.order_book import OrderBook
 from assistant.voice.command import Command, read_command
 from assistant.voice.lines import order_line
@@ -15,12 +16,15 @@ from assistant.voice.outcome import Done, Failed, Outcome, outcome_event
 
 
 class VoiceHandler:
+    intent = "voice"
+    version = 1  # raise it when the guard, the prompt, the answers or the lines of a spoken command change
+
     def __init__(self, order_book: OrderBook, queue: EventQueue, clock: Callable[[], float] = time.time) -> None:
         self._order_book = order_book
         self._queue = queue
         self._clock = clock  # the Unix time now
 
-    def handle(self, event: CloudEvent, decision: Decision) -> str:
+    def handle(self, event: CloudEvent, decision: Decision) -> Handled:
         """Carry out the command and answer the chef. Raises when the order book does not take the line or the answer
         cannot be published: the command then comes back after its deadline, and the chef is told to check."""
         try:
@@ -29,7 +33,7 @@ class VoiceHandler:
             return self._answer(event, Failed("assistant_error", "invalid event"))
         return self._answer(event, self._carry_out(command, decision))
 
-    def no_answer(self, event: CloudEvent) -> str:
+    def no_answer(self, event: CloudEvent) -> Handled:
         """The model's answer was no decision, or the event cannot be read: nothing changes, and the chef is told."""
         try:
             read_command(event)
@@ -54,10 +58,13 @@ class VoiceHandler:
             case "conflict":
                 return Failed("order_api_error", "conflict")
 
-    def _answer(self, event: CloudEvent, outcome: Outcome) -> str:
-        """Publish the outcome to the queue that wants it. Returns what to print, which holds no name."""
-        done = f"{outcome.applied}, " if isinstance(outcome, Done) else ""
-        if event.replyto is None:
-            return f"{done}{outcome} (no replyto)"
-        self._queue.publish(event.replyto, outcome_event(event, outcome))
-        return f"{done}answered {outcome}"
+    def _answer(self, event: CloudEvent, outcome: Outcome) -> Handled:
+        """Publish the outcome to the queue that wants it. What is returned leaves out the outcome's detail and
+        candidates, which can be names."""
+        answered = event.replyto is not None
+        if event.replyto is not None:
+            self._queue.publish(event.replyto, outcome_event(event, outcome))
+        if isinstance(outcome, Done):
+            return Handled("done", applied=outcome.applied, answered=answered)
+        status: Status = "not_applied" if outcome.error == "no_open_order" else "failed"
+        return Handled(status, outcome.error, answered=answered)

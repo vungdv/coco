@@ -19,17 +19,17 @@ uv sync
 export SUPABASE_URL=...       # the Supabase project
 export SUPABASE_API_KEY=...   # a restaurant's API key; never commit or share it
 uv run assistant
-# kitchen_command: customer='Mai' op=total qty=4 -> stored: date=2026-12-21 total=4 op=set, answered done
-# ...
-# record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False -> stored: date=2026-12-22 total=2 op=add
+# {"time": "...", "level": "INFO", "event": "event_handled", "key": "g8209/1797820200001_1", "type": "intake.zalo.message.v1",
+#  "intent": "zalo", "intent_version": 1, "status": "done", "decision": {"kind": "record_order", "op": "add", "qty": 2,
+#  "date": "2026-12-22"}, "line": {"result": "stored", "op": "add", "date": "2026-12-22", "total": 2}, "trace_id": "...", "span_id": "..."}
 # ...
 ```
 
-It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it prints one line: the decision, what the order book did with its line, and for a spoken command what the chef was told. Then it removes the event from the queue. When no event is waiting, it prints `no event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
+It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it writes [one log line](#find-what-was-not-saved): the event's key, the decision and what became of it. Then it removes the event from the queue. When no event is waiting, it logs `no_event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
 
 **Run one Assistant per restaurant**, and never the first assistant beside it: both take events from the same inboxes. To try a change, use a local Supabase, or a test restaurant with its own key.
 
-An event is removed only after its order line is saved and its line is printed. When the model answers with no decision, or the event is of a type the agent does not read, the line is `no usable answer: <kind of error>`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would stop every later run. Any other failure, such as Ollama not running, stops the run and the event stays. The queue hands it out again when its lease ends, after 2 minutes.
+An event is removed only after its order line is saved and its log line is written. When the model answers with no decision, or the event is of a type the agent does not read, the log line has the status `failed` and the decision `no_usable_answer`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would stop every later run. Any other failure, such as Ollama not running, logs `event_not_handled` with the event's key, stops the run, and the event stays. The queue hands it out again when its lease ends, after 2 minutes.
 
 To try the sample events in [tests/data/input.jsonl](tests/data/input.jsonl), put them in the queue first:
 
@@ -60,7 +60,18 @@ In a Zalo message, day words such as "mai" (tomorrow) count from the event's `ti
 
 An event of any other type gets no usable answer, and the model is not asked about it.
 
-To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`.
+To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`. The command turns off the library's check for a newer version, so the Assistant calls only the model, Supabase and the telemetry address.
+
+### Find what was not saved
+
+The log is one JSON object per line on stdout. It holds keys, labels and numbers, never a customer's words or name, so it can be kept in a file. A `no_event` line comes every second while the queue is empty, so an idle day adds about 8 MB. To list the events that made no line in the order book, and why, with [jq](https://jqlang.org):
+
+```bash
+uv run assistant >> ~/assistant.log   # watch it with: tail -f ~/assistant.log
+jq -c 'select(.status and .status != "done") | [.time, .key, .status, .reason // .error]' ~/assistant.log
+```
+
+A Zalo message's `key` is Zalo's id for it. A message saved as a note has the status `done`, `"op": "note"` in its `line`, and a `reason` why it is no order. Every field and status is in [the design](../../docs/specs/order-assistant/2.design.md#the-log).
 
 ### What it does not do yet
 
@@ -68,7 +79,6 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 
 | Gap | What the shop sees | Until then | Task |
 |---|---|---|---|
-| The printed line can hold the model's note and the customer's name, and names no event key | Words of customers in the terminal | Do not save the terminal's output to a file | 7 |
 | No retry and no timeout | A failure, such as Ollama stopped, stops the run. A slow model holds it for up to 10 minutes a call | Look at the terminal now and then; start it again. A message is not lost: it comes back after its lease. A spoken command comes back too late to be carried out, so the chef is asked to check the order | 8 |
 | No start check, no state log, no health check | It starts even when the key or the model is wrong, and stops at the first event | Read the first lines it prints | 9 |
 | It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
@@ -88,27 +98,27 @@ Each Zalo decision becomes one line in the order book, through the [Order API](.
 
 The line's key is the event's `id`, so a message handled again is a replay, never a second line. The shop's own messages never open an order, and without a sender id they may only add. A message with no words makes no note.
 
-What the order book answers is printed after `->`:
+What the order book answers is in the log line:
 
-| Answer | Printed | The event |
+| Answer | `status` | The event |
 |---|---|---|
-| The line is saved, or was already (`201`, `200`) | `stored` or `replay`, with the order's day, total and the op stored | Removed |
-| The message's key was used with other content (`409`) | `conflict`: the first line stands | Removed |
-| The shop's own change finds no open order (`409`) | `not applied` | Removed |
-| Anything else | The run stops with the status | Stays, and comes back when its lease ends |
+| The line is saved, or was already (`201`, `200`) | `done`, and in `line`: `stored` or `replay`, the order's day, total and the op stored | Removed |
+| The message's key was used with other content (`409`) | `not_applied`, reason `conflict`: the first line stands | Removed |
+| The shop's own change finds no open order (`409`) | `not_applied`, reason `no open order` | Removed |
+| Anything else | `failed`, and the run stops | Stays, and comes back when its lease ends |
 
 ## What a spoken command does
 
 The guard has checked that the name, the action and the number were really said. Then [voice/names.py](src/assistant/voice/names.py) looks the name up among the day's orders, which the event lists, and [voice/lines.py](src/assistant/voice/lines.py) makes the order line. The answer goes to the event's `replyto`, the chef's own queue, and the board shows it. The rules of matching a name and every outcome are in [the voice design](../../docs/specs/voice-commands/2.design.md#outcomes).
 
-| What happens | The chef's answer | Printed after `->` |
+| What happens | The chef's answer | `status` and `reason` in the log |
 |---|---|---|
-| The order is changed, or a new name with a number opens one | The name, the new total and the change | `stored: date=... total=... op=..., answered done` |
-| The words are no command, or the guard blocked them, or the model gave no usable answer | Not understood | `answered failed: not_understood` |
-| The name fits several customers | Their names, to say one in full | `answered failed: ambiguous` |
-| A change for a name with no order that day | Not found | `answered failed: not_found` |
-| The customer's order is already delivered, so none is open | No open order | `answered failed: no_open_order` |
-| The command is past its deadline, 105 seconds after it was spoken | Check the order | `answered failed: result_unknown` |
+| The order is changed, or a new name with a number opens one | The name, the new total and the change | `done`, with the order's day and total in `line` |
+| The words are no command, or the guard blocked them, or the model gave no usable answer | Not understood | `failed`, `not_understood` |
+| The name fits several customers | Their names, to say one in full | `failed`, `ambiguous` |
+| A change for a name with no order that day | Not found | `failed`, `not_found` |
+| The customer's order is already delivered, so none is open | No open order | `not_applied`, `no_open_order` |
+| The command is past its deadline, 105 seconds after it was spoken | Check the order | `failed`, `result_unknown` |
 
 A late command changes nothing, because the chef may have fixed the order by hand since. It is late when the Assistant was stopped, or died while it handled the command.
 
@@ -119,19 +129,19 @@ Plain code that decides whether an action is allowed, in the `guard.py` of each 
 First, a Zalo message must come from a private chat or from the kitchen's group, `Cơm Phương Bắc 😍0962832752` (`KITCHEN_GROUP`). The group name must match exactly. Any other message is ignored without asking the model, and no note for staff is made. That covers a message from another group, one from a group with no name shown, and one that does not say which chat it is from:
 
 ```bash
-# ignore_message: reason=other chat
+# ... "status": "skipped", "reason": "other chat", "decision": {"kind": "ignore_message", "reason": "other chat"} ...
 ```
 
 A message with no sender name is ignored the same way, as the [preorder](../../docs/specs/preorder/1.requirements.md) criterion 5.3 asks. The Zalo reader sends an empty name when Zalo shows only the sender's id. The order book refuses a line with no name, so the message would stop every run:
 
 ```bash
-# ignore_message: reason=no sender
+# ... "status": "skipped", "reason": "no sender", "decision": {"kind": "ignore_message", "reason": "no sender"} ...
 ```
 
 Then, what the words do not plainly say is blocked:
 
 ```bash
-# blocked: reason=several dates date=None
+# ... "status": "done", "reason": "several dates", "decision": {"kind": "blocked", "reason": "several dates"} ...
 ```
 
 | Reason | Zalo message | Spoken command |

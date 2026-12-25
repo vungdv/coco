@@ -15,7 +15,7 @@ from assistant.adapters.event_queue import EventQueueClient
 from assistant.adapters.order_book import OrderBookClient
 from assistant.shutdown import Shutdown
 from assistant.telemetry import telemetry
-from assistant.telemetry.log import log_to_stdout
+from assistant.telemetry.log import start_log
 from assistant.voice.handler import VoiceHandler
 from assistant.zalo.handler import ZaloHandler
 
@@ -46,7 +46,7 @@ def order_book_from_env() -> OrderBookClient:
 def main() -> None:
     faulthandler.enable()  # first, so a crash during setup also shows where it happened
     os.environ["PYDANTIC_AI_NO_VERSION_CHECK"] = "1"  # the library's own switch, read at each run (order-intake 4.6)
-    log_to_stdout()
+    start_log()
     shutdown = Shutdown()
     # The signals are caught first, so a stop during setup ends the run before it takes an event.
     with shutdown.on_signals(), queue_from_env() as queue, order_book_from_env() as order_book, telemetry():

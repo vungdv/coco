@@ -1,4 +1,5 @@
-"""The Assistant's log: one JSON object per line on stdout, with the active trace's `trace_id` and `span_id`.
+"""The Assistant's log: one JSON object per line on stdout, and the same line over OTLP, by default to the stack in
+local/obs. Both carry the active trace's `trace_id` and `span_id`.
 
 It never holds a message, a transcript, a note or a name (Q-SEC-4). So the fields of a decision are named here one by
 one: a field added to a decision stays out of the log until someone adds it here."""
@@ -10,6 +11,7 @@ import sys
 from typing import Any
 
 from opentelemetry import trace
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
 from assistant.decision import Blocked, Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
@@ -26,7 +28,7 @@ class _JsonLine(logging.Formatter):
             "time": dt.datetime.fromtimestamp(record.created, dt.UTC).isoformat(timespec="milliseconds"),
             "level": record.levelname,
             "event": record.getMessage(),
-            **getattr(record, "fields", {}),
+            **getattr(record, "assistant", {}),
         }
         span = trace.get_current_span().get_span_context()
         if span.is_valid:
@@ -34,10 +36,12 @@ class _JsonLine(logging.Formatter):
         return json.dumps(line, ensure_ascii=False)
 
 
-def log_to_stdout() -> None:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(_JsonLine())
-    _logger.handlers[:] = [handler]
+def start_log() -> None:
+    """Write each line to stdout and send it over OTLP. A line is sent once `telemetry()` has set the provider up, and
+    never with `OTEL_SDK_DISABLED=true`."""
+    stdout = logging.StreamHandler(sys.stdout)
+    stdout.setFormatter(_JsonLine())
+    _logger.handlers[:] = [stdout, LoggingHandler()]
     _logger.setLevel(logging.INFO)
     _logger.propagate = False
 
@@ -48,7 +52,7 @@ def no_event() -> None:
 
 def take_failed(error: Exception) -> None:
     """The queue could not be asked for an event."""
-    _logger.warning("take_failed", extra={"fields": {"error": type(error).__name__}})
+    _logger.warning("take_failed", extra={"assistant": {"error": type(error).__name__}})
 
 
 def event_handled(event: CloudEvent, intent: dict[str, Any], decision: Decision | Exception, handled: Handled) -> None:
@@ -67,13 +71,13 @@ def event_handled(event: CloudEvent, intent: dict[str, Any], decision: Decision 
         answered=handled.answered,
     )
     level = logging.INFO if handled.status in ("done", "skipped", "not_an_order") else logging.WARNING
-    _logger.log(level, "event_handled", extra={"fields": fields})
+    _logger.log(level, "event_handled", extra={"assistant": fields})
 
 
 def event_not_handled(event: CloudEvent, intent: dict[str, Any], error: Exception) -> None:
     """The run stops on this event, which stays in the queue. Only the error's type: its message may quote words."""
     fields = {**_event(event, intent), "status": "failed", "error": type(error).__name__}
-    _logger.error("event_not_handled", extra={"fields": fields})
+    _logger.error("event_not_handled", extra={"assistant": fields})
 
 
 def _event(event: CloudEvent, intent: dict[str, Any]) -> dict[str, Any]:

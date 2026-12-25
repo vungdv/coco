@@ -1,4 +1,5 @@
-"""Sends a trace, token metrics and the scores of every model run over OTLP, by default to the stack in local/obs."""
+"""Sends the log, and a trace, token metrics and the scores of every model run, over OTLP, by default to the stack in
+local/obs."""
 
 import asyncio
 from collections.abc import Iterator

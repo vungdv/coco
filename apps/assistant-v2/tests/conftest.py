@@ -39,5 +39,7 @@ def _stand_in_collector() -> Iterator[None]:
 @pytest.fixture
 def collector() -> dict[str, bytes]:
     """What the collector received during the test, by path."""
+    with telemetry():  # sends what earlier tests left waiting
+        pass
     _received.clear()
     return _received

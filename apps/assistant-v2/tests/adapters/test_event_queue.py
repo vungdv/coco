@@ -1,7 +1,9 @@
+import httpx2
 import pytest
 
 from assistant.adapters.event_queue import EventQueueClient, QueueError
 from assistant.event import CloudEvent
+from assistant.failures import Unavailable
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi
 
 EVENT = {
@@ -52,6 +54,23 @@ def test_ack_removes_the_event() -> None:
     assert queue.consume(["inbox.zalo"]) is None
 
 
+def test_a_released_event_is_ready_again_in_its_place() -> None:
+    """Given two events and the first one consumed, when it is released, then the next consume gives it again, before
+    the second: protects a customer's messages from changing places after a failure."""
+    api = FakeEventQueueApi()
+    api.publish("inbox.zalo", EVENT)
+    api.publish("inbox.zalo", EVENT | {"id": "e2"})
+    queue = queue_of(api)
+    delivery = queue.consume(["inbox.zalo"])
+    assert delivery is not None
+
+    queue.release(delivery)
+
+    again = queue.consume(["inbox.zalo"])
+    assert again is not None and again.event.id == "e1"
+    assert api.requests[1].url.path == "/functions/v1/event-queue/nack"
+
+
 def test_queues_are_asked_in_the_order_given() -> None:
     """Given an event in each of two queues, when they are consumed, then the queue named first is served first and the
     names go to the API in that order: protects a spoken command from waiting behind a backlog of Zalo messages."""
@@ -95,7 +114,7 @@ def test_an_empty_queue_gives_nothing() -> None:
 def test_a_refused_key_is_an_error_that_names_only_the_status() -> None:
     """Given a key the API refuses, when the queue is consumed, then it raises with the status and nothing else:
     protects against a run that reads a refusal as an empty queue, and against a log that quotes the key."""
-    with pytest.raises(QueueError, match=r"^event queue consume: HTTP 401$"):
+    with pytest.raises(Unavailable, match=r"^event queue consume: HTTP 401$"):
         queue_of(FakeEventQueueApi(), key="wrong-key").consume(["inbox.zalo"])
 
 
@@ -117,5 +136,29 @@ def test_an_ack_under_a_lease_no_longer_held_is_an_error() -> None:
 def test_an_event_that_is_not_stored_is_an_error() -> None:
     """Given a key the API refuses, when an event is published, then it raises with the status only: protects against a
     command that is acked although the chef never got its answer."""
-    with pytest.raises(QueueError, match=r"^event queue publish: HTTP 401$"):
+    with pytest.raises(Unavailable, match=r"^event queue publish: HTTP 401$"):
         queue_of(FakeEventQueueApi(), key="wrong-key").publish("replies.voice.u1", CloudEvent.model_validate(EVENT))
+
+
+@pytest.mark.parametrize("status", [401, 403, 429, 500, 502, 503, 504])
+def test_a_queue_that_is_down_is_unavailable(status: int) -> None:
+    """Given a queue that is down, rate limits or refuses the key, when it is asked for an event, then it is
+    Unavailable: protects the worker from taking an outage for a fault of the event."""
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(status)))
+
+    with pytest.raises(Unavailable, match=rf"^event queue consume: HTTP {status}$"):
+        EventQueueClient(SUPABASE_URL, API_KEY, http=http).consume(["inbox.zalo"])
+
+
+@pytest.mark.parametrize("error", [httpx2.ConnectError, httpx2.ReadError, httpx2.ReadTimeout])
+def test_a_queue_that_gives_no_answer_is_unavailable(error: type[httpx2.TransportError]) -> None:
+    """Given a connection that is refused, dropped or too slow, when the queue is asked, then it is Unavailable, with
+    the kind of error only: protects against a run that knows the HTTP library's errors, and a log that quotes them."""
+
+    def fail(request: httpx2.Request) -> httpx2.Response:
+        raise error("secret detail")
+
+    http = httpx2.Client(transport=httpx2.MockTransport(fail))
+
+    with pytest.raises(Unavailable, match=rf"^event queue consume: {error.__name__}$"):
+        EventQueueClient(SUPABASE_URL, API_KEY, http=http).consume(["inbox.zalo"])

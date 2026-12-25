@@ -29,7 +29,22 @@ It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [E
 
 **Run one Assistant per restaurant**, and never the first assistant beside it: both take events from the same inboxes. To try a change, use a local Supabase, or a test restaurant with its own key.
 
-An event is removed only after its order line is saved and its log line is written. When the model answers with no decision, or the event is of a type the agent does not read, the log line has the status `failed` and the decision `no_usable_answer`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would stop every later run. Any other failure, such as Ollama not running, logs `event_not_handled` with the event's key, stops the run, and the event stays. The queue hands it out again when its lease ends, after 2 minutes.
+An event is removed only after its order line is saved and its log line is written. When the model answers with no decision, or the event is of a type the agent does not read, the log line has the status `failed` and the decision `no_usable_answer`, as the [evals](#check-how-well-the-model-answers) grade it, and the run goes on. The model gives the same answer to the same event, so leaving it would hold back every one behind it.
+
+Any other failure, such as Ollama not running, does not stop the run. The Assistant logs `event_not_handled` with the event's key and a `reason`, gives the event back to the queue, waits, and tries again. The wait is a random time of up to 2 seconds, and that limit doubles with each failure in a row, up to a minute. So once the cause is gone, the Assistant goes on within a minute; restart it to go on at once. A changed setting, such as a new key, needs a restart. A spoken command is tried until its deadline, then the chef is asked to check the order. What the log says when something is down:
+
+```bash
+# {"time": "...", "level": "WARNING", "event": "event_not_handled", "key": "...", "status": "failed", "error": "Unavailable", "reason": "model: no connection", ...}
+```
+
+| `reason` | Do this |
+|---|---|
+| `model: no connection` | Start Ollama |
+| `model: not found` | `ollama pull` the model in `OLLAMA_MODEL` |
+| `order book: HTTP 401`, `event queue ...: HTTP 401` | Check `SUPABASE_API_KEY`, and restart |
+| `order book: HTTP 422`, or the same `key` failing again and again | The order book refuses this event each time, and the events behind it wait. Tell the developer |
+
+A call that takes too long is cut off: 60 seconds for the model, 10 for each step of a call to Supabase.
 
 To try the sample events in [tests/data/input.jsonl](tests/data/input.jsonl), put them in the queue first:
 
@@ -54,7 +69,7 @@ The event's `type` decides what the model is asked:
 
 Ollama holds each answer to the JSON schema of its form, so the model cannot write a value outside the lists, such as a reason the code does not know. For a Zalo message the schema is also in the instructions, because Ollama does not show it to the model.
 
-A Zalo message with a `subject` (the customer's Zalo id) is read with the customer's open orders: before the model is asked, the turn reads them through the [Order API](../../supabase/functions/orders/openapi.yaml) as they stood just before the message's `time`, so neither its own line nor a later one counts. The model sees each day and total above the message, never a name, an id or a note, so it reads "À 5s nhé" against the order it corrects, and a thank-you changes nothing. An order that holds only notes is left out. A message with no `subject`, a message the guard stops, and a spoken command read no orders ([the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#4-change-2-read-the-message-with-the-customers-open-orders)). The read needs the Order API's `GET`; an Order API without it answers `405`, and the run stops.
+A Zalo message with a `subject` (the customer's Zalo id) is read with the customer's open orders: before the model is asked, the turn reads them through the [Order API](../../supabase/functions/orders/openapi.yaml) as they stood just before the message's `time`, so neither its own line nor a later one counts. The model sees each day and total above the message, never a name, an id or a note, so it reads "À 5s nhé" against the order it corrects, and a thank-you changes nothing. An order that holds only notes is left out. A message with no `subject`, a message the guard stops, and a spoken command read no orders ([the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#4-change-2-read-the-message-with-the-customers-open-orders)). The read needs the Order API's `GET`; an Order API without it answers `405`, and the message is tried again without end.
 
 In a Zalo message, day words such as "mai" (tomorrow) count from the event's `time`, not from the day of the run. For a spoken command, the model sees only the words, never the day's customers that the event also lists. It could "correct" a misheard name to the wrong person.
 
@@ -85,8 +100,8 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 
 | Gap | What the shop sees | Until then | Task |
 |---|---|---|---|
-| No retry and no timeout | A failure, such as Ollama stopped, stops the run. A slow model holds it for up to 10 minutes a call | Look at the terminal now and then; start it again. A message is not lost: it comes back after its lease. A spoken command comes back too late to be carried out, so the chef is asked to check the order | 8 |
-| No start check, no state log, no health check | It starts even when the key or the model is wrong, and stops at the first event | Read the first lines it prints | 9 |
+| It never gives up on an event | An event that fails each time, such as one the order book refuses, is tried about once a minute, and those behind it wait | Look for `event_not_handled` in the log now and then | 8 |
+| No start check, no state log, no health check | It starts even when the key or the model is wrong, and then only its log shows that nothing works | Read the first lines it prints | 9 |
 | It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
 | Only the local model | Needs Ollama and the model on the shop's computer | | 11 |
 
@@ -111,7 +126,7 @@ What the order book answers is in the log line:
 | The line is saved, or was already (`201`, `200`) | `done`, and in `line`: `stored` or `replay`, the order's day, total and the op stored | Removed |
 | The message's key was used with other content (`409`) | `not_applied`, reason `conflict`: the first line stands | Removed |
 | The shop's own change finds no open order (`409`) | `not_applied`, reason `no open order` | Removed |
-| Anything else | `failed`, and the run stops | Stays, and comes back when its lease ends |
+| Anything else | `failed`, with the `reason` | Given back, and tried again |
 
 ## What a spoken command does
 
@@ -126,7 +141,7 @@ The guard has checked that the name, the action and the number were really said.
 | The customer's order is already delivered, so none is open | No open order | `not_applied`, `no_open_order` |
 | The command is past its deadline, 105 seconds after it was spoken | Check the order | `failed`, `result_unknown` |
 
-A late command changes nothing, because the chef may have fixed the order by hand since. It is late when the Assistant was stopped, or died while it handled the command.
+A late command changes nothing, because the chef may have fixed the order by hand since. It is late when the Assistant was stopped or died, or when something it needs was down until the deadline.
 
 ## The guard
 
@@ -138,7 +153,7 @@ First, a Zalo message must come from a private chat or from the kitchen's group,
 # ... "status": "skipped", "reason": "other chat", "decision": {"kind": "ignore_message", "reason": "other chat"} ...
 ```
 
-A message with no sender name is ignored the same way, as the [preorder](../../docs/specs/preorder/1.requirements.md) criterion 5.3 asks. The Zalo reader sends an empty name when Zalo shows only the sender's id. The order book refuses a line with no name, so the message would stop every run:
+A message with no sender name is ignored the same way, as the [preorder](../../docs/specs/preorder/1.requirements.md) criterion 5.3 asks. The Zalo reader sends an empty name when Zalo shows only the sender's id. The order book refuses a line with no name, so the message would hold back every one behind it:
 
 ```bash
 # ... "status": "skipped", "reason": "no sender", "decision": {"kind": "ignore_message", "reason": "no sender"} ...

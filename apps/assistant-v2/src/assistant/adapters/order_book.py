@@ -13,6 +13,8 @@ from opentelemetry import trace
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
+from assistant.adapters.http import TIMEOUT_SECONDS, UNAVAILABLE, no_answer_is_unavailable
+from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 
 PATH = "/functions/v1/orders"
@@ -22,7 +24,7 @@ _tracer = trace.get_tracer(__name__)
 
 class OrderBookClient:
     def __init__(self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None) -> None:
-        self._http = http or httpx2.Client()
+        self._http = http or httpx2.Client(timeout=TIMEOUT_SECONDS)
         self._url = f"{supabase_url.rstrip('/')}{PATH}"
         self._api_key = api_key
 
@@ -39,7 +41,12 @@ class OrderBookClient:
             span.set_attributes({"http.request.method": method, "url.template": PATH, "url.full": self._url})
             headers = {"x-api-key": self._api_key}
             TraceContextTextMapPropagator().inject(headers)  # this span is the Order API's parent
-            r = self._http.request(method, self._url, headers=headers, **request)
+            try:
+                with no_answer_is_unavailable("order book"):
+                    r = self._http.request(method, self._url, headers=headers, **request)
+            except Unavailable as error:
+                span.set_attribute("error.type", error.reason)
+                raise
             span.set_attribute("http.response.status_code", r.status_code)
             if r.status_code >= 400:
                 span.set_attribute("error.type", str(r.status_code))
@@ -77,7 +84,7 @@ def body(line: OrderLine) -> dict[str, Any]:
 
 
 def applied(r: httpx2.Response) -> AppliedLine:
-    """What the order book did, from its answer. Raises OrderBookError for any answer but those the port names."""
+    """What the order book did, from its answer. Raises for any answer but those the port names."""
     if r.status_code in (200, 201):
         order = r.json()
         line = order["line"]
@@ -97,8 +104,7 @@ def applied(r: httpx2.Response) -> AppliedLine:
                 return AppliedLine("conflict")
             case "no_open_order":
                 return AppliedLine("not applied")
-    # Only the status: the Problem Details body may quote the line, and the line holds a customer's words.
-    raise OrderBookError(f"order book: HTTP {r.status_code}")
+    raise _refusal(r)
 
 
 def query(customer_id: str, from_day: dt.date, as_of: dt.datetime) -> dict[str, str]:
@@ -107,10 +113,11 @@ def query(customer_id: str, from_day: dt.date, as_of: dt.datetime) -> dict[str, 
 
 
 def listed(r: httpx2.Response) -> list[OpenOrder]:
-    """The open orders, from the answer to a read. Raises OrderBookError for any answer but 200, and for a 200 it cannot
-    read: the turn runs the read, and a ValueError there would count as no usable answer and remove the message."""
+    """The open orders, from the answer to a read. Raises for any answer but 200. A 200 it cannot read raises
+    OrderBookError: the turn runs the read, and a ValueError there would count as no usable answer and remove the
+    message."""
     if r.status_code != 200:
-        raise OrderBookError(f"order book: HTTP {r.status_code}")
+        raise _refusal(r)
     try:
         return [
             OpenOrder(dt.date.fromisoformat(o["delivery_date"]), int(o["quantity"]), int(o["portion_lines"]))
@@ -118,6 +125,17 @@ def listed(r: httpx2.Response) -> list[OpenOrder]:
         ]
     except (ValueError, KeyError, TypeError):
         raise OrderBookError("order book: an answer that is not OpenOrders") from None
+
+
+def _refusal(r: httpx2.Response) -> Failure:
+    """The failure an answer means. Only the status: the Problem Details body may quote the line, and the line holds a
+    customer's words."""
+    reason = f"order book: HTTP {r.status_code}"
+    if r.status_code in UNAVAILABLE:
+        return Unavailable(reason)
+    if r.status_code in (400, 422):  # the Order API checks only the request, so the same line is refused each time
+        return InvalidEvent(reason)
+    return OrderBookError(reason)
 
 
 def _problem_error(r: httpx2.Response) -> object:
@@ -128,6 +146,5 @@ def _problem_error(r: httpx2.Response) -> object:
     return problem.get("error") if isinstance(problem, dict) else None
 
 
-class OrderBookError(RuntimeError):
-    """The Order API did not take the line or answer the read: a bad key (401), a request it refuses (422), a fault
-    (5xx)..."""
+class OrderBookError(Failure):
+    """The Order API did not take the line or answer the read, and nothing says whose fault it is, such as a `500`."""

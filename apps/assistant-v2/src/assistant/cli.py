@@ -7,11 +7,11 @@ faulthandler writes the Python traceback of every thread to stderr before the pr
 import faulthandler
 import os
 
-from pydantic_ai.models.openai import OpenAIChatModel
-from pydantic_ai.providers.ollama import OllamaProvider
+from pydantic_ai.models import Model
 
 from assistant import voice, worker, zalo
 from assistant.adapters.event_queue import EventQueueClient
+from assistant.adapters.model import ollama_model
 from assistant.adapters.order_book import OrderBookClient
 from assistant.shutdown import Shutdown
 from assistant.telemetry import telemetry
@@ -20,10 +20,9 @@ from assistant.voice.handler import VoiceHandler
 from assistant.zalo.handler import ZaloHandler
 
 
-def model_from_env() -> OpenAIChatModel:
-    url = os.environ.get("OLLAMA_URL", "http://localhost:11434").rstrip("/")
-    return OpenAIChatModel(
-        os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct"), provider=OllamaProvider(base_url=f"{url}/v1")
+def model_from_env() -> Model:
+    return ollama_model(
+        os.environ.get("OLLAMA_URL", "http://localhost:11434"), os.environ.get("OLLAMA_MODEL", "qwen2.5:7b-instruct")
     )
 
 

@@ -8,6 +8,7 @@ import pytest
 from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTraceServiceRequest
 
 from assistant.adapters.order_book import OrderBookClient, OrderBookError
+from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 from assistant.telemetry import telemetry
 from assistant.telemetry.propagation import in_trace_of
@@ -207,12 +208,17 @@ def test_the_read_carries_the_events_trace_in_its_own_span_without_the_customer(
 # --- error conditions -------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("status", [401, 422, 429, 500])
-def test_a_read_the_order_api_refuses_raises_with_the_status_only(status: int) -> None:
-    """Given the Order API refuses the read, or fails, when the customer's open orders are read, then it raises with
-    the status and not the body: protects the model from reading a message as if the customer had no order, and the log
-    from the customer's id."""
-    with pytest.raises(OrderBookError, match=rf"^order book: HTTP {status}$"):
+# What each status means (docs/specs/order-assistant/2.design-worker-failures.md, 5).
+REFUSALS = [(s, Unavailable) for s in (401, 403, 429, 502, 503, 504)]
+REFUSALS += [(400, InvalidEvent), (422, InvalidEvent), (500, OrderBookError)]
+
+
+@pytest.mark.parametrize(("status", "failure"), REFUSALS)
+def test_a_read_the_order_api_refuses_raises_with_the_status_only(status: int, failure: type[Failure]) -> None:
+    """Given the Order API refuses the read, or fails, when the customer's open orders are read, then it raises
+    the failure the status means, and not the body: protects the model from reading a message as if the customer
+    had no order, and the log from the customer's id."""
+    with pytest.raises(failure, match=rf"^order book: HTTP {status}$"):
         FakeOrderApi(status, problem(status)).client().open_orders(
             "zalo:42", date(2026, 12, 22), datetime.fromisoformat("2026-12-22T09:30:00+07:00")
         )
@@ -230,12 +236,33 @@ def test_a_change_with_no_open_order_is_not_applied() -> None:
     assert FakeOrderApi(409, problem(409, "no_open_order")).client().add_line(LINE) == AppliedLine("not applied")
 
 
-@pytest.mark.parametrize(("status", "error"), [(422, "validation_failed"), (401, None), (500, None), (409, None)])
-def test_any_other_answer_raises_with_the_status_only(status: int, error: str | None) -> None:
-    """Given the Order API refuses the line, or fails, when a line is added, then it raises with the status and not the
-    body: protects the event from being acked when its line was not saved, and the log from the customer's words."""
-    with pytest.raises(OrderBookError, match=rf"^order book: HTTP {status}$"):
-        FakeOrderApi(status, problem(status, error)).client().add_line(LINE)
+@pytest.mark.parametrize(("status", "failure"), [*REFUSALS, (409, OrderBookError)])
+def test_any_other_answer_raises_with_the_status_only(status: int, failure: type[Failure]) -> None:
+    """Given the Order API refuses the line, or fails, when a line is added, then it raises the failure the status
+    means, and not the body: protects the event from being acked when its line was not saved, and the log
+    from the customer's words."""
+    with pytest.raises(failure, match=rf"^order book: HTTP {status}$"):
+        FakeOrderApi(status, problem(status)).client().add_line(LINE)
+
+
+@pytest.mark.parametrize("error", [httpx2.ConnectError, httpx2.ReadError, httpx2.ReadTimeout])
+def test_an_order_api_that_gives_no_answer_is_unavailable(
+    error: type[httpx2.TransportError], collector: dict[str, bytes]
+) -> None:
+    """Given a connection that is refused, dropped or too slow, when a line is added, then it is Unavailable, and
+    neither the failure nor the span holds the library's message: protects the line from being given up in an outage,
+    and the trace from a customer's words (Q-SEC-4)."""
+
+    def fail(request: httpx2.Request) -> httpx2.Response:
+        raise error(TEXT)
+
+    client = OrderBookClient(SUPABASE_URL, API_KEY, http=httpx2.Client(transport=httpx2.MockTransport(fail)))
+
+    with telemetry(), pytest.raises(Unavailable, match=rf"^order book: {error.__name__}$"):
+        client.add_line(LINE)
+
+    assert f"order book: {error.__name__}".encode() in collector["/v1/traces"]
+    assert TEXT.encode() not in collector["/v1/traces"]
 
 
 @pytest.mark.parametrize(

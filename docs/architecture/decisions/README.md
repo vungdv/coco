@@ -45,3 +45,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0039](0039-assistant-v2-reads-a-message-with-the-customers-open-orders.md) | Assistant v2 reads a Zalo message with the customer's open orders, as the Order API answers them at the message's time | Accepted |
 | [0040](0040-the-shop-runs-assistant-v2-before-its-resilience-step.md) | The shop runs assistant v2 before its resilience step, and the first assistant is retired | Accepted |
 | [0041](0041-the-worker-settles-each-event-with-an-amqp-outcome.md) | The worker settles each event with an AMQP outcome, and the queue counts failed deliveries | Accepted; amends 0023 |
+| [0042](0042-prometheus-reads-queue-depth-from-the-event-queue-api.md) | Prometheus reads the queue's depth from the Event Queue API | Accepted |

@@ -1,8 +1,8 @@
 # ADR-0041: The worker settles each event with an AMQP outcome, and the queue counts failed deliveries
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
-- Amends, once accepted: [ADR-0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) (who counts the tries, and what a `nack` can say)
+- Amends: [ADR-0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) (who counts the tries, and what a `nack` can say)
 - Design: [how the worker handles failures](../../specs/order-assistant/2.design-worker-failures.md)
 
 ## Context and problem statement

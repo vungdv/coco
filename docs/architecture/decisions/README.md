@@ -26,7 +26,7 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0020](0020-one-name-per-idea-and-one-job-per-module-in-the-assistant.md) | One name per idea, and one job per module, in the Assistant's code | Accepted; amended by 0034 |
 | [0021](0021-intake-queue-is-a-generic-event-queue.md) | Apply event-driven architecture to the Assistant | Accepted; amended by 0022, 0023, 0024, 0025, 0026 and 0030 |
 | [0022](0022-voice-is-always-on.md) | Voice is always on in the Assistant | Accepted |
-| [0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) | The queue is a standard queue, and the worker owns its state | Accepted; amended by 0025 |
+| [0023](0023-the-queue-is-a-standard-queue-and-the-worker-owns-its-state.md) | The queue is a standard queue, and the worker owns its state | Accepted; amended by 0025 and 0041 |
 | [0024](0024-the-readers-state-travels-in-the-queue.md) | The reader's state travels in the queue | Superseded by 0029 (the Assistant's side) and 0038 (the reader's side) |
 | [0025](0025-a-delivery-carries-no-receipt.md) | A delivery carries no receipt | Accepted |
 | [0026](0026-the-event-queue-lives-in-supabase-and-voice-uses-it.md) | The event queue lives in Supabase, and voice commands use it | Accepted; amended by 0030 |
@@ -44,4 +44,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0038](0038-the-zalo-reader-publishes-only-messages.md) | The Zalo reader publishes only messages | Accepted |
 | [0039](0039-assistant-v2-reads-a-message-with-the-customers-open-orders.md) | Assistant v2 reads a Zalo message with the customer's open orders, as the Order API answers them at the message's time | Accepted |
 | [0040](0040-the-shop-runs-assistant-v2-before-its-resilience-step.md) | The shop runs assistant v2 before its resilience step, and the first assistant is retired | Accepted |
-| [0041](0041-the-worker-settles-each-event-with-an-amqp-outcome.md) | The worker settles each event with an AMQP outcome, and the queue counts failed deliveries | Proposed; amends 0023 once accepted |
+| [0041](0041-the-worker-settles-each-event-with-an-amqp-outcome.md) | The worker settles each event with an AMQP outcome, and the queue counts failed deliveries | Accepted; amends 0023 |

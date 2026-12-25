@@ -6,17 +6,20 @@ import { json, problem } from '../_shared/problem.ts'
 export interface QueueStore {
   /** Store the event, ready. Throws `{code: '22023' | '23502'}` for an event the queue refuses. */
   publish(queue: string, event: Record<string, unknown>): Promise<unknown>
-  /** The next event under a lease: `{seq, lease, event}`, or null. */
+  /** The next event under a lease: `{seq, lease, attempts, event}`, or null. */
   consume(queues: string[]): Promise<unknown | null>
   /** False when the caller does not hold the lease. */
   ack(seq: number, lease: string): Promise<boolean>
-  /** False when the caller does not hold the lease. */
-  nack(seq: number, lease: string, requeue: boolean): Promise<boolean>
+  /** Give the event back, counting the try when it failed. False when the caller does not hold the lease. */
+  nack(seq: number, lease: string, requeue: boolean, deliveryFailed: boolean): Promise<boolean>
+  /** Move the event to its dead-letter queue. False when the caller does not hold the lease. */
+  reject(seq: number, lease: string, reason: string): Promise<boolean>
   depth(queue: string): Promise<number>
 }
 
 const MAX_BODY = 100_000
 const MAX_QUEUES = 10
+const MAX_REASON = 200
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -47,7 +50,7 @@ export async function handle(req: Request, store: QueueStore): Promise<Response>
     if (!isName(queue)) return validation({ queue: 'required, 1 to 100 characters' })
     return json(200, { depth: await store.depth(queue) })
   }
-  if (!['publish', 'consume', 'ack', 'nack'].includes(target)) return problem(404, 'Not Found')
+  if (!['publish', 'consume', 'ack', 'nack', 'reject'].includes(target)) return problem(404, 'Not Found')
   if (req.method !== 'POST') return problem(405, 'Method Not Allowed', {}, { allow: 'POST' })
   const b = await bodyOf(req)
   if (b instanceof Response) return b
@@ -81,11 +84,19 @@ export async function handle(req: Request, store: QueueStore): Promise<Response>
   const f: Record<string, string> = {}
   if (!Number.isSafeInteger(b.seq) || (b.seq as number) < 1) f.seq = 'must be a positive integer'
   if (typeof b.lease !== 'string' || !UUID.test(b.lease)) f.lease = 'must be a UUID'
-  if (target === 'nack' && b.requeue !== undefined && typeof b.requeue !== 'boolean') f.requeue = 'must be a boolean'
+  if (target === 'nack') {
+    for (const k of ['requeue', 'delivery_failed']) if (b[k] !== undefined && typeof b[k] !== 'boolean') f[k] = 'must be a boolean'
+  }
+  if (target === 'reject' && (!isText(b.reason) || (b.reason as string).length > MAX_REASON)) {
+    f.reason = `required, 1 to ${MAX_REASON} characters`
+  }
   if (Object.keys(f).length) return validation(f)
+  const seq = b.seq as number, lease = b.lease as string
   const held = target === 'ack'
-    ? await store.ack(b.seq as number, b.lease as string)
-    : await store.nack(b.seq as number, b.lease as string, b.requeue !== false)
+    ? await store.ack(seq, lease)
+    : target === 'nack'
+    ? await store.nack(seq, lease, b.requeue !== false, b.delivery_failed === true)
+    : await store.reject(seq, lease, b.reason as string)
   return held
     ? new Response(null, { status: 204 })
     : problem(409, 'Conflict', { error: 'lease_not_held', detail: 'this event is not in flight under that lease' })

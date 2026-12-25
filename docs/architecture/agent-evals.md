@@ -81,7 +81,7 @@ The four missed voice commands were wrong actions before: the model misread them
 
 Four facts about this product limit the choice:
 
-- **Chat is private.** Message text must never reach a log or trace (Q-SEC-4), and it is erased from the queue once handled (Q-SEC-10).
+- **Chat is private.** Message text must never reach a log or trace (Q-SEC-4), and it is erased from the queue once handled, or 14 days after it was given up (Q-SEC-10).
 - **One local model serves everything.** A model that grades answers would compete with customers’ messages for it.
 - **Volume is low,** a few hundred messages a day at most. Comparing two versions on split traffic would take too long to give an answer.
 - **A wrong order costs more than a missed one.** Order lines can’t be edited after they are saved, and voice commands already have a limit of 0 wrong actions.

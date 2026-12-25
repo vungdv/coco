@@ -1,4 +1,4 @@
-# Keeps traces for 7 days, and derives request, error and latency metrics from their spans.
+# Keeps traces for 14 days, like the logs that link to them, and derives request, error and latency metrics from their spans.
 server:
   http_listen_port: 3200
 
@@ -12,9 +12,9 @@ distributor:
 backend_scheduler:
   provider:
     compaction:
-      compaction: { block_retention: 168h }
+      compaction: { block_retention: 336h }
 backend_worker:
-  compaction: { block_retention: 168h }
+  compaction: { block_retention: 336h }
 
 storage:
   trace:

@@ -1,7 +1,7 @@
 import json
 from dataclasses import replace
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 import pytest
@@ -138,6 +138,18 @@ def test_a_field_the_line_leaves_empty_is_not_sent() -> None:
 
     assert {"quantity", "customer_id", "on_no_open_order"}.isdisjoint(api.sent())
     assert api.sent()["note_opens_order"] is True
+
+
+@pytest.mark.parametrize("fallback", ["add", "note"])
+def test_a_change_says_what_to_store_when_no_order_is_open(fallback: Literal["add", "note"]) -> None:
+    """Given a change with a fallback, when it is added, then the request carries the fallback as `on_no_open_order`
+    (order-ledger 10): protects a customer's change with no open order from being lost instead of kept as a note, and a
+    chef's number for a new customer from opening no order."""
+    api = FakeOrderApi(201, order(fallback))
+
+    api.client().add_line(replace(LINE, op="set", on_no_open_order=fallback))
+
+    assert (api.sent()["op"], api.sent()["on_no_open_order"]) == ("set", fallback)
 
 
 def test_a_read_asks_for_the_customers_orders_as_they_stood_and_gets_their_days_and_totals() -> None:

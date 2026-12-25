@@ -10,6 +10,7 @@ import threading
 from collections.abc import Mapping
 from typing import Protocol
 
+from httpx2 import RemoteProtocolError
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
@@ -70,11 +71,17 @@ def run(
     stop: threading.Event,
 ) -> None:
     """Handle each event as it comes and print its line; when none is waiting, print "no event" and wait. The turn
-    reads the order book; the handlers write to it. An event is removed only once it is handled: when handling raises,
-    the run stops and the event comes back when its lease runs out. Once `stop` is set, the run ends after the event in
-    hand, or at once while it waits."""
+    reads the order book; the handlers write to it. When the queue drops the connection while it is asked for an event,
+    it is asked again. An event is removed only once it is handled: when handling or removing it raises, the run stops
+    and the event comes back when its lease runs out. Once `stop` is set, the run ends after the event in hand, or at
+    once while it waits."""
     while not stop.is_set():
-        delivery = queue.consume(INBOXES)
+        try:
+            delivery = queue.consume(INBOXES)
+        except RemoteProtocolError as error:
+            # TODO: implement a retry with backoff, and a dead-letter queue for events that cannot be handled.
+            print(f"failed to take an event: {type(error).__name__}: {error}")
+            continue
         if delivery is None:
             print("no event")
             stop.wait(IDLE_SECONDS)

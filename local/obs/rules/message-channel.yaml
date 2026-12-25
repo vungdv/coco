@@ -1,0 +1,43 @@
+# Does the Message channel work, in which state is it, and how long until messages are missed? The dashboard and the
+# alerts read these rules, never the raw numbers, so a tile and its alert cannot disagree.
+# What each rule means: docs/specs/monitoring/2.design.md, "Shared rules". The limits: "Tuning values", same file.
+#
+# Times are looked up over 7 days, not only now: a channel that stopped must say "not working", also when a restart of
+# the Collector made it forget the last numbers.
+groups:
+  - name: message-channel
+    interval: 30s
+    rules: # evaluated in this order, so the later rules can use the first two
+      # The Collector repeats the last report for days, so its age is checked too. After 7 days: not known.
+      - record: bep:channel_last_report_time_seconds:max7d
+        expr: max(max_over_time(bep_channel_last_report_time_seconds[7d])) > time() - 7 * 86400
+
+      - record: bep:channel_last_read_time_seconds:max7d
+        expr: max(max_over_time(bep_channel_last_read_time_seconds[7d]))
+
+      # 1 working, 0 not working, no result: not known. The second part is for a channel that reports, but never read.
+      - record: bep:channel_working
+        expr: |
+          (
+            time() - bep:channel_last_read_time_seconds:max7d <= bool 180
+            or
+            bep:channel_last_report_time_seconds:max7d * 0
+          )
+          and bep:channel_last_report_time_seconds:max7d
+
+      # 1 for the present state, in the label `state`. A channel that no longer reports is STOPPED.
+      - record: bep:channel_state
+        expr: |
+          max by (state) (last_over_time(bep_channel_state[3m]) == 1)
+            and on () (time() - bep:channel_last_report_time_seconds:max7d <= 180)
+          or
+          label_replace(time() - bep:channel_last_report_time_seconds:max7d > bool 180 == 1, "state", "STOPPED", "", "")
+
+      # No result when the reading window has no limit (0): then no message is ever too old to be read.
+      - record: bep:channel_time_left_seconds
+        expr: |
+          clamp_min(
+            max(last_over_time(bep_channel_reading_window_seconds[7d]) > 0)
+              - (time() - bep:channel_last_read_time_seconds:max7d),
+            0
+          )

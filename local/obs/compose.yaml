@@ -37,6 +37,7 @@ services:
       - "--storage.tsdb.retention.time=7d"
     volumes:
       - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
 
   grafana:
@@ -48,6 +49,7 @@ services:
     volumes:
       - ./grafana-datasources.yaml:/etc/grafana/provisioning/datasources/datasources.yaml:ro
       - ./grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
+      - ./alerting:/etc/grafana/provisioning/alerting:ro
       - ./dashboards:/var/lib/grafana-dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:

@@ -71,14 +71,14 @@
       "type": "stat",
       "id": 2,
       "title": "Message channel",
-      "description": "Working: it read the chats in the last 5 minutes. Not working: it reported in the last 7 days, but did not read. Not known: no report in 7 days, or it does not send its numbers.",
+      "description": "Working: it read the chats in the last 3 minutes and can pass messages on. Not working: it reported in the last 7 days, but has not read since. Not known: no report in 7 days, or it does not send its numbers.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "h": 4,
-        "w": 8,
+        "w": 6,
         "x": 0,
         "y": 1
       },
@@ -89,7 +89,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "(sum(increase(zalo_reader_polls_total{state=\"READY\"}[5m])) > bool 0) or sum(max_over_time(zalo_reader_polls_total[7d])) * 0",
+          "expr": "bep:channel_working",
           "legendFormat": "__auto",
           "instant": true,
           "range": false
@@ -162,8 +162,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 8,
-        "x": 8,
+        "w": 6,
+        "x": 6,
         "y": 1
       },
       "targets": [
@@ -238,15 +238,15 @@
       "type": "stat",
       "id": 4,
       "title": "Message channel state",
-      "description": "Each state the Message channel was in during the last 5 minutes, so a change shows two for a while. LOGIN_REQUIRED: scan the login code. BROWSER_FAILED or no report: start it again. SELECTOR_DRIFT: call the developer. The link explains every state.",
+      "description": "What the Message channel is doing now. READY: it reads. LOGIN_REQUIRED: scan the login code. WAITING_FOR_QUEUE: do not restart it, check the internet and Supabase. STOPPED (it no longer reports) or BROWSER_FAILED: start it again. SELECTOR_DRIFT: call the developer. The link explains every state.",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
       },
       "gridPos": {
         "h": 4,
-        "w": 8,
-        "x": 16,
+        "w": 6,
+        "x": 12,
         "y": 1
       },
       "links": [
@@ -263,7 +263,7 @@
             "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "(sum by (state) (increase(zalo_reader_polls_total[5m])) > 0) or on() label_replace(vector(0), \"state\", \"No report\", \"\", \"\")",
+          "expr": "bep:channel_state",
           "legendFormat": "{{state}}",
           "instant": true,
           "range": false
@@ -274,24 +274,10 @@
           "color": {
             "mode": "fixed",
             "fixedColor": "red"
-          }
+          },
+          "noValue": "Not known"
         },
         "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "No report"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#6e7681"
-                }
-              }
-            ]
-          },
           {
             "matcher": {
               "id": "byName",
@@ -338,6 +324,115 @@
         "justifyMode": "center",
         "orientation": "auto"
       }
+    },
+    {
+      "type": "stat",
+      "id": 13,
+      "title": "Time left",
+      "description": "How long the Message channel can still be stopped before messages are missed. Amber below 75 % of its reading window, red below 50 %. At 0, messages are being missed. No limit: it reads back as far as needed.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 6,
+        "x": 18,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "bep:channel_time_left_seconds or (max(last_over_time(bep_channel_reading_window_seconds[7d])) == 0) - 1",
+          "legendFormat": "Time left",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "max(last_over_time(bep_channel_reading_window_seconds[7d]))",
+          "legendFormat": "Reading window",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "percentage",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 50
+              },
+              {
+                "color": "green",
+                "value": 75
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "-1": {
+                  "text": "No limit",
+                  "color": "green",
+                  "index": 0
+                }
+              }
+            }
+          ],
+          "unit": "dtdhms",
+          "decimals": 0,
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      },
+      "transformations": [
+        {
+          "id": "configFromData",
+          "options": {
+            "configRefId": "B",
+            "mappings": [
+              {
+                "fieldName": "Reading window",
+                "handlerKey": "max"
+              }
+            ]
+          }
+        }
+      ]
     },
     {
       "type": "row",
@@ -433,7 +528,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 10,
+        "w": 8,
         "x": 4,
         "y": 6
       },
@@ -517,8 +612,8 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 10,
-        "x": 14,
+        "w": 8,
+        "x": 12,
         "y": 6
       },
       "interval": "1m",
@@ -645,6 +740,61 @@
           "mode": "multi",
           "sort": "desc"
         }
+      }
+    },
+    {
+      "type": "bargauge",
+      "id": 14,
+      "title": "Not passed on",
+      "description": "Messages the Message channel saw and did not pass on, in the chosen period. not_text: a photo, a sticker or a voice message. unreadable: it could not be read. no_time: its time is not known yet; it is still passed on if the time can be read later. After a restart, messages read again count again.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 4,
+        "x": 20,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "round(sum by (reason) (increase(bep_channel_messages_ignored_total[$__range])))",
+          "legendFormat": "{{reason}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "unit": "short",
+          "decimals": 0,
+          "min": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "valueMode": "text",
+        "showUnfilled": true
       }
     },
     {

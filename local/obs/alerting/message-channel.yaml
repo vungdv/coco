@@ -1,0 +1,42 @@
+# The alert about the Message channel. Why each value: docs/specs/monitoring/2.design.md, "Alerts" and "Tuning values".
+# The text is fixed: it never holds a customer's words or names (monitoring 5.1).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: message-channel
+    folder: Bep
+    interval: 1m
+    rules:
+      - uid: message-channel-stopped
+        title: Message channel stopped
+        condition: stopped
+        data:
+          - refId: working
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model: { refId: working, expr: "bep:channel_working", instant: true, range: false }
+          - refId: stopped
+            datasourceUid: __expr__
+            model:
+              refId: stopped
+              type: threshold
+              expression: working
+              conditions: [{ evaluator: { type: lt, params: [1] } }]
+        for: 5m # the alert delay
+        # Not known has its own alert (task 6), and a stopped Prometheus is noticed from outside (task 8). Neither says
+        # that the channel stopped, or that it works again.
+        noDataState: KeepLast
+        execErrState: KeepLast
+        annotations:
+          __dashboardUid__: order-pipeline # links the alert to the tile "Message channel"
+          __panelId__: "2"
+          summary: The Message channel has stopped. New orders from Zalo are not being read.
+          description: |-
+            What it means: orders wait in Zalo. When "Time left" on the dashboard reaches 0, messages are missed.
+            What to do: look at "Message channel state" on the dashboard.
+            - LOGIN_REQUIRED: scan the login code with the shop's phone.
+            - WAITING_FOR_QUEUE: do not restart it. Check the internet and Supabase.
+            - STOPPED or BROWSER_FAILED: start it again.
+            - SELECTOR_DRIFT: call the developer.
+          runbook_url: https://github.com/vungdv/coco/blob/main/local/obs/README.md#message-channel-stopped

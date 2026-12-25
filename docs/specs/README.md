@@ -110,8 +110,9 @@ The activities run left to right in the order a day goes. Under each is the capa
 | [order-assistant](order-intake/1.requirements.md), under both ways to order: one Order Assistant takes every Zalo message and every spoken command, keeps it until it has handled it, handles it once, and keeps a record of what made no order | | | |
 | [order-ledger](order-ledger/1.requirements.md), under every activity: the order book that keeps each customer's order and every change to it | | | |
 | [restaurants](restaurants/1.requirements.md), under every activity: each restaurant sees and changes only its own orders | | | |
+| [monitoring](monitoring/1.requirements.md), under every activity: the owner sees that messages become orders, and is told when they stop | | | |
 
-The order book and restaurants serve every activity. The order book stays one capability: it has one vocabulary (order, line, open order, total) and one home in the code, and every other capability writes to it through its published contracts.
+The order book, restaurants and monitoring serve every activity. The order book stays one capability: it has one vocabulary (order, line, open order, total) and one home in the code, and every other capability writes to it through its published contracts.
 
 | Capability | Activity | Status |
 |---|---|---|
@@ -123,6 +124,7 @@ The order book and restaurants serve every activity. The order book stays one ca
 | [order-board](order-board/1.requirements.md) | Serve the day | Built here (staff app). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |
 | [order-ledger](order-ledger/1.requirements.md) | All | Built here. Live. A change with no day that goes to the customer's next open order: planned. |
 | [restaurants](restaurants/1.requirements.md) | All | Built here. Several restaurants in one system, each seeing and changing only its own orders; the running shop is the first. |
+| [monitoring](monitoring/1.requirements.md) | All | Planned. Today the owner finds a problem by looking at the programs on the shop's computer. |
 | Zalo group chat | Order by chat | Owned by Zalo. |
 | Speech recognition | Order at the counter, notes | Owned by the phone's browser (Google, Apple). |
 | Staff accounts | Serve the day | Owned by the sign-in service. The operator, who runs the product, creates each account and makes it a member of one restaurant. |

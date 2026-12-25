@@ -18,6 +18,7 @@ jobs:
       assistant: ${{ steps.f.outputs.assistant }}
       assistant-v2: ${{ steps.f.outputs.assistant-v2 }}
       zalo-reader: ${{ steps.f.outputs.zalo-reader }}
+      monitoring: ${{ steps.f.outputs.monitoring }}
     steps:
       - uses: actions/checkout@v4
       - id: f
@@ -29,6 +30,7 @@ jobs:
             assistant: ['apps/assistant/**', 'apps/zalo-reader/contracts/**', '.github/workflows/ci.yml']
             assistant-v2: ['apps/assistant-v2/**', 'apps/zalo-reader/contracts/**', '.github/workflows/ci.yml']
             zalo-reader: ['apps/zalo-reader/**', '.github/workflows/ci.yml']
+            monitoring: ['local/obs/**', '.github/workflows/ci.yml']
 
   web:
     needs: changes
@@ -110,3 +112,14 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy
       - run: uv run pytest # unit and contract tests; -m supabase needs a local Supabase, -m browser a browser
+
+  monitoring:
+    needs: changes
+    if: needs.changes.outputs.monitoring == 'true'
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: local/obs } }
+    steps:
+      - uses: actions/checkout@v4
+      # promtool comes with Prometheus, so the version that checks the rules is the one that runs them.
+      - run: docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yaml
+      - run: docker compose run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/rules/message-channel.test.yaml

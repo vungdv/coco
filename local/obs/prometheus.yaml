@@ -6,6 +6,8 @@ scrape_configs:
     static_configs:
       - targets: ["otel-collector:8889"]
 
+rule_files: [rules/message-channel.yaml] # the shared rules, tested by rules/message-channel.test.yaml
+
 storage:
   tsdb:
     out_of_order_time_window: 10m # pushed samples can arrive late

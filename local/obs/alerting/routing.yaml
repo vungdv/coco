@@ -1,0 +1,12 @@
+# Where alerts go. A placeholder until the owner decides (docs/specs/monitoring/3.tasks.md, D2): `empty` is Grafana's
+# own contact point that sends nothing, so an alert shows in Grafana and never leaves this computer.
+# Once decided, only this file changes: add the contact point and name it as the receiver.
+apiVersion: 1
+
+policies:
+  - orgId: 1
+    receiver: empty
+    group_by: [grafana_folder, alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 4h # the reminder time (monitoring 4.7)

@@ -1,0 +1,124 @@
+# Tests of message-channel.yaml. How to run them: README.md, "Change the rules and alerts". CI runs them too.
+# Time starts at 0 here, so `0+60x60` is a time that is always fresh: at minute N its value is N * 60 seconds.
+rule_files: [message-channel.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "1.2, 1.5 Given a channel that reads, then it works, says READY and has nearly its whole window left"
+    interval: 1m
+    input_series:
+      - { series: 'bep_channel_last_report_time_seconds{job="zalo-reader"}', values: "0+60x60" }
+      - { series: 'bep_channel_last_read_time_seconds{job="zalo-reader"}', values: "0+60x60" }
+      - { series: 'bep_channel_reading_window_seconds{job="zalo-reader"}', values: "3600x60" }
+      - { series: 'bep_channel_state{job="zalo-reader", state="READY"}', values: "1x60" }
+      - { series: 'bep_channel_state{job="zalo-reader", state="LOGIN_REQUIRED"}', values: "0x60" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 30m, exp_samples: [{ labels: "bep:channel_working", value: 1 }] }
+      - expr: bep:channel_state
+        eval_time: 30m
+        exp_samples: [{ labels: 'bep:channel_state{state="READY"}', value: 1 }]
+      - expr: bep:channel_time_left_seconds
+        eval_time: 30m
+        exp_samples: [{ labels: "bep:channel_time_left_seconds", value: 3600 }]
+
+  - name: "1.2, 1.5 Given Zalo logged the channel out at minute 10, then it does not work though it still reports"
+    interval: 1m
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x120" }
+      - { series: bep_channel_last_read_time_seconds, values: "0+60x10 600x110" }
+      - { series: bep_channel_reading_window_seconds, values: "3600x120" }
+      - { series: 'bep_channel_state{state="READY"}', values: "1x10 0x110" }
+      - { series: 'bep_channel_state{state="LOGIN_REQUIRED"}', values: "0x10 1x110" }
+    promql_expr_test:
+      # At the limit it still works. One evaluation later it does not.
+      - { expr: "bep:channel_working", eval_time: 13m, exp_samples: [{ labels: "bep:channel_working", value: 1 }] }
+      - { expr: "bep:channel_working", eval_time: 13m30s, exp_samples: [{ labels: "bep:channel_working", value: 0 }] }
+      - expr: bep:channel_state
+        eval_time: 30m
+        exp_samples: [{ labels: 'bep:channel_state{state="LOGIN_REQUIRED"}', value: 1 }]
+      - expr: bep:channel_time_left_seconds
+        eval_time: 30m
+        exp_samples: [{ labels: "bep:channel_time_left_seconds", value: 2400 }]
+      # Longer than the window: messages are being missed. The time left stays 0, never below.
+      - expr: bep:channel_time_left_seconds
+        eval_time: 100m
+        exp_samples: [{ labels: "bep:channel_time_left_seconds", value: 0 }]
+
+  - name: "1.5 Given the queue is out of reach, then the channel does not work and the state says to leave it running"
+    interval: 1m
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x60" }
+      - { series: bep_channel_last_read_time_seconds, values: "0+60x10 600x50" }
+      - { series: 'bep_channel_state{state="READY"}', values: "1x10 0x50" }
+      - { series: 'bep_channel_state{state="WAITING_FOR_QUEUE"}', values: "0x10 1x50" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 20m, exp_samples: [{ labels: "bep:channel_working", value: 0 }] }
+      - expr: bep:channel_state
+        eval_time: 20m
+        exp_samples: [{ labels: 'bep:channel_state{state="WAITING_FOR_QUEUE"}', value: 1 }]
+
+  - name: "1.4, 1.5 Given a channel stopped at minute 10 and the Collector repeats its last numbers, then it is STOPPED"
+    interval: 1m
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x10 600x50" }
+      - { series: bep_channel_last_read_time_seconds, values: "0+60x10 600x50" }
+      - { series: 'bep_channel_state{state="READY"}', values: "1x60" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 20m, exp_samples: [{ labels: "bep:channel_working", value: 0 }] }
+      - expr: bep:channel_state # not READY, the last thing it said
+        eval_time: 20m
+        exp_samples: [{ labels: 'bep:channel_state{state="STOPPED"}', value: 1 }]
+
+  - name: "1.4 Given the Collector restarted and nobody started the channel again, then it is not working, not unknown"
+    interval: 1m
+    input_series: # the series end at minute 10
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x10 stale" }
+      - { series: bep_channel_last_read_time_seconds, values: "0+60x10 stale" }
+      - { series: bep_channel_reading_window_seconds, values: "3600x10 stale" }
+      - { series: 'bep_channel_state{state="READY"}', values: "1x10 stale" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 40m, exp_samples: [{ labels: "bep:channel_working", value: 0 }] }
+      - expr: bep:channel_state
+        eval_time: 40m
+        exp_samples: [{ labels: 'bep:channel_state{state="STOPPED"}', value: 1 }]
+      - expr: bep:channel_time_left_seconds
+        eval_time: 40m
+        exp_samples: [{ labels: "bep:channel_time_left_seconds", value: 1800 }]
+
+  - name: "1.2 Given a channel that reports but never read, as before the first login, then it does not work"
+    interval: 1m
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x60" }
+      - { series: 'bep_channel_state{state="LOGIN_REQUIRED"}', values: "1x60" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 20m, exp_samples: [{ labels: "bep:channel_working", value: 0 }] }
+
+  - name: "1.4 Given a channel that never reported, then nothing is known about it"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="otel-collector"}', values: "1x60" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 20m, exp_samples: [] }
+      - { expr: "bep:channel_state", eval_time: 20m, exp_samples: [] }
+      - { expr: "bep:channel_time_left_seconds", eval_time: 20m, exp_samples: [] }
+
+  - name: "1.4 Given a last report 8 days old that the Collector still repeats, then nothing is known any more"
+    interval: 1h
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "3600x200" }
+      - { series: bep_channel_last_read_time_seconds, values: "3600x200" }
+      - { series: 'bep_channel_state{state="READY"}', values: "1x200" }
+    promql_expr_test:
+      - { expr: "bep:channel_working", eval_time: 6d, exp_samples: [{ labels: "bep:channel_working", value: 0 }] }
+      - { expr: "bep:channel_working", eval_time: 8d, exp_samples: [] }
+      - { expr: "bep:channel_state", eval_time: 8d, exp_samples: [] }
+
+  - name: "1.5 Given a reading window with no limit, then there is no time left to show, also after a long stop"
+    interval: 1m
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x10 600x110" }
+      - { series: bep_channel_last_read_time_seconds, values: "0+60x10 600x110" }
+      - { series: bep_channel_reading_window_seconds, values: "0x120" }
+    promql_expr_test:
+      - { expr: "bep:channel_time_left_seconds", eval_time: 5m, exp_samples: [] }
+      - { expr: "bep:channel_time_left_seconds", eval_time: 100m, exp_samples: [] }

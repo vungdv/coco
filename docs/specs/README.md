@@ -124,7 +124,7 @@ The order book, restaurants and monitoring serve every activity. The order book 
 | [order-board](order-board/1.requirements.md) | Serve the day | Built here (staff app). Live at the shop's web address. Ticking offline and installing to the home screen: planned. |
 | [order-ledger](order-ledger/1.requirements.md) | All | Built here. Live. A change with no day that goes to the customer's next open order: planned. |
 | [restaurants](restaurants/1.requirements.md) | All | Built here. Several restaurants in one system, each seeing and changing only its own orders; the running shop is the first. |
-| [monitoring](monitoring/1.requirements.md) | All | Built in part, on the shop's computer: a first dashboard shows whether the Message channel and the Assistant work, and which inputs failed. Alerts: planned. |
+| [monitoring](monitoring/1.requirements.md) | All | Built in part, on the shop's computer: a first dashboard shows whether the Message channel and the Assistant work, and which inputs failed. An alert shows there when the Message channel stops. Alerts on the owner's phone: planned. |
 | Zalo group chat | Order by chat | Owned by Zalo. |
 | Speech recognition | Order at the counter, notes | Owned by the phone's browser (Google, Apple). |
 | Staff accounts | Serve the day | Owned by the sign-in service. The operator, who runs the product, creates each account and makes it a member of one restaurant. |

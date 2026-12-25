@@ -1,4 +1,5 @@
 from datetime import datetime
+from typing import Literal
 
 import pytest
 
@@ -59,15 +60,17 @@ def test_a_message_handled_again_is_a_replay() -> None:
     assert len(book.lines) == 1
 
 
-def test_a_line_the_order_book_did_not_apply_is_said_so() -> None:
-    """Given the order book answers that a line was not applied, when it is handled, then that is what is said:
-    protects against a change shown as saved when it was not."""
+@pytest.mark.parametrize("result", ["not applied", "conflict"])
+def test_a_line_the_order_book_did_not_store_is_said_so(result: Literal["not applied", "conflict"]) -> None:
+    """Given the order book answers that a line was not applied, or is a conflict (preorder 6.7), when it is handled,
+    then that is what is said and nothing is raised: protects against a change shown as saved when it was not, and the
+    queue from a message that would stop every run."""
 
-    class NothingOpen(FakeOrderBook):
+    class NotStoring(FakeOrderBook):
         def add_line(self, line: OrderLine) -> AppliedLine:
-            return AppliedLine("not applied")
+            return AppliedLine(result)
 
-    assert ZaloHandler(NothingOpen()).handle(EVENT, ADD_2) == "not applied"
+    assert ZaloHandler(NotStoring()).handle(EVENT, ADD_2) == result
 
 
 # --- error conditions -------------------------------------------------------------------------------------------------

@@ -9,6 +9,8 @@ from typing import Any
 
 import httpx2
 
+from tests.data.sample import SAMPLE
+
 API_KEY = "test-key"
 SUPABASE_URL = "http://supabase.test"
 
@@ -64,3 +66,8 @@ class FakeEventQueueApi:
 def events_of(path: Path) -> list[dict[str, Any]]:
     """The CloudEvents of a JSON Lines file, one on each line."""
     return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def sample_events() -> list[dict[str, Any]]:
+    """The CloudEvents of the sample input file."""
+    return events_of(SAMPLE)

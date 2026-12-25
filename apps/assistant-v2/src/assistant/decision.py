@@ -1,5 +1,6 @@
-"""What the agent decided about one event. Whoever runs the agent reads the decision: today the command line, which
-prints it, and later the evals (docs/architecture/agent-evals.md)."""
+"""What the agent decided about one event. The worker carries it out, and the evals grade it
+(docs/architecture/agent-evals.md). As text it can hold a customer's words, for the evals' report of invented cases: the
+log picks its fields itself (assistant.telemetry.log)."""
 
 import datetime as dt
 from dataclasses import dataclass

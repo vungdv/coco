@@ -1,8 +1,8 @@
 """Command line: `uv run assistant` handles the events of the restaurant's event queue in Supabase as they come, until
 Ctrl+C, a closed terminal or `kill` stops it after the event in hand (assistant.shutdown). It only sets things up: it
-reads the settings, makes the real model and adapters, catches the signals, starts telemetry, and runs the worker
-(assistant.worker). A crash in native code (SIGSEGV, SIGFPE, SIGABRT, SIGBUS, SIGILL) cannot be handled; faulthandler
-writes the Python traceback of every thread to stderr before the process dies."""
+reads the settings, makes the real model and adapters, catches the signals, starts the log and telemetry, and runs the
+worker (assistant.worker). A crash in native code (SIGSEGV, SIGFPE, SIGABRT, SIGBUS, SIGILL) cannot be handled;
+faulthandler writes the Python traceback of every thread to stderr before the process dies."""
 
 import faulthandler
 import os
@@ -15,6 +15,7 @@ from assistant.adapters.event_queue import EventQueueClient
 from assistant.adapters.order_book import OrderBookClient
 from assistant.shutdown import Shutdown
 from assistant.telemetry import telemetry
+from assistant.telemetry.log import log_to_stdout
 from assistant.voice.handler import VoiceHandler
 from assistant.zalo.handler import ZaloHandler
 
@@ -44,6 +45,8 @@ def order_book_from_env() -> OrderBookClient:
 
 def main() -> None:
     faulthandler.enable()  # first, so a crash during setup also shows where it happened
+    os.environ["PYDANTIC_AI_NO_VERSION_CHECK"] = "1"  # the library's own switch, read at each run (order-intake 4.6)
+    log_to_stdout()
     shutdown = Shutdown()
     # The signals are caught first, so a stop during setup ends the run before it takes an event.
     with shutdown.on_signals(), queue_from_env() as queue, order_book_from_env() as order_book, telemetry():

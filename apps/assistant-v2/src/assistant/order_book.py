@@ -39,11 +39,6 @@ class AppliedLine:
     order_id: str | None = None
     change: int | None = None  # what the line added to the total, or took off it
 
-    def __str__(self) -> str:
-        if self.result in ("stored", "replay"):
-            return f"{self.result}: date={self.delivery_date} total={self.total} op={self.op}"
-        return self.result
-
 
 @dataclass(frozen=True)
 class OpenOrder:

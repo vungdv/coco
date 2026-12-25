@@ -8,6 +8,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
+from pydantic_ai._version_check import version_check_enabled
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -35,13 +36,15 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     the Order API, the chef's answer waits in the chef's own queue and the inboxes are left empty; and when `kill` comes
     while the order is being saved, the command acks it and exits with 143 instead of waiting: protects against wiring
     that leaves out a part, so that each part passes its own tests and the command does nothing, and against a stop that
-    drops the event in hand."""
+    drops the event in hand. The log holds each event's key and no name, and the library's update check is off
+    (order-intake 2.1, 4.6)."""
     api = FakeEventQueueApi()
     sample = events_of(SAMPLE)
     spoken = next(e for e in sample if e["type"] == COMMAND_V1)
     in_time = spoken | {"data": spoken["data"] | {"deadline": time.time() + 105}}
     api.publish("inbox.voice", in_time)
-    api.publish("inbox.zalo", next(e for e in sample if e["type"] == ORDER_MESSAGE_V1))
+    message = next(e for e in sample if e["type"] == ORDER_MESSAGE_V1)
+    api.publish("inbox.zalo", message)
     called: list[httpx2.Request] = []
 
     def order_api(request: httpx2.Request) -> httpx2.Response:
@@ -60,6 +63,10 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
         return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=2, date=None) if zalo else COMMAND])
 
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.setenv("PYDANTIC_AI_NO_VERSION_CHECK", "")  # so that it is put back after the test
+    monkeypatch.delenv("PYDANTIC_AI_NO_VERSION_CHECK")
+    monkeypatch.delenv("DO_NOT_TRACK", raising=False)
+    assert version_check_enabled()
     monkeypatch.setattr(cli, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
     monkeypatch.setattr(cli, "queue_from_env", lambda: EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()))
     order_book = OrderBookClient(SUPABASE_URL, API_KEY, http=httpx2.Client(transport=httpx2.MockTransport(order_api)))
@@ -70,11 +77,15 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
 
     assert exit.value.code == 128 + signal.SIGTERM
 
-    assert capfd.readouterr().out.splitlines() == [
-        "kitchen_command: customer='Mai' op=total qty=4 -> stored: date=2026-12-21 total=4 op=set, answered done",
-        "record_order: op=add qty=2 date=2026-12-22 note=None multiple_orders=False"
-        " -> stored: date=2026-12-22 total=2 op=add",
-    ]
+    assert not version_check_enabled()
+    out = capfd.readouterr().out
+    assert "Mai" not in out
+    voice_line, zalo_line = [json.loads(line) for line in out.splitlines()]
+    assert (voice_line["key"], voice_line["intent"], voice_line["status"]) == (spoken["id"], "voice", "done")
+    assert voice_line["line"] == {"result": "stored", "op": "set", "date": "2026-12-21", "total": 4}
+    assert voice_line["answered"] is True
+    assert (zalo_line["key"], zalo_line["intent"], zalo_line["status"]) == (message["id"], "zalo", "done")
+    assert zalo_line["line"] == {"result": "stored", "op": "add", "date": "2026-12-22", "total": 2}
     assert [r.method for r in called] == ["POST", "GET", "POST"]
     assert api.queues["inbox.voice"] == api.queues["inbox.zalo"] == []
     [answer_row] = api.queues[spoken["replyto"]]

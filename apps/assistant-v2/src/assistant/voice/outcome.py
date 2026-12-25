@@ -1,7 +1,7 @@
 """The Assistant's answer to a spoken command: an `assistant.order.outcome.v1` event for the chef's own reply queue,
 which the board reads (apps/web/src/lib/voiceReply.ts; docs/specs/voice-commands/2.design.md, "Outcomes").
 
-It may hold a customer's name, for the chef's screen only. So it is never printed or logged (Q-SEC-4)."""
+It may hold a customer's name, for the chef's screen only. So it is never logged (Q-SEC-4)."""
 
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -29,9 +29,6 @@ class Done:
     line: OrderLine = field(repr=False)
     applied: AppliedLine
 
-    def __str__(self) -> str:
-        return "done"
-
     def data(self) -> dict[str, Any]:
         result = {
             "op": self.applied.op,
@@ -50,9 +47,6 @@ class Failed:
     error: Error
     detail: str = field(default="", repr=False)  # a fixed reason, or the spoken name
     candidates: tuple[str, ...] = field(default=(), repr=False)  # the customers an ambiguous name matches
-
-    def __str__(self) -> str:
-        return f"failed: {self.error}"
 
     def data(self) -> dict[str, Any]:
         result: dict[str, Any] = {"error": self.error}

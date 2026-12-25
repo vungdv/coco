@@ -1,9 +1,11 @@
 """What the loop does for each status of what it depends on: the queue, the model, the order book, the handlers and the
-stop. Each is a fake behind its port, except in one test, which drops connections on a real socket. What a decision, a
+stop. Each is a fake behind its port, except in one test, which drops connections on a real socket. No test waits: the
+stop keeps how long it was asked to. What a decision, a
 handler or the HTTP client does has its own tests."""
 
 import datetime as dt
 import json
+import random
 import socket
 import struct
 import threading
@@ -11,17 +13,17 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpx2
 import pytest
 from opentelemetry import trace
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant import worker
-from assistant.adapters.event_queue import EventQueueClient
+from assistant.adapters.event_queue import EventQueueClient, QueueError
 from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.event_queue import Delivery, EventQueue
+from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.handled import Handled
 from assistant.order_book import OpenOrder
 from assistant.telemetry.log import start_log
@@ -42,26 +44,35 @@ DONE = Handled("done")
 
 
 class FakeQueue:
-    """The event queue, in memory. An event that is taken and not acked stays in `left`, but is not given again."""
+    """The event queue, in memory. A released event is ready again, in its place. An event that is taken and neither
+    acked nor released stays in `left`, but is not given again."""
 
-    def __init__(self, *events: CloudEvent, error: Exception | None = None, ack_error: Exception | None = None) -> None:
+    def __init__(self, *events: CloudEvent, **errors: list[Exception]) -> None:
         self.left = list(events)
         self.asked: list[Sequence[str]] = []
+        self.calls: list[str] = []  # each call that worked or failed, but not an empty consume
         self._ready = list(events)
-        self._error = error  # raised by the first consume only
-        self._ack_error = ack_error
+        self._errors = errors  # what `consume`, `ack` and `release` raise first, one error for each call
+
+    def _call(self, name: str) -> None:
+        self.calls.append(name)
+        if errors := self._errors.get(name):
+            raise errors.pop(0)
 
     def consume(self, queues: Sequence[str]) -> Delivery | None:
         self.asked.append(queues)
-        if self._error:
-            error, self._error = self._error, None
-            raise error
-        return Delivery(self._ready.pop(0), seq=1, lease="lease") if self._ready else None
+        if not self._ready and not self._errors.get("consume"):
+            return None
+        self._call("consume")
+        return Delivery(self._ready.pop(0), seq=1, lease="lease")
 
     def ack(self, delivery: Delivery) -> None:
-        if self._ack_error:
-            raise self._ack_error
+        self._call("ack")
         self.left.remove(delivery.event)
+
+    def release(self, delivery: Delivery) -> None:
+        self._call("release")
+        self._ready.insert(0, delivery.event)
 
     def publish(self, queue: str, event: CloudEvent) -> None:
         raise AssertionError("the worker itself publishes nothing")
@@ -69,21 +80,25 @@ class FakeQueue:
 
 @dataclass
 class FakeHandler:
-    """Says it did `done`, or raises `error`. It keeps what it was given."""
+    """Says it did `done`, or first raises each of `errors`. It keeps what it was given."""
 
     done: Handled = DONE
+    late: Handled | None = None  # what it says of every event before the model is asked
     intent: str = "fake"
     version: int = 7
-    error: Exception | None = None
+    errors: list[Exception] = field(default_factory=list)
     during: Callable[[], None] = lambda: None  # what happens while it handles a decision
     handled: list[str] = field(default_factory=list)  # event ids
     unanswered: list[str] = field(default_factory=list)  # event ids
     traces: list[int] = field(default_factory=list)  # the trace that was current for each decision
 
+    def too_late(self, event: CloudEvent) -> Handled | None:
+        return self.late
+
     def handle(self, event: CloudEvent, decision: Decision) -> Handled:
         self.during()
-        if self.error:
-            raise self.error
+        if self.errors:
+            raise self.errors.pop(0)
         self.handled.append(event.id)
         self.traces.append(trace.get_current_span().get_span_context().trace_id)
         return self.done
@@ -94,32 +109,52 @@ class FakeHandler:
 
 
 class StopWhenIdle(threading.Event):
-    """A stop that comes during the first wait, as Ctrl+C would. It keeps how long the worker asked to wait."""
+    """A stop that comes during the first wait of an idle worker, or during wait number `at`, as Ctrl+C would. It keeps
+    how long the worker asked to wait, and does not wait."""
 
-    def __init__(self) -> None:
+    def __init__(self, at: int | None = None) -> None:
         super().__init__()
         self.waits: list[float | None] = []
+        self._at = at
 
     def wait(self, timeout: float | None = None) -> bool:
         self.waits.append(timeout)
-        self.set()
-        return True
+        if timeout == worker.IDLE_SECONDS or len(self.waits) == self._at:
+            self.set()
+        return self.is_set()
+
+
+@pytest.fixture(autouse=True)
+def longest_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each wait after a failure is the whole step, not a random part of it, so a test can tell them apart."""
+    monkeypatch.setattr(random, "uniform", lambda low, high: high)
 
 
 def model_says(part: TextPart) -> FunctionModel:
     return FunctionModel(lambda messages, info: ModelResponse(parts=[part]))
 
 
-def model_down() -> FunctionModel:
-    def fail(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        raise RuntimeError("the model is down")
+def model_down(error: Exception, times: int) -> FunctionModel:
+    """A model that fails this many times, then answers with the command."""
+    left = [error] * times
 
-    return FunctionModel(fail)
+    def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if left:
+            raise left.pop()
+        return ModelResponse(parts=[COMMAND])
+
+    return FunctionModel(answer)
 
 
-class OrderBookDown(FakeOrderBook):
+@dataclass
+class OrderBookDownOnce(FakeOrderBook):
+    down: bool = True
+
     def open_orders(self, customer_id: str, from_day: dt.date, as_of: dt.datetime) -> list[OpenOrder]:
-        raise RuntimeError("the order book is down")
+        if self.down:
+            self.down = False
+            raise Unavailable("order book: HTTP 503")
+        return super().open_orders(customer_id, from_day, as_of)
 
 
 def run(
@@ -229,13 +264,13 @@ def test_a_stop_during_an_event_ends_the_run_after_that_event() -> None:
 def test_a_dropped_queue_connection_does_not_stop_the_worker(capsys: pytest.CaptureFixture[str]) -> None:
     """Given a queue that drops the connection on one consume, when the worker runs, then it logs the failure, asks
     again and handles the event: protects against a worker that one dropped connection stops."""
-    queue = FakeQueue(SPOKEN, error=httpx2.ReadError("Connection reset by peer"))
+    queue = FakeQueue(SPOKEN, consume=[Unavailable("event queue consume: ReadError")])
 
     run(queue)
 
     lines = logged(capsys)
     assert [line["event"] for line in lines] == ["take_failed", "event_handled", "no_event"]
-    assert lines[0]["error"] == "ReadError"
+    assert (lines[0]["error"], lines[0]["reason"]) == ("Unavailable", "event queue consume: ReadError")
     assert queue.left == []
 
 
@@ -269,7 +304,7 @@ def test_a_connection_dropped_on_the_wire_does_not_stop_the_worker(
             run(queue)
 
     failed, idle = logged(capsys)
-    assert (failed["event"], failed["error"]) == ("take_failed", error)
+    assert (failed["event"], failed["reason"]) == ("take_failed", f"event queue consume: {error}")
     assert idle["event"] == "no_event"
 
 
@@ -301,61 +336,129 @@ def test_an_event_of_an_unknown_type_is_removed(capsys: pytest.CaptureFixture[st
     assert queue.left == []
 
 
-def test_a_model_that_is_down_stops_the_run_and_keeps_the_event() -> None:
-    """Given a model that cannot be asked, when the worker runs, then it stops and the event is not removed: protects a
-    chef's command from being lost in an outage."""
+@pytest.mark.parametrize(
+    "error",
+    [Unavailable("model: no connection"), InvalidEvent("order book: HTTP 422"), KeyError("Mai")],
+    ids=["unavailable", "invalid", "unknown"],
+)
+def test_an_event_that_fails_is_given_back_and_tried_again(
+    capsys: pytest.CaptureFixture[str], error: Exception
+) -> None:
+    """Given a handler that fails once, with a failure the worker knows or with one it does not, when the worker runs,
+    then the failure is logged with the event's key, the event is given back before the wait, and the next try handles
+    and removes it: protects against a run that one failure stops, a new component that needs a change here, an event
+    held during the wait, and a customer's words in the log (Q-SEC-4)."""
+    queue, voice, stop = FakeQueue(SPOKEN), FakeHandler(errors=[error]), StopWhenIdle()
+
+    run(queue, voice=voice, stop=stop)
+
+    failed, handled, _ = logged(capsys)
+    assert (failed["event"], failed["key"], failed["error"]) == ("event_not_handled", SPOKEN.id, type(error).__name__)
+    assert failed.get("reason") == (error.reason if isinstance(error, Failure) else None)
+    assert failed["level"] == ("WARNING" if isinstance(error, Unavailable) else "ERROR")
+    assert (handled["event"], handled["status"]) == ("event_handled", "done")
+    assert queue.calls == ["consume", "release", "consume", "ack"]
+    assert stop.waits == [2.0, worker.IDLE_SECONDS]
+    assert queue.left == []
+
+
+def test_a_long_outage_loses_no_event_and_the_waits_grow() -> None:
+    """Given a model that is down for 100 tries, when the worker runs, then it keeps trying, waits longer each time up
+    to a minute, and handles the event once the model is back (preorder 6.3): protects an order from being given up in
+    an outage, and a service that is coming back from a flood of tries."""
+    queue, voice, stop = FakeQueue(SPOKEN), FakeHandler(), StopWhenIdle()
+
+    run(queue, model=model_down(Unavailable("model: no connection"), times=100), voice=voice, stop=stop)
+
+    assert stop.waits == [2.0, 4.0, 8.0, 16.0, 32.0] + [60.0] * 95 + [worker.IDLE_SECONDS]
+    assert (voice.handled, queue.left) == ([SPOKEN.id], [])
+
+
+def test_a_handled_event_makes_the_next_failure_a_first_one() -> None:
+    """Given two events that each fail twice, when the worker runs, then the waits start again from the first step after
+    the first event is handled: protects the next order from the long wait of an outage that is over."""
+    down, second = Unavailable("order book: HTTP 503"), SPOKEN.model_copy(update={"id": "second"})
+    voice, stop = FakeHandler(errors=[down, down]), StopWhenIdle()
+    again: list[bool] = []
+
+    def fail_twice_more() -> None:
+        if voice.handled and not again:
+            again.append(True)
+            voice.errors.extend([down, down])
+
+    voice.during = fail_twice_more
+
+    run(FakeQueue(SPOKEN, second), voice=voice, stop=stop)
+
+    assert voice.handled == [SPOKEN.id, "second"]
+    assert stop.waits == [2.0, 4.0, 2.0, 4.0, worker.IDLE_SECONDS]
+
+
+def test_an_order_book_that_cannot_be_read_does_not_lose_the_message() -> None:
+    """Given an order book that is down when the turn reads the open orders, when the worker runs on a Zalo message,
+    then the message is tried again and handled: protects an order from being removed as "no usable answer"."""
+    queue, zalo = FakeQueue(ZALO), FakeHandler()
+
+    run(queue, model=model_says(ORDER), order_book=OrderBookDownOnce(), zalo=zalo)
+
+    assert (zalo.handled, zalo.unanswered, queue.left) == ([ZALO.id], [], [])
+
+
+def test_an_event_that_is_too_late_is_settled_without_the_model(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given an event whose handler says its time has passed, and a model that is down, when the worker runs, then what
+    the handler did is logged and the event is removed: protects the chef from waiting for an outage to end, and the
+    commands behind from one that can no longer be carried out."""
     queue = FakeQueue(SPOKEN)
+    voice = FakeHandler(late=Handled("failed", "result_unknown", answered=True))
 
-    with pytest.raises(RuntimeError, match="the model is down"):
-        run(queue, model=model_down())
+    run(queue, model=model_down(Unavailable("model: no connection"), times=1), voice=voice)
 
+    line = logged(capsys)[0]
+    assert (line["event"], line["status"], line["reason"]) == ("event_handled", "failed", "result_unknown")
+    assert "decision" not in line
+    assert (voice.handled, queue.left) == ([], [])
+
+
+@pytest.mark.parametrize("call", ["ack", "release"])
+def test_a_queue_that_is_down_is_asked_to_settle_until_it_answers(
+    capsys: pytest.CaptureFixture[str], call: str
+) -> None:
+    """Given a queue that goes down twice when an event is acked or given back, when the worker runs, then the same call
+    is made until it works, and the event is handled once: protects against an event that waits out its lease, and
+    against asking the model again for an event that was handled."""
+    errors = {call: [Unavailable(f"event queue {call}: HTTP 503")] * 2}
+    queue = FakeQueue(SPOKEN, **errors)
+    voice = FakeHandler(errors=[RuntimeError("once")] if call == "release" else [])
+
+    run(queue, voice=voice)
+
+    assert [c for c in queue.calls if c == call] == [call] * 3
+    assert [line["key"] for line in logged(capsys) if line["event"] == "settle_failed"] == [SPOKEN.id] * 2
+    assert (voice.handled, queue.left) == ([SPOKEN.id], [])
+
+
+def test_a_lost_lease_is_logged_and_the_run_goes_on(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given an ack the queue refuses because the lease was lost, when the worker runs, then it logs that, does not ack
+    again, and handles the next event (voice-commands 7.6): protects against a run that one late ack stops or holds."""
+    second = SPOKEN.model_copy(update={"id": "second"})
+    queue, voice = FakeQueue(SPOKEN, second, ack=[QueueError("event queue ack: HTTP 409")]), FakeHandler()
+
+    run(queue, voice=voice)
+
+    [refused] = [line for line in logged(capsys) if line["event"] == "settle_failed"]
+    assert (refused["key"], refused["reason"]) == (SPOKEN.id, "event queue ack: HTTP 409")
+    assert queue.calls == ["consume", "ack", "consume", "ack"]
+    assert voice.handled == [SPOKEN.id, "second"]
+
+
+@pytest.mark.parametrize("call", ["consume", "ack", "release"])
+def test_a_stop_ends_the_wait_after_a_failure(call: str) -> None:
+    """Given a queue that is down, when the stop comes during the wait, then the run ends without another try: protects
+    against a Ctrl+C that does nothing until the queue is back."""
+    queue = FakeQueue(SPOKEN, **{call: [Unavailable(f"event queue {call}: HTTP 503")] * 9})
+    voice = FakeHandler(errors=[RuntimeError("once")] if call == "release" else [])
+
+    run(queue, voice=voice, stop=StopWhenIdle(at=1))
+
+    assert queue.calls[-1] == call and queue.calls.count(call) == 1
     assert queue.left == [SPOKEN]
-
-
-def test_an_order_book_that_is_down_stops_the_run_and_keeps_the_event() -> None:
-    """Given an order book that cannot be read, when the worker runs on a Zalo message, then it stops and the message
-    is not removed: protects an order from being lost in an outage."""
-    queue = FakeQueue(ZALO)
-
-    with pytest.raises(RuntimeError, match="the order book is down"):
-        run(queue, model=model_says(ORDER), order_book=OrderBookDown())
-
-    assert queue.left == [ZALO]
-
-
-def test_a_handler_that_fails_stops_the_run_and_keeps_the_event(capsys: pytest.CaptureFixture[str]) -> None:
-    """Given a handler that cannot carry out the decision, when the worker runs, then it logs the event's key, stops,
-    and the event is not removed: protects an order from being acked before it is saved, and the owner from a stop that
-    does not say which event caused it."""
-    queue = FakeQueue(SPOKEN)
-
-    with pytest.raises(RuntimeError, match="not saved"):
-        run(queue, voice=FakeHandler(error=RuntimeError("not saved")))
-
-    [line] = logged(capsys)
-    assert (line["event"], line["key"], line["error"]) == ("event_not_handled", SPOKEN.id, "RuntimeError")
-    assert queue.left == [SPOKEN]
-
-
-def test_a_connection_dropped_in_a_handler_stops_the_run_and_keeps_the_event() -> None:
-    """Given a handler whose call is cut off, when the worker runs, then it stops and the event is not removed: protects
-    against a retry meant for the queue that hides an order that may not be saved."""
-    queue = FakeQueue(SPOKEN)
-
-    with pytest.raises(httpx2.ReadError):
-        run(queue, voice=FakeHandler(error=httpx2.ReadError("Connection reset by peer")))
-
-    assert queue.left == [SPOKEN]
-
-
-def test_a_connection_dropped_in_an_ack_stops_the_run() -> None:
-    """Given a queue that drops the connection on the ack, when the worker runs, then it stops after the event is
-    handled once and takes no other: protects against a run that goes on when it cannot tell whether the event was
-    removed."""
-    queue, voice = FakeQueue(SPOKEN, ack_error=httpx2.ReadError("Connection reset by peer")), FakeHandler()
-
-    with pytest.raises(httpx2.ReadError):
-        run(queue, voice=voice)
-
-    assert voice.handled == [SPOKEN.id]
-    assert len(queue.asked) == 1

@@ -122,11 +122,11 @@ def test_no_decision_puts_anyones_words_in_the_log(
 # --- error conditions -------------------------------------------------------------------------------------------------
 
 
-def test_an_event_that_stops_the_run_is_logged_by_its_key_and_the_kind_of_error(
+def test_an_event_that_failed_is_logged_by_its_key_and_the_kind_of_error(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Given an event that could not be handled, when it is logged, then the line is an error with its key and the
-    error's type, never its message, which may quote the customer: protects the owner from a stop with no clue."""
+    error's type, never its message, which may quote the customer: protects the owner from a failure with no clue."""
     log.start_log()
 
     log.event_not_handled(EVENT, INTENT, RuntimeError(WORDS))

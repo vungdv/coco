@@ -67,7 +67,7 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     monkeypatch.delenv("PYDANTIC_AI_NO_VERSION_CHECK")
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
     assert version_check_enabled()
-    monkeypatch.setattr(cli, "OpenAIChatModel", lambda *args, **kwargs: FunctionModel(answer))
+    monkeypatch.setattr(cli, "ollama_model", lambda *args: FunctionModel(answer))
     monkeypatch.setattr(cli, "queue_from_env", lambda: EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()))
     order_book = OrderBookClient(SUPABASE_URL, API_KEY, http=httpx2.Client(transport=httpx2.MockTransport(order_api)))
     monkeypatch.setattr(cli, "order_book_from_env", lambda: order_book)

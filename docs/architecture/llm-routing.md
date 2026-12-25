@@ -8,8 +8,8 @@ Two uses call the model, one for each kind of event. Each has its own prompt, it
 
 | Use | Capability | Prompt and answer | Model setting | Timeout |
 |---|---|---|---|---|
-| A Zalo message: is it a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#reading-a-message) | `zalo/prompt.py`; `record_order` or `ignore_message` in `zalo/answers.py` | `OLLAMA_MODEL` | None of its own ([task 8](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)) |
-| A spoken command: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md#model-answer) | `voice/prompt.py`; `voice_answer` in `voice/answers.py` | `OLLAMA_MODEL` | None of its own |
+| A Zalo message: is it a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#reading-a-message) | `zalo/prompt.py`; `record_order` or `ignore_message` in `zalo/answers.py` | `OLLAMA_MODEL` | 60 s |
+| A spoken command: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md#model-answer) | `voice/prompt.py`; `voice_answer` in `voice/answers.py` | `OLLAMA_MODEL` | 60 s; not yet cut off at the time left ([task 8](../specs/order-assistant/3.tasks.md#slices-of-task-8)) |
 
 Paths are under `apps/assistant-v2/src/assistant/`.
 
@@ -54,9 +54,9 @@ Every call is one request: no tools, and no second try when the answer is no dec
 | What happens | What the Assistant does |
 |---|---|
 | The answer is no decision (`UnexpectedModelBehavior`) | Logs `no_usable_answer` and acks the event, as the evals grade it |
-| Ollama cannot be reached, answers an HTTP error, or is slow | Nothing of its own: the run stops, and the event comes back when its lease ends. A call waits up to the HTTP client's default, 600 s |
+| Ollama cannot be reached, answers an HTTP error, or takes over 60 s | Gives the event back, waits, and tries again without limit; a spoken command until its deadline |
 
-The first assistant sorted each failure into three kinds (held the queue, counted a try, or recorded it as failed). v2 does not yet ([task 8](../specs/order-assistant/3.tasks.md#gaps-since-the-switch)).
+The model adapter tells an outage from an event the model refuses, and leaves any other error as it is ([the table](../specs/order-assistant/2.design-worker-failures.md#5-what-each-adapter-raises)). v2 treats them alike until it counts tries and gives up ([task 8](../specs/order-assistant/3.tasks.md#slices-of-task-8)).
 
 ## 3. Prompts
 
@@ -87,7 +87,7 @@ Pass bar: no new wrong action against the accepted result, and every other newly
 | Gap | Why it matters | Where it is tracked |
 |---|---|---|
 | No hosted route | A shop without a strong computer cannot run the Assistant | [order-assistant task 11](../specs/order-assistant/3.tasks.md#gaps-since-the-switch), [R-9](risks.md) |
-| No timeout below the lease, and no retry while the model is down | A slow or stopped model stops the run | [order-assistant task 8](../specs/order-assistant/3.tasks.md#gaps-since-the-switch) |
+| No limit on the tries of one event | An event that is too slow for the model each time holds back those behind it | [order-assistant task 8](../specs/order-assistant/3.tasks.md#slices-of-task-8) |
 | Voice latency during a Zalo backfill is not measured | Both uses share one local model, so a command can wait behind a backfill | voice-commands task 7, [R-5](risks.md) |
 | The case sets are synthetic and small | A real chat may differ | Add real, anonymised cases from staff corrections ([agent-evals](agent-evals.md#layer-3-learn)) |
 | The model runtime is a pinned third-party library (Pydantic AI) | A new version can change the request on the wire or the answers | [R-10](risks.md): upgrade at least every three months, only with a new accepted eval result |

@@ -10,7 +10,7 @@ from assistant.event import CloudEvent
 
 @dataclass(frozen=True)
 class Delivery:
-    """An event taken from the queue, with the lease that `ack` gives back."""
+    """An event taken from the queue, with the lease that `ack` or `release` gives back."""
 
     event: CloudEvent
     seq: int
@@ -18,8 +18,9 @@ class Delivery:
 
 
 class EventQueue(Protocol):
-    """`consume` takes the oldest ready event under a lease, and `ack` removes it. An event that is never acked becomes
-    ready again when its lease runs out, so a crash loses nothing."""
+    """`consume` takes the oldest ready event under a lease, `ack` removes it, and `release` gives it back. An event
+    that is never settled becomes ready again when its lease runs out, so a crash loses nothing. Every call raises
+    Unavailable (assistant.failures) when the queue is down or refuses the key."""
 
     def consume(self, queues: Sequence[str]) -> Delivery | None:
         """The oldest ready event of the first of `queues` that has one, or None when none has. While the head of a
@@ -28,6 +29,10 @@ class EventQueue(Protocol):
 
     def ack(self, delivery: Delivery) -> None:
         """Remove the event. Raises when the lease is no longer held: the event was handed out again, or is gone."""
+        ...
+
+    def release(self, delivery: Delivery) -> None:
+        """Make the event ready again at once, in its place. Raises when the lease is no longer held."""
         ...
 
     def publish(self, queue: str, event: CloudEvent) -> None:

@@ -17,6 +17,10 @@ class ZaloHandler:
     def __init__(self, order_book: OrderBook) -> None:
         self._order_book = order_book
 
+    def too_late(self, event: CloudEvent) -> Handled | None:
+        """A Zalo message has no deadline: it is saved whenever the Assistant can."""
+        return None
+
     def handle(self, event: CloudEvent, decision: Decision) -> Handled:
         """Save the message's line, when the decision makes one. Raises when the order book does not take the line."""
         line = order_line(event, decision)

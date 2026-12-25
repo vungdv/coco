@@ -15,6 +15,7 @@ from opentelemetry.instrumentation.logging.handler import LoggingHandler
 
 from assistant.decision import Blocked, Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
+from assistant.failures import Failure, Unavailable
 from assistant.handled import Handled
 
 # Only the Assistant's own logger writes here. A library's may not: an HTTP client logs addresses, and the address of a
@@ -52,12 +53,19 @@ def no_event() -> None:
 
 def take_failed(error: Exception) -> None:
     """The queue could not be asked for an event."""
-    _logger.warning("take_failed", extra={"assistant": {"error": type(error).__name__}})
+    _logger.warning("take_failed", extra={"assistant": _error(error)})
 
 
-def event_handled(event: CloudEvent, intent: dict[str, Any], decision: Decision | Exception, handled: Handled) -> None:
+def settle_failed(event: CloudEvent, error: Exception) -> None:
+    """The queue did not remove the event, or take it back. It is asked again only while it is unavailable."""
+    _logger.warning("settle_failed", extra={"assistant": {"key": event.id, "type": event.type, **_error(error)}})
+
+
+def event_handled(
+    event: CloudEvent, intent: dict[str, Any], decision: Decision | Exception | None, handled: Handled
+) -> None:
     """One line for each event that was handled (order-intake 2.1, 2.2, 5.3). `decision` is the error when the agent
-    gave no usable answer."""
+    gave no usable answer, and None when it was not asked: the event came too late."""
     applied = handled.applied
     line = None
     if applied:
@@ -66,7 +74,7 @@ def event_handled(event: CloudEvent, intent: dict[str, Any], decision: Decision 
         **_event(event, intent),
         status=handled.status,
         reason=handled.reason,
-        decision=_decision(decision),
+        decision=_decision(decision) if decision else None,
         line=line,
         answered=handled.answered,
     )
@@ -75,13 +83,21 @@ def event_handled(event: CloudEvent, intent: dict[str, Any], decision: Decision 
 
 
 def event_not_handled(event: CloudEvent, intent: dict[str, Any], error: Exception) -> None:
-    """The run stops on this event, which stays in the queue. Only the error's type: its message may quote words."""
-    fields = {**_event(event, intent), "status": "failed", "error": type(error).__name__}
-    _logger.error("event_not_handled", extra={"assistant": fields})
+    """The event goes back to the queue and is tried again. An outage is a warning; any other error
+    may need a person."""
+    fields = {**_event(event, intent), "status": "failed", **_error(error)}
+    level = logging.WARNING if isinstance(error, Unavailable) else logging.ERROR
+    _logger.log(level, "event_not_handled", extra={"assistant": fields})
 
 
 def _event(event: CloudEvent, intent: dict[str, Any]) -> dict[str, Any]:
     return {"key": event.id, "type": event.type, **intent}
+
+
+def _error(error: Exception) -> dict[str, Any]:
+    """The error's type, and the reason of a failure the Assistant made itself. Never another error's message, which may
+    quote a customer's words."""
+    return _present(error=type(error).__name__, reason=error.reason if isinstance(error, Failure) else None)
 
 
 def _decision(decision: Decision | Exception) -> dict[str, Any]:

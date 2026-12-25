@@ -51,6 +51,9 @@ class OpenOrder:
 
 
 class OrderBook(Protocol):
+    """Both calls raise Unavailable when the order book is down or refuses the key, and InvalidEvent when it
+    refuses what the event asks of it (assistant.failures)."""
+
     def add_line(self, line: OrderLine) -> AppliedLine:
         """Add the line, in the current trace. `stored` and `replay` carry the order the line went to; `conflict` means
         the key was used with other content, and the first line stands (preorder 6.7); `not applied` means there was

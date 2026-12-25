@@ -1,6 +1,7 @@
 """A stand-in for the Event Queue API (supabase/functions/event-queue/openapi.yaml), served over HTTP to the real
 client through `httpx2.MockTransport`. It keeps the rules the client relies on: the oldest event first, a leased head
-holds back the queues after it, `ack` needs the lease that `consume` gave, and a published event waits in its queue."""
+holds back the queues after it, `ack` and `nack` need the lease that `consume` gave, and a published event waits in its
+queue."""
 
 import json
 import uuid
@@ -38,6 +39,8 @@ class FakeEventQueueApi:
                 return self._consume(body["queues"])
             case "/functions/v1/event-queue/ack":
                 return self._ack(body["seq"], body["lease"])
+            case "/functions/v1/event-queue/nack":
+                return self._nack(body["seq"], body["lease"])
             case "/functions/v1/event-queue/publish":
                 self.publish(body["queue"], body["event"])
                 return httpx2.Response(201)
@@ -60,6 +63,13 @@ class FakeEventQueueApi:
                 if row["seq"] == seq and row["lease"] == lease:
                     rows.remove(row)
                     return httpx2.Response(204)
+        return httpx2.Response(409, json={"title": "Conflict", "status": 409})
+
+    def _nack(self, seq: int, lease: str) -> httpx2.Response:
+        for row in (row for rows in self.queues.values() for row in rows):
+            if row["seq"] == seq and row["lease"] == lease:
+                row["lease"] = None
+                return httpx2.Response(204)
         return httpx2.Response(409, json={"title": "Conflict", "status": 409})
 
 

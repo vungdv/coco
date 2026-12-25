@@ -24,9 +24,20 @@ class VoiceHandler:
         self._queue = queue
         self._clock = clock  # the Unix time now
 
+    def too_late(self, event: CloudEvent) -> Handled | None:
+        """Answer a command that is past its deadline, before the model is asked: while the model is down, the command
+        would else never get its answer. Raises when the answer cannot be published."""
+        try:
+            command = read_command(event)
+        except ValueError:
+            return None  # the turn says what is wrong with it
+        if self._clock() < command.deadline:
+            return None
+        return self._answer(event, Failed("result_unknown", "deadline"))
+
     def handle(self, event: CloudEvent, decision: Decision) -> Handled:
         """Carry out the command and answer the chef. Raises when the order book does not take the line or the answer
-        cannot be published: the command then comes back after its deadline, and the chef is told to check."""
+        cannot be published: the command is then tried again until its deadline."""
         try:
             command = read_command(event)
         except ValueError:

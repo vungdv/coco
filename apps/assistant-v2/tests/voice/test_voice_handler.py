@@ -3,8 +3,10 @@ from typing import Any
 
 import pytest
 
-from assistant.adapters.event_queue import EventQueueClient, QueueError
+from assistant.adapters.event_queue import EventQueueClient
 from assistant.decision import KitchenCommand, NotACommand
+from assistant.event import CloudEvent
+from assistant.failures import Unavailable
 from assistant.handled import Handled
 from assistant.order_book import AppliedLine, OrderLine
 from assistant.voice.handler import VoiceHandler
@@ -131,6 +133,26 @@ def test_a_command_past_its_deadline_changes_nothing_and_the_chef_is_asked_to_ch
     assert rig.result() == ("failed", {"error": "result_unknown", "detail": "deadline"})
 
 
+@pytest.mark.parametrize("left", [0, -1])
+def test_a_late_command_is_answered_before_the_model_is_asked(left: float) -> None:
+    """Given a command at or past its deadline, when the handler is asked whether it is too late, then the chef is told
+    to check the order (order-intake 3.8): protects the chef from silence while the model is down."""
+    rig = Rig(left=left)
+
+    assert rig.handler.too_late(spoken_command()) == Handled("failed", "result_unknown", answered=True)
+    assert rig.result() == ("failed", {"error": "result_unknown", "detail": "deadline"})
+
+
+@pytest.mark.parametrize("command", [spoken_command(), spoken_command(deadline="soon")], ids=["in time", "malformed"])
+def test_a_command_that_is_not_late_is_left_for_the_turn(command: CloudEvent) -> None:
+    """Given a command with time left, or one that cannot be read, when the handler is asked whether it is too late,
+    then it says no and answers nothing: protects the chef from two answers to one command."""
+    rig = Rig()
+
+    assert rig.handler.too_late(command) is None
+    assert rig.answers() == []
+
+
 def test_a_command_that_wants_no_answer_is_carried_out() -> None:
     """Given a command with no `replyto`, when it is handled, then its line is added and nothing is published: protects
     against a run stopped by a script's event."""
@@ -200,5 +222,5 @@ def test_an_order_book_that_fails_raises_and_nothing_is_answered() -> None:
 def test_an_answer_that_cannot_be_published_raises() -> None:
     """Given a queue that refuses the answer, when a command is handled, then it raises: protects against removing a
     command whose answer the chef never gets (order-intake 3.6)."""
-    with pytest.raises(QueueError, match="HTTP 401"):
+    with pytest.raises(Unavailable, match="HTTP 401"):
         Rig(key="wrong-key").handler.handle(spoken_command(), SET_4)

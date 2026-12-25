@@ -1,4 +1,4 @@
-# Keeps logs for 7 days.
+# Keeps logs for 14 days, as long as a dead letter (docs/specs/monitoring/2.design.md, "Tuning values").
 auth_enabled: false
 
 server:
@@ -27,4 +27,4 @@ compactor:
   delete_request_store: filesystem
 
 limits_config:
-  retention_period: 168h
+  retention_period: 336h

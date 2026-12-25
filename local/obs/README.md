@@ -14,7 +14,19 @@ docker compose down       # stop and keep the data
 docker compose down -v    # stop and delete the data
 ```
 
-## See the dashboard
+## See whether orders get through
+
+Open [Order pipeline](http://localhost:3000/d/order-pipeline) (folder **Bep** in Grafana). Read it from top to bottom, and stop when the first two rows are fine:
+
+1. **Health**: do the Message channel and the Assistant work? Grey means that nothing was reported in 7 days.
+2. **Outcomes**: how many inputs failed, and do messages come in and get handled?
+3. **Diagnosis**: why tries failed, what the Assistant decided, and each failed input. Click its trace to see its steps.
+
+It needs the log of the Assistant, which is sent by default, and the numbers and log of the Zalo reader, which are sent only [when its address is set](../../apps/zalo-reader/README.md#telemetry). Without that, the Message channel shows "Not known".
+
+This is the first version. The event queue, the order book, the model, the time left and the alerts come with later [tasks](../../docs/specs/monitoring/3.tasks.md#slices). To change it, edit [its JSON file](dashboards/order-pipeline.json).
+
+## See the model calls
 
 Open [AI Observability](http://localhost:3000/d/ai-observability) (folder **Bep** in Grafana). It shows model calls, errors, response times, tokens and tool calls, and lists recent calls with a link to each trace. Its **Live scores** row shows the share of runs with each outcome, counts the runs the guard blocked by reason, and lists the scores with a link to the run's trace. Any app shows up there when it sends:
 
@@ -69,4 +81,4 @@ flowchart LR
   class collector key
 ```
 
-Each store keeps 7 days of data.
+Logs and traces are kept for 14 days, metrics for 7.

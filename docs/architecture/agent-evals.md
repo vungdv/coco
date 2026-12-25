@@ -237,7 +237,7 @@ Build each step when the agent needs it, not before. Steps 1 to 5 are done.
 
 | Decision | Recommended | Needed before |
 | --- | --- | --- |
-| Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 7 days | Decide with v2’s hosting; until then, the scores go to the local stack’s logs | v2’s first live messages |
+| Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 14 days | Decide with v2’s hosting; until then, the scores go to the local stack’s logs | v2’s first live messages |
 | Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
 | Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |
 | May a hosted model judge real chat? | No: use a local model, or invented messages only | Step 8 |

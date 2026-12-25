@@ -88,7 +88,7 @@ jq -c 'select(.status and .status != "done") | [.time, .key, .status, .reason //
 
 A Zalo message's `key` is Zalo's id for it. A message saved as a note has the status `done`, `"op": "note"` in its `line`, and a `reason` why it is no order. Every field and status is in [the design](../../docs/specs/order-assistant/2.design.md#the-log).
 
-Each line also goes to [the local stack](../../local/obs/README.md), which keeps it for 7 days. To list the same events there, open **Explore** in Grafana, pick Loki and run:
+Each line also goes to [the local stack](../../local/obs/README.md), which keeps it for 14 days. To list the same events there, open **Explore** in Grafana, pick Loki and run:
 
 ```logql
 {service_name="assistant-v2"} | assistant_status!="" | assistant_status!="done"

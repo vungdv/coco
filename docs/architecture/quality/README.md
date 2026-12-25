@@ -29,4 +29,4 @@ Each capability against each characteristic: the requirements that constrain it,
 | Flexibility | n/a: hosted by Supabase | Q-FLX-1, Q-FLX-3 | n/a: part of the board | n/a: part of the board | Q-FLX-2 | Q-FLX-2 | n/a: hosted by Supabase | n/a: runs where the Assistant runs |
 | Safety | n/a (above) | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
 
-Last walked: 2026-12-13, when the intake queue was built (order-intake, Q-SEC-10); before that 2026-12-09 (restaurants, Q-SEC-8).
+Last walked: 2026-12-25, for the dead-letter queue (Q-SEC-10 now allows a given-up message 14 days); before that 2026-12-13, when the intake queue was built (order-intake, Q-SEC-10); before that 2026-12-09 (restaurants, Q-SEC-8).

@@ -12,6 +12,7 @@ const store = (over: Partial<QueueStore> = {}): QueueStore => ({
   consume: () => Promise.resolve(null),
   ack: () => Promise.resolve(true),
   nack: () => Promise.resolve(true),
+  reject: () => Promise.resolve(true),
   depth: () => Promise.resolve(0),
   ...over,
 })
@@ -24,8 +25,8 @@ Deno.test('Given an event, When published, Then 201 and the store gets the queue
   const r = await handle(post('publish', { queue: 'a', event }), store({ publish: (q, e) => (got = [q, e], Promise.resolve(1)) }))
   assertEquals([r.status, got], [201, ['a', event]])
 })
-Deno.test('Given a ready event, When consumed, Then 200 with the event and its lease', async () => {
-  const taken = { seq: 3, lease: LEASE, event }
+Deno.test('Given a ready event, When consumed, Then 200 with the event, its lease and its failed tries', async () => {
+  const taken = { seq: 3, lease: LEASE, attempts: 2, event }
   const r = await handle(post('consume', { queues: ['a', 'b'] }), store({ consume: () => Promise.resolve(taken) }))
   assertEquals([r.status, await r.json()], [200, taken])
 })
@@ -42,15 +43,29 @@ Deno.test('Given a nack without requeue, Then the store is told to drop it; with
   await handle(post('nack', { seq: 3, lease: LEASE }), s)
   assertEquals(seen, [false, true])
 })
+Deno.test('Given a nack, Then the try counts only when it says the delivery failed', async () => {
+  const seen: boolean[] = []
+  const s = store({ nack: (_s, _l, _r, failed) => (seen.push(failed), Promise.resolve(true)) })
+  await handle(post('nack', { seq: 3, lease: LEASE, delivery_failed: true }), s)
+  await handle(post('nack', { seq: 3, lease: LEASE }), s)
+  assertEquals(seen, [true, false])
+})
+Deno.test('Given a held lease, When rejected, Then 204 and the store gets the reason', async () => {
+  let got: unknown[] = []
+  const s = store({ reject: (...args) => (got = args, Promise.resolve(true)) })
+  const r = await handle(post('reject', { seq: 3, lease: LEASE, reason: 'order book: HTTP 422' }), s)
+  assertEquals([r.status, got], [204, [3, LEASE, 'order book: HTTP 422']])
+})
 Deno.test('Given events in a queue, When depth is asked, Then 200 with the count', async () => {
   const r = await handle(new Request(`${BASE}/depth?queue=a`), store({ depth: () => Promise.resolve(4) }))
   assertEquals([r.status, await r.json()], [200, { depth: 4 }])
 })
 
 // Edge cases
-Deno.test('Given a lease that is not held, When acked or nacked, Then 409 and the event is left alone', async () => {
-  for (const path of ['ack', 'nack']) {
-    const r = await handle(post(path, { seq: 3, lease: LEASE }), store({ ack: () => Promise.resolve(false), nack: () => Promise.resolve(false) }))
+Deno.test('Given a lease that is not held, When acked, nacked or rejected, Then 409 and the event is left alone', async () => {
+  const no = () => Promise.resolve(false)
+  for (const path of ['ack', 'nack', 'reject']) {
+    const r = await handle(post(path, { seq: 3, lease: LEASE, reason: 'x' }), store({ ack: no, nack: no, reject: no }))
     assertEquals([r.status, (await r.json()).error], [409, 'lease_not_held'])
   }
 })
@@ -63,6 +78,9 @@ Deno.test('Given a bad body, Then 422 names the fields, and 400 for malformed JS
   assertEquals(await bad('ack', { seq: 0, lease: LEASE }), 422)
   assertEquals(await bad('ack', { seq: 3, lease: 'nope' }), 422)
   assertEquals(await bad('nack', { seq: 3, lease: LEASE, requeue: 'yes' }), 422)
+  assertEquals(await bad('nack', { seq: 3, lease: LEASE, delivery_failed: 'yes' }), 422)
+  assertEquals(await bad('reject', { seq: 3, lease: LEASE }), 422)
+  assertEquals(await bad('reject', { seq: 3, lease: LEASE, reason: 'x'.repeat(201) }), 422)
   assertEquals(await bad('publish', '{'), 400)
   assertEquals(await bad('publish', '[]'), 422)
   assertEquals((await handle(new Request(`${BASE}/depth`), store())).status, 422)
@@ -89,5 +107,7 @@ Deno.test('Given a key, Then every call carries that key\'s restaurant, whatever
   await handle(post('publish', { queue: 'a', event, p_restaurant_id: 'R2' }), s)
   await handle(post('consume', { queues: ['a'], p_restaurant_id: 'R2' }), s)
   await handle(post('ack', { seq: 1, lease: LEASE, restaurant_id: 'R2' }), s)
-  assertEquals(calls.map(c => c.p_restaurant_id), ['R1', 'R1', 'R1'])
+  await handle(post('nack', { seq: 1, lease: LEASE, p_restaurant_id: 'R2' }), s)
+  await handle(post('reject', { seq: 1, lease: LEASE, reason: 'x', p_restaurant_id: 'R2' }), s)
+  assertEquals(calls.map(c => c.p_restaurant_id), Array(5).fill('R1'))
 })

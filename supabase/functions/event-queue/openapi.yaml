@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Event Queue API
-  version: 1.0.0
+  version: 1.1.0
   description: >
     The Assistant and the Zalo reader publish and consume CloudEvents (docs/specs/order-assistant/2.design-supabase-queue.md).
     The key's restaurant is the only restaurant a call can reach. The queue never reads an event's `data`.
@@ -37,7 +37,7 @@ paths:
       operationId: consumeEvent
       summary: >
         Take the oldest event of the first queue that has one, under a lease. While that queue's head is leased,
-        later queues are not served. A head whose lease ran out is handed out again.
+        later queues are not served. A head whose lease ran out is handed out again, and that counts as a failed try.
       requestBody:
         required: true
         content:
@@ -54,7 +54,7 @@ paths:
                   items: { type: string, minLength: 1, maxLength: 100 }
       responses:
         "200":
-          description: The event and the lease to give back to ack or nack.
+          description: The event and the lease to give back to ack, nack or reject.
           content:
             application/json:
               schema:
@@ -63,6 +63,10 @@ paths:
                 properties:
                   seq: { type: integer, minimum: 1 }
                   lease: { type: string, format: uuid }
+                  attempts:
+                    type: integer
+                    minimum: 0
+                    description: Failed tries so far, as AMQP 1.0's delivery-count. Since 1.1.0.
                   event: { $ref: "#/components/schemas/CloudEvent" }
         "204": { description: Nothing to take. }
         "401": { $ref: "#/components/responses/Problem" }
@@ -94,11 +98,46 @@ paths:
                 - type: object
                   properties:
                     requeue: { type: boolean, default: true }
+                    delivery_failed:
+                      type: boolean
+                      default: false
+                      description: >
+                        Count this as a failed try. Leave it out when the event is not the cause, as in an outage.
+                        It has no effect with requeue false. Since 1.1.0.
       responses:
         "204": { description: Done. }
         "409": { $ref: "#/components/responses/Problem" }
         "401": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /event-queue/reject:
+    post:
+      operationId: rejectEvent
+      summary: >
+        Give an event up. It moves to the queue `dead.<its queue>`, is kept there for 14 days and is then removed.
+        Since 1.1.0.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "#/components/schemas/Lease"
+                - type: object
+                  required: [reason]
+                  properties:
+                    reason:
+                      type: string
+                      minLength: 1
+                      maxLength: 200
+                      description: A fixed label that says why, never the event's words.
+      responses:
+        "204": { description: Moved. }
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
   /event-queue/depth:
     get:

@@ -9,8 +9,10 @@ export function queueStore(rpc: Rpc, restaurantId: string): QueueStore {
     publish: (p_queue, p_event) => rpc('queue_publish', { p_restaurant_id, p_queue, p_event }),
     consume: (p_queues) => rpc('queue_consume', { p_restaurant_id, p_queues }) as Promise<unknown | null>,
     ack: async (p_seq, p_lease) => (await rpc('queue_ack', { p_restaurant_id, p_seq, p_lease })) === true,
-    nack: async (p_seq, p_lease, p_requeue) =>
-      (await rpc('queue_nack', { p_restaurant_id, p_seq, p_lease, p_requeue })) === true,
+    nack: async (p_seq, p_lease, p_requeue, p_delivery_failed) =>
+      (await rpc('queue_nack', { p_restaurant_id, p_seq, p_lease, p_requeue, p_delivery_failed })) === true,
+    reject: async (p_seq, p_lease, p_reason) =>
+      (await rpc('queue_reject', { p_restaurant_id, p_seq, p_lease, p_reason })) === true,
     depth: async (p_queue) => Number(await rpc('queue_depth', { p_restaurant_id, p_queue })),
   }
 }

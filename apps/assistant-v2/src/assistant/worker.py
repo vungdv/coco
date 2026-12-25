@@ -10,7 +10,7 @@ import threading
 from collections.abc import Mapping
 from typing import Protocol
 
-from httpx2 import RemoteProtocolError
+from httpx2 import ReadError, RemoteProtocolError
 from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.models import Model
 
@@ -78,7 +78,7 @@ def run(
     while not stop.is_set():
         try:
             delivery = queue.consume(INBOXES)
-        except RemoteProtocolError as error:
+        except (ReadError, RemoteProtocolError) as error:  # a connection that was reset, or closed with no answer
             # TODO: implement a retry with backoff, and a dead-letter queue for events that cannot be handled.
             print(f"failed to take an event: {type(error).__name__}: {error}")
             continue

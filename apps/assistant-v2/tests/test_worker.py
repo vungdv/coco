@@ -1,7 +1,10 @@
 """What the loop does for each status of what it depends on: the queue, the model, the order book, the handlers and the
-stop. Each is a fake behind its port. What a decision, a handler or the HTTP client does has its own tests."""
+stop. Each is a fake behind its port, except in one test, which drops connections on a real socket. What a decision, a
+handler or the HTTP client does has its own tests."""
 
 import datetime as dt
+import socket
+import struct
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -13,9 +16,10 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from assistant import worker
+from assistant.adapters.event_queue import EventQueueClient
 from assistant.decision import Decision
 from assistant.event import CloudEvent
-from assistant.event_queue import Delivery
+from assistant.event_queue import Delivery, EventQueue
 from assistant.order_book import OpenOrder
 from assistant.voice import COMMAND_V1
 from assistant.zalo import ORDER_MESSAGE_V1
@@ -113,7 +117,7 @@ class OrderBookDown(FakeOrderBook):
 
 
 def run(
-    queue: FakeQueue,
+    queue: EventQueue,
     *,
     model: FunctionModel | None = None,
     order_book: FakeOrderBook | None = None,
@@ -214,16 +218,50 @@ def test_a_stop_during_an_event_ends_the_run_after_that_event() -> None:
 def test_a_dropped_queue_connection_does_not_stop_the_worker(capsys: pytest.CaptureFixture[str]) -> None:
     """Given a queue that drops the connection on one consume, when the worker runs, then it prints the failure, asks
     again and handles the event: protects against a worker that one dropped connection stops."""
-    queue = FakeQueue(SPOKEN, error=httpx2.RemoteProtocolError("Connection reset by peer"))
+    queue = FakeQueue(SPOKEN, error=httpx2.ReadError("Connection reset by peer"))
 
     run(queue)
 
     assert capsys.readouterr().out.splitlines() == [
-        "failed to take an event: RemoteProtocolError: Connection reset by peer",
+        "failed to take an event: ReadError: Connection reset by peer",
         f"{DECIDED} -> done",
         "no event",
     ]
     assert queue.left == []
+
+
+@pytest.mark.parametrize(
+    ("reset", "error"), [(True, "ReadError"), (False, "RemoteProtocolError")], ids=["reset", "closed"]
+)
+def test_a_connection_dropped_on_the_wire_does_not_stop_the_worker(
+    capsys: pytest.CaptureFixture[str], reset: bool, error: str
+) -> None:
+    """Given the real client and a server that resets or closes the first connection without an answer, when the worker
+    runs, then it prints the failure and asks again: protects against a worker that expects another error than the one
+    the HTTP client raises for a drop."""
+
+    def serve(server: socket.socket) -> None:
+        for first in (True, False):
+            connection, _ = server.accept()
+            with connection, connection.makefile("rb") as request:
+                length = 0
+                while (header := request.readline().strip().lower()) != b"":
+                    if header.startswith(b"content-length:"):
+                        length = int(header.split(b":")[1])
+                request.read(length)  # bytes left unread would turn a close into a reset
+                if not first:
+                    connection.sendall(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n")
+                elif reset:  # closing with no time to linger sends a reset
+                    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        threading.Thread(target=serve, args=(server,), daemon=True).start()
+        with EventQueueClient(f"http://127.0.0.1:{server.getsockname()[1]}", "test-key") as queue:
+            run(queue)
+
+    failed, idle = capsys.readouterr().out.splitlines()
+    assert failed.startswith(f"failed to take an event: {error}: ")
+    assert idle == "no event"
 
 
 def test_an_event_the_model_gives_no_usable_answer_to_is_removed(capsys: pytest.CaptureFixture[str]) -> None:
@@ -288,8 +326,8 @@ def test_a_connection_dropped_in_a_handler_stops_the_run_and_keeps_the_event() -
     against a retry meant for the queue that hides an order that may not be saved."""
     queue = FakeQueue(SPOKEN)
 
-    with pytest.raises(httpx2.RemoteProtocolError):
-        run(queue, voice=FakeHandler(error=httpx2.RemoteProtocolError("Connection reset by peer")))
+    with pytest.raises(httpx2.ReadError):
+        run(queue, voice=FakeHandler(error=httpx2.ReadError("Connection reset by peer")))
 
     assert queue.left == [SPOKEN]
 
@@ -298,9 +336,9 @@ def test_a_connection_dropped_in_an_ack_stops_the_run() -> None:
     """Given a queue that drops the connection on the ack, when the worker runs, then it stops after the event is
     handled once and takes no other: protects against a run that goes on when it cannot tell whether the event was
     removed."""
-    queue, voice = FakeQueue(SPOKEN, ack_error=httpx2.RemoteProtocolError("Connection reset by peer")), FakeHandler()
+    queue, voice = FakeQueue(SPOKEN, ack_error=httpx2.ReadError("Connection reset by peer")), FakeHandler()
 
-    with pytest.raises(httpx2.RemoteProtocolError):
+    with pytest.raises(httpx2.ReadError):
         run(queue, voice=voice)
 
     assert voice.handled == [SPOKEN.id]

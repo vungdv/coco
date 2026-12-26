@@ -23,6 +23,7 @@ scrape_configs:
 rule_files:
   - rules/message-channel.yaml
   - rules/assistant.yaml
+  - rules/dependencies.yaml
   - rules/event-queue.yaml
   - rules/failed-inputs.yaml
   - rules/not-known.yaml

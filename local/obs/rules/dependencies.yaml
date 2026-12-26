@@ -1,0 +1,14 @@
+# Do the order book and the language model answer? The Assistant asks each one about once a minute. The dashboard reads
+# this rule, never the raw number.
+# What it means: docs/specs/monitoring/2.design.md, "Shared rules".
+groups:
+  - name: dependencies
+    interval: 30s
+    rules:
+      # 1 working, 0 not working, no result: not known. Once the Assistant stops, nobody asks any more, but the Collector
+      # repeats the last answer for days. So an answer counts only while the Assistant works.
+      # Prometheus runs this group beside the one in assistant.yaml, in no fixed order, so `bep:assistant_working` can be
+      # one evaluation (30 s) old here. An old answer then shows 30 s longer. It never comes back when the Assistant
+      # starts again: new answers and the new progress arrive together.
+      - record: bep:dependency_working
+        expr: max by (dependency) (bep_dependency_available) and on () bep:assistant_working == 1

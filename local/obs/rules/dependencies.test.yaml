@@ -1,0 +1,97 @@
+# Tests of dependencies.yaml. How to run them: README.md, "Change the rules and alerts". CI runs them too.
+# They load the Assistant's rule too, so that "the Assistant works" is the real one. The two groups run in no fixed
+# order, so each test looks at least one evaluation after a change.
+# Time starts at 0 here, so `0+60x60` is a time that is always fresh: at minute N its value is N * 60 seconds.
+rule_files: [assistant.yaml, dependencies.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "1.1 Given an order book and a model that answer, then both work"
+    interval: 1m
+    input_series:
+      - { series: 'bep_assistant_last_progress_time_seconds{job="assistant-v2"}', values: "0+60x60" }
+      - { series: 'bep_dependency_available{job="assistant-v2", dependency="order_book"}', values: "1x60" }
+      - { series: 'bep_dependency_available{job="assistant-v2", dependency="model"}', values: "1x60" }
+    promql_expr_test:
+      - expr: bep:dependency_working
+        eval_time: 30m
+        exp_samples:
+          - { labels: 'bep:dependency_working{dependency="order_book"}', value: 1 }
+          - { labels: 'bep:dependency_working{dependency="model"}', value: 1 }
+
+  - name: "1.1 Given an order book and a model that both stop answering at minute 20, then neither works"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x60" }
+      - { series: 'bep_dependency_available{dependency="order_book"}', values: "1x19 0x40" }
+      - { series: 'bep_dependency_available{dependency="model"}', values: "1x19 0x40" }
+    promql_expr_test:
+      - expr: bep:dependency_working
+        eval_time: 21m
+        exp_samples:
+          - { labels: 'bep:dependency_working{dependency="order_book"}', value: 0 }
+          - { labels: 'bep:dependency_working{dependency="model"}', value: 0 }
+
+  - name: "1.1 Given a model that does not answer until minute 30, then only the model does not work, and it works again after"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x60" }
+      - { series: 'bep_dependency_available{dependency="order_book"}', values: "1x60" }
+      - { series: 'bep_dependency_available{dependency="model"}', values: "0x29 1x30" }
+    promql_expr_test:
+      - expr: bep:dependency_working
+        eval_time: 20m
+        exp_samples:
+          - { labels: 'bep:dependency_working{dependency="order_book"}', value: 1 }
+          - { labels: 'bep:dependency_working{dependency="model"}', value: 0 }
+      - expr: bep:dependency_working
+        eval_time: 31m
+        exp_samples:
+          - { labels: 'bep:dependency_working{dependency="order_book"}', value: 1 }
+          - { labels: 'bep:dependency_working{dependency="model"}', value: 1 }
+
+  - name: "1.1, 1.4 Given an Assistant stopped at minute 10 and the Collector repeats its last answers, then nothing is known about either"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x10 600x50" }
+      - { series: 'bep_dependency_available{dependency="order_book"}', values: "1x60" }
+      - { series: 'bep_dependency_available{dependency="model"}', values: "0x60" }
+    promql_expr_test:
+      # Until its limit of 3 minutes the Assistant counts as working, and so do its last answers.
+      - expr: bep:dependency_working
+        eval_time: 13m
+        exp_samples:
+          - { labels: 'bep:dependency_working{dependency="order_book"}', value: 1 }
+          - { labels: 'bep:dependency_working{dependency="model"}', value: 0 }
+      - { expr: "bep:dependency_working", eval_time: 14m, exp_samples: [] }
+      - { expr: "bep:dependency_working", eval_time: 50m, exp_samples: [] }
+
+  - name: "1.4 Given an Assistant that monitoring knows nothing about, then an answer without it does not count"
+    interval: 1m
+    input_series:
+      - { series: 'bep_dependency_available{dependency="order_book"}', values: "1x60" }
+      - { series: 'bep_dependency_available{dependency="model"}', values: "0x60" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 20m, exp_samples: [] }
+      - { expr: "bep:dependency_working", eval_time: 20m, exp_samples: [] }
+
+  - name: "1.4 Given an Assistant that works but sends no answers, then nothing is known about either"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x60" }
+    promql_expr_test:
+      - { expr: "bep:dependency_working", eval_time: 20m, exp_samples: [] }
+
+  - name: "1.1 Given an Assistant started again at minute 30, and the model stopped in between, then the new answers show and not the old ones"
+    interval: 1m
+    input_series: # stopped at minute 10; the Collector repeats the last numbers until minute 30
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x10 600x18 1800+60x30" }
+      - { series: 'bep_dependency_available{dependency="order_book"}', values: "1x60" }
+      - { series: 'bep_dependency_available{dependency="model"}', values: "1x29 0x30" }
+    promql_expr_test:
+      - { expr: "bep:dependency_working", eval_time: 29m30s, exp_samples: [] }
+      - expr: bep:dependency_working
+        eval_time: 31m
+        exp_samples:
+          - { labels: 'bep:dependency_working{dependency="order_book"}', value: 1 }
+          - { labels: 'bep:dependency_working{dependency="model"}', value: 0 }

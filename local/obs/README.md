@@ -23,19 +23,19 @@ docker compose down -v    # stop and delete the data
 
 Open [Order pipeline](http://localhost:3000/d/order-pipeline) (folder **Bep** in Grafana). Read it from top to bottom, and stop when the first two rows are fine:
 
-1. **Health**: do the Message channel, the Assistant and the event queue work? Grey means "Not known": nothing was reported in 7 days, or the event queue has no address. **Time left** says how long the Message channel can still be stopped before messages are missed.
+1. **Health**: do the Message channel, the Assistant, the event queue, the order book and the language model work? Grey means "Not known": nothing was reported in 7 days, the event queue has no address, or the Assistant is not working, so nobody asks the order book and the model. **Time left** says how long the Message channel can still be stopped before messages are missed.
 2. **Outcomes**: how many inputs failed, how many became orders or notes, how many wait and for how long, and do messages come in and get handled?
 3. **Diagnosis**: are messages handled in time, how long does each step take, why tries failed, what the Assistant decided, and each failed input. Click its trace to see its steps.
 
 Where it gets this from:
 
-- **The Assistant** sends its numbers and its log by default.
+- **The Assistant** sends its numbers and its log by default. About once a minute it also asks the order book and the model whether they answer, and sends the result.
 - **The Zalo reader** sends its numbers only [when its address is set](../../apps/zalo-reader/README.md#telemetry). Without that, the Message channel shows "Not known".
 - **The event queue** is read once a minute, when [its address and key are set](#read-the-event-queue).
 
 The counts are close, not exact. The table of failed inputs lists every one that reached this stack.
 
-The order book and the model come with a later [task](../../docs/specs/monitoring/3.tasks.md#slices). To change the dashboard, edit [its JSON file](dashboards/order-pipeline.json).
+To change the dashboard, edit [its JSON file](dashboards/order-pipeline.json).
 
 ### Read the event queue
 
@@ -141,7 +141,7 @@ If the table is empty, the input failed while this stack was down: look in [the 
 **What is wrong**: an input has waited for more than 10 minutes, or the event queue could not be read for that long. **What it means**: the Assistant gets nothing done, or nothing can be put in the queue or taken from it. No order is lost yet.
 
 1. Look at **Health**. Mend the part that is not working first: the [Message channel](#message-channel-stopped) or the [Assistant](#assistant-stopped).
-2. If the **Event queue** is not working, check the internet, then [Supabase's status](https://status.supabase.com). If both are fine, [see why the read fails](#read-the-event-queue).
+2. If the **Event queue** or the **Order book** is not working, check the internet, then [Supabase's status](https://status.supabase.com). If both are fine and it is the queue, [see why the read fails](#read-the-event-queue). If the **Language model** is not working, check that Ollama runs.
 3. If every part works, look at **Failed tries by cause**. A name that starts with `model.` means the language model: check that Ollama runs. One that starts with `order_book.` means Supabase. [What each cause means](../../apps/assistant-v2/README.md#numbers-for-monitoring).
 4. If the same input fails again and again, the ones behind it wait too: call the developer.
 

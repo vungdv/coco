@@ -24,7 +24,7 @@ from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.event_queue import Delivery, EventQueue
 from assistant.failures import Failure, InvalidEvent, Unavailable
-from assistant.handled import Handled
+from assistant.handled import Handled, Outcome
 from assistant.order_book import OpenOrder
 from assistant.telemetry.log import start_log
 from assistant.voice import COMMAND_V1
@@ -86,6 +86,8 @@ class FakeHandler:
     late: Handled | None = None  # what it says of every event before the model is asked
     intent: str = "fake"
     version: int = 7
+    channel: str = "fake"
+    outcomes: tuple[Outcome, ...] = ()
     errors: list[Exception] = field(default_factory=list)
     during: Callable[[], None] = lambda: None  # what happens while it handles a decision
     handled: list[str] = field(default_factory=list)  # event ids

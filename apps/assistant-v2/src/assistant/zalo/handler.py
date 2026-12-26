@@ -3,16 +3,46 @@
 
 from typing import get_args
 
-from assistant.decision import Blocked, Decision, GuardIgnoreReason, IgnoreMessage, RecordOrder
+from assistant.decision import (
+    Blocked,
+    BlockReason,
+    Decision,
+    GuardIgnoreReason,
+    IgnoreMessage,
+    IgnoreReason,
+    RecordOrder,
+)
 from assistant.event import CloudEvent
-from assistant.handled import Handled
+from assistant.handled import Handled, Outcome
 from assistant.order_book import AppliedLine, OrderBook, OrderLine
 from assistant.zalo.lines import order_line
+
+# Every reason `_why_a_note` gives; None is a wish about the meal.
+_NOTE_REASONS = (
+    None,
+    *get_args(BlockReason),
+    *get_args(IgnoreReason),
+    "no open order",
+    "several orders",
+    "no sender id",
+)
 
 
 class ZaloHandler:
     intent = "zalo"
     version = 1  # raise it when the guard, the prompt, the answers or the lines of a Zalo message change
+
+    channel = "zalo"
+    outcomes = (
+        Outcome("done", None, "order"),
+        *(Outcome("done", reason, "note") for reason in _NOTE_REASONS),
+        *(Outcome("done", reason, "replay") for reason in _NOTE_REASONS),
+        *(Outcome("skipped", reason, "none") for reason in get_args(GuardIgnoreReason)),
+        Outcome("not_an_order", "no words", "none"),
+        Outcome("not_applied", "no open order", "none"),
+        Outcome("not_applied", "conflict", "none"),
+        Outcome("failed", "no usable answer", "none"),
+    )
 
     def __init__(self, order_book: OrderBook) -> None:
         self._order_book = order_book

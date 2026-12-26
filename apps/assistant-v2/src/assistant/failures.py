@@ -5,11 +5,15 @@ the worker survives it too."""
 
 class Failure(RuntimeError):
     """Something could not be done. The reason is a fixed label, such as "order book: HTTP 503". It is logged, so it
-    never quotes an event, an answer or a library's message, which may hold a customer's words (Q-SEC-4)."""
+    never quotes an event, an answer or a library's message, which may hold a customer's words (Q-SEC-4).
 
-    def __init__(self, reason: str) -> None:
+    `error_type` is the same for the numbers (monitoring 3.2): the part and what went wrong, such as
+    "order_book.http_503". It is a fixed label too. A failure that gives none is counted by its class name."""
+
+    def __init__(self, reason: str, error_type: str | None = None) -> None:
         super().__init__(reason)
         self.reason = reason
+        self.error_type = error_type or type(self).__name__
 
 
 class Unavailable(Failure):

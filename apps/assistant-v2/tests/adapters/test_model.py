@@ -92,8 +92,21 @@ def test_the_model_answers(server: Server) -> None:
 # --- error conditions -------------------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("status", [401, 403, 404, 429, 502, 503, 504])
-def test_a_model_that_is_down_or_refuses_the_settings_is_unavailable(server: Server, status: int) -> None:
+@pytest.mark.parametrize(
+    ("status", "error_type"),
+    [
+        (401, "model.key_refused"),
+        (403, "model.key_refused"),
+        (404, "model.not_found"),
+        (429, "model.rate_limit"),
+        (502, "model.http_502"),
+        (503, "model.http_503"),
+        (504, "model.http_504"),
+    ],
+)
+def test_a_model_that_is_down_or_refuses_the_settings_is_unavailable(
+    server: Server, status: int, error_type: str
+) -> None:
     """Given a server that is down, rate limits, refuses the key or does not have the model, when it is asked, then it
     is Unavailable after one request, and the reason does not quote the server (preorder 9.7): protects a good order
     from being blamed for an outage, the server from the library's own retries, and the log from a customer's words."""
@@ -103,6 +116,7 @@ def test_a_model_that_is_down_or_refuses_the_settings_is_unavailable(server: Ser
         ask(server.url)
 
     assert raised.value.reason.startswith("model: ") and WORDS not in raised.value.reason
+    assert raised.value.error_type == error_type  # what monitoring counts the failed try under (monitoring 3.2)
     assert server.requests == 1
 
 
@@ -112,8 +126,9 @@ def test_a_model_that_cannot_be_reached_is_unavailable() -> None:
     with serving() as gone:
         url = gone.url
 
-    with pytest.raises(Unavailable, match="^model: no connection$"):
+    with pytest.raises(Unavailable, match="^model: no connection$") as raised:
         ask(url)
+    assert raised.value.error_type == "model.no_connection"
 
 
 def test_an_event_too_long_for_the_model_is_invalid(server: Server) -> None:

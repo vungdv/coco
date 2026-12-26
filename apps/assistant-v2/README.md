@@ -178,7 +178,32 @@ The guard also corrects an answer when the words are plain: the day always comes
 
 ## See what a run did
 
-Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the read of the customer's open orders, the model call, its time and tokens), its token counts and its scores. The `turn` span of a Zalo message with a customer says how many open orders the Order API answered (`assistant.open_orders.answered`) and how many the model was shown (`assistant.open_orders.shown`). The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+Start the [local observability stack](../../local/obs/README.md) first. Then each event sends a trace (a `turn` span, and under it the read of the customer's open orders, the model call, its time and tokens), its token counts and its scores. The Assistant also sends [numbers for monitoring](#numbers-for-monitoring). The `turn` span of a Zalo message with a customer says how many open orders the Order API answered (`assistant.open_orders.answered`) and how many the model was shown (`assistant.open_orders.shown`). The [AI Observability dashboard](http://localhost:3000/d/ai-observability) sums them up. A turn joins the trace named in the event's `traceparent`. To read one, open Grafana's **Explore**, pick Tempo and search for the service `assistant-v2`.
+
+### Numbers for monitoring
+
+The owner's dashboard and alerts need these. The [monitoring design](../../docs/specs/monitoring/2.design.md#contracts-the-numbers) defines each one. They are sent once a minute in the background, so an order never waits for them.
+
+| Number | Says |
+|---|---|
+| `bep.assistant.last_progress.time` | When the loop last took a step or began a wait. It stays fresh while something is down, because the Assistant still works |
+| `bep.input.outcomes` | What became of each handled event, by `channel`, `status`, `reason` and `line` |
+| `bep.input.duration` | The time from when the event was written to its outcome |
+| `messaging.process.duration` | Each try to handle an event. A try that failed has an `error.type`. It follows the OpenTelemetry messaging conventions v1.46.0 |
+| `http.client.request.duration` | Each call to the order book and the event queue, by its fixed path in `url.template`. It follows the HTTP conventions v1.46.0 |
+
+The `error.type` of a failed try names the part and the failure:
+
+| Part | `error.type` |
+|---|---|
+| Model | `model.no_connection`, `model.http_502`, `model.http_503`, `model.http_504`, `model.key_refused`, `model.not_found`, `model.quota_used_up`, `model.rate_limit`, `model.unavailable`, `model.event_too_long` |
+| Order book | `order_book.no_connection`, `order_book.connection_lost`, `order_book.timeout`, `order_book.unreadable_answer`, or `order_book.http_` and the status |
+| Event queue, when it does not take the chef's answer | `event_queue.no_connection`, `event_queue.connection_lost`, `event_queue.timeout`, or `event_queue.http_` and the status |
+| Any other error | The name of its class, such as `ModelHTTPError` for a `500` from the model, or `ModelRequestTimeout` for a model that is too slow |
+
+After you add a reason or a status to a handler, add it to the handler's `outcomes` too. Each one listed there is sent as zero at the start, so that its first case is counted.
+
+### What is never sent
 
 The words of a message or command are never sent, and neither is the model's answer. The `outcome` score says what the turn decided. An error is sent with its type only.
 

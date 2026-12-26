@@ -53,21 +53,21 @@ def _failure(error: ModelAPIError) -> Failure | None:
     too slow on this event (preorder 9.8)."""
     match error:
         case ModelContextWindowExceededError():
-            return InvalidEvent("model: the event is too long")
+            return InvalidEvent("model: the event is too long", "model.event_too_long")
         case ModelTimeoutError() if error.phase != "connect":
             return None
         case ModelConnectionError():
-            return Unavailable("model: no connection")
+            return Unavailable("model: no connection", "model.no_connection")
         case ModelHTTPError(status_code=502 | 503 | 504 as status):
-            return Unavailable(f"model: HTTP {status}")
+            return Unavailable(f"model: HTTP {status}", f"model.http_{status}")
         case ModelAuthenticationError():
-            return Unavailable("model: key refused")
+            return Unavailable("model: key refused", "model.key_refused")
         case ModelNotFoundError():
-            return Unavailable("model: not found")
+            return Unavailable("model: not found", "model.not_found")
         case ModelQuotaExceededError():
-            return Unavailable("model: quota used up")
+            return Unavailable("model: quota used up", "model.quota_used_up")
         case ModelRateLimitError():
-            return Unavailable("model: rate limit")
+            return Unavailable("model: rate limit", "model.rate_limit")
         case ModelUnavailableError():
-            return Unavailable("model: unavailable")
+            return Unavailable("model: unavailable", "model.unavailable")
     return None

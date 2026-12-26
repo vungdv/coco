@@ -6,7 +6,7 @@ Two apps send to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a
 
 ## Run
 
-Needs Docker. From this folder:
+Needs Docker, and a Slack address in `.env`: [get one first](#send-alerts-to-slack), because Grafana does not start without it. From this folder:
 
 ```bash
 docker compose up -d      # start, then open http://localhost:3000
@@ -30,7 +30,16 @@ The event queue, the order book and the model come with later [tasks](../../docs
 
 Open [Alert rules](http://localhost:3000/alerting/list) (folder **Bep** in Grafana). One alert exists: **Message channel stopped**. It fires 8 to 10 minutes after the channel last read the chats. What to do is in the [runbook](#runbook).
 
-**No alert reaches your phone yet.** Alerts show only in Grafana, until the owner [decides where they go](../../docs/specs/monitoring/3.tasks.md#the-owners-decisions). So look at the dashboard at the start of each service.
+Each alert is also posted to a Slack channel, with another message when the problem is over. While a problem lasts, the alert is repeated every 4 hours. Alerts are not muted outside the opening hours yet ([task 9](../../docs/specs/monitoring/3.tasks.md#slices)). The links in a message open only on the computer that runs this stack.
+
+### Send alerts to Slack
+
+1. In [Slack's app list](https://api.slack.com/apps), create an app from scratch in your workspace.
+2. Under **Incoming Webhooks**, turn them on, add a webhook and choose the channel.
+3. Copy `.env.example` to `.env`, and set `SLACK_WEBHOOK_URL` to the webhook's address. It is a secret: whoever has it can post to the channel.
+4. Load it with `docker compose up -d grafana`. A `restart` does not read `.env` again.
+5. In Grafana, open **Alerting**, then **Contact points**, and test `owner`. A message appears in the channel.
+6. To be told on your phone, install Slack there and turn on notifications for all messages of that channel.
 
 ## Runbook
 

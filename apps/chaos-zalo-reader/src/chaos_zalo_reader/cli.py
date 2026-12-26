@@ -1,29 +1,32 @@
-"""`uv run chaos`: run the scenarios against the local pipeline and say which ones broke it."""
+"""`uv run chaos`: send each scenario to the event queue and say which ones broke the pipeline."""
 
 from __future__ import annotations
 
 import argparse
+import os
+from collections.abc import Sequence
+from urllib.parse import urlsplit
 
-from chaos_zalo_reader.local import ASSISTANT_KEY, URL, LocalPipeline, NotReady
-from chaos_zalo_reader.run import run
-from chaos_zalo_reader.scenarios import SCENARIOS, Scenario
+import requests
 
-NOTHING = Scenario("normal order", "nothing: it shows that the pipeline works", lambda _: iter(()))
+from chaos_zalo_reader.queue import QueueClient
+from chaos_zalo_reader.run import NotClean, Runner
+from chaos_zalo_reader.scenarios import MARK, SCENARIOS, Scenario
 
-START_ASSISTANT = f"""The normal order did not get through, so there is nothing to break yet. Is an Assistant running
-on the local queue? In apps/assistant-v2:
-
-  OTEL_SDK_DISABLED=true SUPABASE_URL={URL} SUPABASE_API_KEY={ASSISTANT_KEY} uv run assistant"""
+NOT_CLEAN = f"""
+Messages of the chaos may still block the queue. Run `uv run chaos --clean` until it says that the queue is empty.
+If that does not help, run this in the Supabase SQL editor:
+  delete from event_queue where queue = 'inbox.zalo' and id like '%{MARK}%';"""
 
 
 def main() -> None:
     known = {s.name: s for s in SCENARIOS}
-    parser = argparse.ArgumentParser(prog="chaos", description="Try to break the local order pipeline.")
-    parser.add_argument("names", nargs="*", metavar="scenario", help="run only these; the default is all of them")
+    parser = argparse.ArgumentParser(prog="chaos", description="Try to break the order pipeline, without an order.")
+    parser.add_argument("names", nargs="*", metavar="scenario", help="send only these; the default is all of them")
     parser.add_argument("--list", action="store_true", help="show the scenarios and stop")
-    parser.add_argument(
-        "--wait", type=float, default=150, metavar="SECONDS", help="how long the queue may take to empty (150)"
-    )
+    parser.add_argument("--clean", action="store_true", help="only remove what an earlier run left in the queue")
+    parser.add_argument("--wait", type=float, default=60, metavar="SECONDS", help="without progress, it is stuck (60)")
+    parser.add_argument("--yes", action="store_true", help="do not ask before sending")
     args = parser.parse_args()
     if args.list:
         for s in SCENARIOS:
@@ -31,24 +34,56 @@ def main() -> None:
         return
     if unknown := [n for n in args.names if n not in known]:
         parser.error(f"unknown scenario: {', '.join(unknown)}. See --list")
+    if missing := [k for k in ("SUPABASE_URL", "SUPABASE_API_KEY") if not os.environ.get(k)]:
+        raise SystemExit(f"set {' and '.join(missing)}")
 
-    pipeline = LocalPipeline()
+    url = os.environ["SUPABASE_URL"]
+    runner = Runner(QueueClient(url, os.environ["SUPABASE_API_KEY"]), args.wait)
+    chosen = [known[n] for n in args.names] or SCENARIOS
     try:
-        pipeline.prepare()
-    except NotReady as e:
-        raise SystemExit(str(e)) from None
-    if _show(NOTHING, pipeline, args.wait):
-        raise SystemExit(START_ASSISTANT)
-    broken = [s.name for s in ([known[n] for n in args.names] or SCENARIOS) if _show(s, pipeline, args.wait)]
+        if args.clean:
+            print(f"Removed {runner.clean()}. The queue is empty.")
+            return
+        if not args.yes:
+            _confirm(len(chosen), urlsplit(url).netloc)
+        broken = _run_all(runner, chosen)
+    except KeyboardInterrupt:
+        raise SystemExit("Stopped. If you stopped the clean-up too, run `uv run chaos --clean`.") from None
+    except NotClean:
+        raise SystemExit(NOT_CLEAN) from None
+    except requests.RequestException as e:
+        raise SystemExit(f"\nThe queue cannot be used: {type(e).__name__}.{NOT_CLEAN}") from None
     if broken:
         raise SystemExit(f"\n{len(broken)} broke the pipeline: {', '.join(broken)}")
     print("\nThe pipeline survived.")
 
 
-def _show(scenario: Scenario, pipeline: LocalPipeline, limit: float) -> bool:
-    """Run it and print one line. True when it broke the pipeline."""
-    print(f"{scenario.name:16} ", end="", flush=True)
-    result = run(scenario, pipeline, limit)
-    answers = ", ".join(f"{n}x HTTP {status}" for status, n in sorted(result.statuses.items()))
-    print(f"{result.broken or 'ok'}  ({result.seconds:.0f} s{', ' + answers if answers else ''})", flush=True)
-    return result.broken is not None
+def _confirm(count: int, host: str) -> None:
+    print(f"This sends {count} scenarios to {host}. None can become an order.")
+    print("While one blocks the queue, real orders wait: often up to 4 minutes, at worst 10.")
+    if input("Go on? [y/N] ").strip().lower() != "y":
+        raise SystemExit("Nothing was sent.")
+
+
+def _run_all(runner: Runner, scenarios: Sequence[Scenario]) -> list[str]:
+    """The names of those that broke the pipeline. Whatever ends the run, its messages are removed first."""
+    if not runner.passes():
+        runner.clean()
+        raise SystemExit("A harmless message does not get through. Is the Assistant running on this queue?")
+    broken = []
+    try:
+        for s in scenarios:
+            print(f"{s.name:16} ", end="", flush=True)
+            result = runner.run(s)
+            answers = ", ".join(f"{n}x HTTP {status}" for status, n in sorted(result.statuses.items()))
+            print(f"{result.broken or 'ok'}  ({result.seconds:.0f} s, {answers})", flush=True)
+            if result.broken:
+                broken.append(s.name)
+                if not runner.passes():  # the Assistant waits up to a minute after failures, so give it a second try
+                    if not runner.passes():
+                        raise SystemExit("\nThe pipeline did not recover, so the run stops here.")
+    except BaseException:
+        print("\nRemoving its messages from the queue ...", flush=True)
+        runner.clean()
+        raise
+    return broken

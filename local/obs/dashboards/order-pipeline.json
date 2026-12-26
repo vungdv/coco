@@ -77,7 +77,7 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 4,
+        "h": 3,
         "w": 5,
         "x": 0,
         "y": 1
@@ -161,7 +161,7 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 4,
+        "h": 3,
         "w": 5,
         "x": 5,
         "y": 1
@@ -245,7 +245,7 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 4,
+        "h": 3,
         "w": 5,
         "x": 10,
         "y": 1
@@ -321,6 +321,174 @@
     },
     {
       "type": "stat",
+      "id": 23,
+      "title": "Order book",
+      "description": "Working: it answered the Assistant, which asks about once a minute. Not working: it gave no good answer, so check the internet, Supabase and the Assistant's API key. Not known: the Assistant is not working, so nobody asks.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 4,
+        "x": 15,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "bep:dependency_working{dependency=\"order_book\"}",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6e7681",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not working",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Working",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "id": 24,
+      "title": "Language model",
+      "description": "Working: it answered the Assistant, which asks about once a minute. Not working: it gave no good answer, so check on the shop's computer that Ollama runs and has the model. Not known: the Assistant is not working, so nobody asks.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 3,
+        "w": 5,
+        "x": 19,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "bep:dependency_working{dependency=\"model\"}",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6e7681",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not working",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Working",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
       "id": 4,
       "title": "Message channel state",
       "description": "What the Message channel is doing now. READY: it reads. LOGIN_REQUIRED: scan the login code. WAITING_FOR_QUEUE: do not restart it, check the internet and Supabase. STOPPED (it no longer reports) or BROWSER_FAILED: start it again. SELECTOR_DRIFT: call the developer. The link explains every state.",
@@ -329,10 +497,10 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 4,
-        "w": 5,
-        "x": 15,
-        "y": 1
+        "h": 3,
+        "w": 15,
+        "x": 0,
+        "y": 4
       },
       "links": [
         {
@@ -420,10 +588,10 @@
         "uid": "prometheus"
       },
       "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 20,
-        "y": 1
+        "h": 3,
+        "w": 9,
+        "x": 15,
+        "y": 4
       },
       "targets": [
         {
@@ -528,7 +696,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 5
+        "y": 7
       },
       "panels": []
     },
@@ -545,7 +713,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 6
+        "y": 8
       },
       "targets": [
         {
@@ -616,7 +784,7 @@
         "h": 4,
         "w": 5,
         "x": 4,
-        "y": 6
+        "y": 8
       },
       "targets": [
         {
@@ -671,7 +839,7 @@
         "h": 4,
         "w": 5,
         "x": 9,
-        "y": 6
+        "y": 8
       },
       "targets": [
         {
@@ -726,7 +894,7 @@
         "h": 4,
         "w": 5,
         "x": 14,
-        "y": 6
+        "y": 8
       },
       "targets": [
         {
@@ -781,7 +949,7 @@
         "h": 4,
         "w": 5,
         "x": 19,
-        "y": 6
+        "y": 8
       },
       "targets": [
         {
@@ -852,7 +1020,7 @@
         "h": 8,
         "w": 10,
         "x": 0,
-        "y": 10
+        "y": 12
       },
       "interval": "5m",
       "maxDataPoints": 48,
@@ -940,7 +1108,7 @@
         "h": 8,
         "w": 10,
         "x": 10,
-        "y": 10
+        "y": 12
       },
       "interval": "5m",
       "maxDataPoints": 48,
@@ -1082,7 +1250,7 @@
         "h": 8,
         "w": 4,
         "x": 20,
-        "y": 10
+        "y": 12
       },
       "targets": [
         {
@@ -1133,7 +1301,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 18
+        "y": 20
       },
       "panels": []
     },
@@ -1150,7 +1318,7 @@
         "h": 8,
         "w": 6,
         "x": 0,
-        "y": 19
+        "y": 21
       },
       "targets": [
         {
@@ -1258,7 +1426,7 @@
         "h": 8,
         "w": 9,
         "x": 6,
-        "y": 19
+        "y": 21
       },
       "interval": "5m",
       "maxDataPoints": 48,
@@ -1335,7 +1503,7 @@
         "h": 8,
         "w": 9,
         "x": 15,
-        "y": 19
+        "y": 21
       },
       "interval": "5m",
       "maxDataPoints": 48,
@@ -1419,7 +1587,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 27
+        "y": 29
       },
       "interval": "5m",
       "maxDataPoints": 48,
@@ -1492,7 +1660,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 27
+        "y": 29
       },
       "interval": "1m",
       "maxDataPoints": 48,
@@ -1557,7 +1725,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 35
+        "y": 37
       },
       "targets": [
         {

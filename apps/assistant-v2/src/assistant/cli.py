@@ -7,15 +7,18 @@ faulthandler writes the Python traceback of every thread to stderr before the pr
 import faulthandler
 import os
 
+from opentelemetry.metrics import Meter
 from pydantic_ai.models import Model
 
 from assistant import voice, worker, zalo
 from assistant.adapters.event_queue import EventQueueClient
+from assistant.adapters.http import NO_METER
 from assistant.adapters.model import ollama_model
 from assistant.adapters.order_book import OrderBookClient
 from assistant.shutdown import Shutdown
 from assistant.telemetry import telemetry
 from assistant.telemetry.log import start_log
+from assistant.telemetry.numbers import AssistantNumbers
 from assistant.voice.handler import VoiceHandler
 from assistant.zalo.handler import ZaloHandler
 
@@ -34,26 +37,32 @@ def supabase_from_env() -> tuple[str, str]:
     return os.environ["SUPABASE_URL"], os.environ["SUPABASE_API_KEY"]
 
 
-def queue_from_env() -> EventQueueClient:
-    return EventQueueClient(*supabase_from_env())
+def queue_from_env(meter: Meter = NO_METER) -> EventQueueClient:
+    return EventQueueClient(*supabase_from_env(), meter=meter)
 
 
-def order_book_from_env() -> OrderBookClient:
-    return OrderBookClient(*supabase_from_env())
+def order_book_from_env(meter: Meter = NO_METER) -> OrderBookClient:
+    return OrderBookClient(*supabase_from_env(), meter=meter)
 
 
 def main() -> None:
     faulthandler.enable()  # first, so a crash during setup also shows where it happened
     os.environ["PYDANTIC_AI_NO_VERSION_CHECK"] = "1"  # the library's own switch, read at each run (order-intake 4.6)
+    supabase_from_env()  # before the telemetry starts, so a missing setting stops the command at once
     start_log()
     shutdown = Shutdown()
     # The signals are caught first, so a stop during setup ends the run before it takes an event.
-    with shutdown.on_signals(), queue_from_env() as queue, order_book_from_env() as order_book, telemetry():
+    with (
+        shutdown.on_signals(),
+        telemetry() as meter,
+        queue_from_env(meter) as queue,
+        order_book_from_env(meter) as order_book,
+    ):
         handlers: dict[str, worker.DecisionHandler] = {
             zalo.ORDER_MESSAGE_V1: ZaloHandler(order_book),
             voice.COMMAND_V1: VoiceHandler(order_book, queue),
         }
 
-        worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop)
+        worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop, AssistantNumbers(meter))
     if shutdown.signal is not None:
         raise SystemExit(shutdown.exit_code())

@@ -63,14 +63,16 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
         return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=2, date=None) if zalo else COMMAND])
 
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+    monkeypatch.setenv("SUPABASE_API_KEY", API_KEY)
     monkeypatch.setenv("PYDANTIC_AI_NO_VERSION_CHECK", "")  # so that it is put back after the test
     monkeypatch.delenv("PYDANTIC_AI_NO_VERSION_CHECK")
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
     assert version_check_enabled()
     monkeypatch.setattr(cli, "ollama_model", lambda *args: FunctionModel(answer))
-    monkeypatch.setattr(cli, "queue_from_env", lambda: EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()))
+    monkeypatch.setattr(cli, "queue_from_env", lambda meter: EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()))
     order_book = OrderBookClient(SUPABASE_URL, API_KEY, http=httpx2.Client(transport=httpx2.MockTransport(order_api)))
-    monkeypatch.setattr(cli, "order_book_from_env", lambda: order_book)
+    monkeypatch.setattr(cli, "order_book_from_env", lambda meter: order_book)
 
     with pytest.raises(SystemExit) as exit:
         cli.main()
@@ -118,14 +120,16 @@ def test_a_crash_in_native_code_prints_where_it_happened() -> None:
     """Given the command running, when native code crashes (here a read of address 0, as a broken C or Rust extension
     would), then the process dies with SIGSEGV and stderr holds the Python traceback down to the command: protects
     against a crash that leaves only "Segmentation fault" and nothing to find its cause with."""
-    crash = "import ctypes\nfrom assistant import cli\ncli.queue_from_env = lambda: ctypes.string_at(0)\ncli.main()\n"
+    crash = (
+        "import ctypes\nfrom assistant import cli\ncli.queue_from_env = lambda meter: ctypes.string_at(0)\ncli.main()\n"
+    )
 
     done = subprocess.run(
         [sys.executable, "-c", crash],
         capture_output=True,
         text=True,
         timeout=30,
-        env=os.environ | {"OTEL_SDK_DISABLED": "true"},
+        env=os.environ | {"OTEL_SDK_DISABLED": "true", "SUPABASE_URL": SUPABASE_URL, "SUPABASE_API_KEY": API_KEY},
     )
 
     assert done.returncode == -signal.SIGSEGV

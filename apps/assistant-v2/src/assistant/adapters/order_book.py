@@ -10,10 +10,11 @@ from typing import Any, Self
 
 import httpx2
 from opentelemetry import trace
+from opentelemetry.metrics import Meter
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from assistant.adapters.http import TIMEOUT_SECONDS, UNAVAILABLE, no_answer_is_unavailable
+from assistant.adapters.http import NO_METER, TIMEOUT_SECONDS, UNAVAILABLE, TimedHttp, no_answer_is_unavailable
 from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 
@@ -23,8 +24,10 @@ _tracer = trace.get_tracer(__name__)
 
 
 class OrderBookClient:
-    def __init__(self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None) -> None:
-        self._http = http or httpx2.Client(timeout=TIMEOUT_SECONDS)
+    def __init__(
+        self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None, meter: Meter = NO_METER
+    ) -> None:
+        self._http = TimedHttp(http or httpx2.Client(timeout=TIMEOUT_SECONDS), meter)
         self._url = f"{supabase_url.rstrip('/')}{PATH}"
         self._api_key = api_key
 
@@ -42,8 +45,8 @@ class OrderBookClient:
             headers = {"x-api-key": self._api_key}
             TraceContextTextMapPropagator().inject(headers)  # this span is the Order API's parent
             try:
-                with no_answer_is_unavailable("order book"):
-                    r = self._http.request(method, self._url, headers=headers, **request)
+                with no_answer_is_unavailable("order book", "order_book"):
+                    r = self._http.request(method, self._url, template=PATH, headers=headers, **request)
             except Unavailable as error:
                 span.set_attribute("error.type", error.reason)
                 raise
@@ -124,18 +127,18 @@ def listed(r: httpx2.Response) -> list[OpenOrder]:
             for o in r.json()["orders"]
         ]
     except (ValueError, KeyError, TypeError):
-        raise OrderBookError("order book: an answer that is not OpenOrders") from None
+        raise OrderBookError("order book: an answer that is not OpenOrders", "order_book.unreadable_answer") from None
 
 
 def _refusal(r: httpx2.Response) -> Failure:
     """The failure an answer means. Only the status: the Problem Details body may quote the line, and the line holds a
     customer's words."""
-    reason = f"order book: HTTP {r.status_code}"
+    reason, error_type = f"order book: HTTP {r.status_code}", f"order_book.http_{r.status_code}"
     if r.status_code in UNAVAILABLE:
-        return Unavailable(reason)
+        return Unavailable(reason, error_type)
     if r.status_code in (400, 422):  # the Order API checks only the request, so the same line is refused each time
-        return InvalidEvent(reason)
-    return OrderBookError(reason)
+        return InvalidEvent(reason, error_type)
+    return OrderBookError(reason, error_type)
 
 
 def _problem_error(r: httpx2.Response) -> object:

@@ -1,5 +1,5 @@
-"""Sends the log, and a trace, token metrics and the scores of every model run, over OTLP, by default to the stack in
-local/obs."""
+"""Sends the log, the numbers for monitoring, and a trace, token metrics and the scores of every model run, over OTLP,
+by default to the stack in local/obs."""
 
 import asyncio
 from collections.abc import Iterator
@@ -9,6 +9,7 @@ from opentelemetry import logs, trace
 from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
 from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.metrics import Meter
 from opentelemetry.sdk.logs import LoggerProvider
 from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from opentelemetry.sdk.metrics import MeterProvider
@@ -37,15 +38,16 @@ def _start() -> tuple[TracerProvider, MeterProvider, LoggerProvider]:
 
 
 @contextmanager
-def telemetry() -> Iterator[None]:
-    """Record every agent run inside the block, and send it and its scores when the block ends."""
+def telemetry() -> Iterator[Meter]:
+    """Record every agent run inside the block, and send it and its scores when the block ends. The meter it gives makes
+    the Assistant's own numbers. They are sent in the background: recording one never waits (monitoring 5.2)."""
     global _providers
     _providers = _providers or _start()
     tracers, meters, _ = _providers
     # include_content=False: a customer's words never leave the process this way (Q-SEC-4).
     Agent.instrument_all(InstrumentationSettings(tracer_provider=tracers, meter_provider=meters, include_content=False))
     try:
-        yield
+        yield meters.get_meter("assistant")
     finally:
         Agent.instrument_all(False)
         # Scores are made on background threads after each run; one still running when the process ends is lost.

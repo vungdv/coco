@@ -9,7 +9,8 @@ own handler, in its own package (zalo/handler.py, voice/handler.py): a Zalo deci
 spoken command changes an order and answers the chef. The command line gives each kind its handler."""
 
 import threading
-from collections.abc import Callable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
 from typing import Protocol
 
 from pydantic_ai.exceptions import UnexpectedModelBehavior
@@ -20,9 +21,10 @@ from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.event_queue import Delivery, EventQueue
 from assistant.failures import Unavailable
-from assistant.handled import Handled
+from assistant.handled import Handled, Outcome
 from assistant.order_book import OrderBook
 from assistant.telemetry import log
+from assistant.telemetry.numbers import NO_NUMBERS, UNKNOWN_CHANNEL, UNKNOWN_TYPE, AssistantNumbers
 from assistant.telemetry.propagation import in_trace_of
 from assistant.turn import run_turn
 
@@ -46,6 +48,16 @@ class DecisionHandler(Protocol):
         """Raised on any change to what the kind's rules decide or do (ADR-0019 rule 10)."""
         ...
 
+    @property
+    def channel(self) -> str:
+        """Where the kind's events come from, for the numbers. Its inbox is `inbox.<channel>`."""
+        ...
+
+    @property
+    def outcomes(self) -> Iterable[Outcome]:
+        """Every outcome the kind's events can have, for the numbers."""
+        ...
+
     def too_late(self, event: CloudEvent) -> Handled | None:
         """What became of an event whose time has passed, or None for one that is still to be handled. It is asked
         before the model is, on every try, so an event with a deadline is not tried without end."""
@@ -61,21 +73,32 @@ class DecisionHandler(Protocol):
         ...
 
 
-def _handle(event: CloudEvent, model: Model, order_book: OrderBook, handlers: Mapping[str, DecisionHandler]) -> bool:
-    """Handle one event and log what became of it. False when it could not be handled, such as a model that cannot be
-    asked or an order book that refuses the line; that is logged too, so the event can be found by its key.
+def _handle(
+    event: CloudEvent,
+    model: Model,
+    order_book: OrderBook,
+    handlers: Mapping[str, DecisionHandler],
+    numbers: AssistantNumbers,
+) -> bool:
+    """Handle one event, and log and count what became of it. False when it could not be handled, such as a model that
+    cannot be asked or an order book that refuses the line; that is logged too, so the event can be found by its key.
 
     The model gives the same answer to the same event, so an event it cannot answer would come back without end: it is
     logged like any other, and the worker removes it."""
     handler = handlers.get(event.type)  # None for a type the agent does not read: nobody waits for its answer
     intent = {"intent": handler.intent, "intent_version": handler.version} if handler else {}
+    channel = handler.channel if handler else UNKNOWN_CHANNEL
+    started = time.perf_counter()
     with in_trace_of(event.traceparent):  # what is done, and its log line, are in the event's trace, with its turn
         try:
             decision, handled = _carry_out(event, model, order_book, handler)
         except Exception as error:  # any error: a new component must not need a change here (ADR-0041)
             log.event_not_handled(event, intent, error)
+            numbers.tried(channel, time.perf_counter() - started, error)
             return False
         log.event_handled(event, intent, decision, handled)
+        numbers.tried(channel, time.perf_counter() - started)
+        numbers.handled(channel, event, handled)
         return True
 
 
@@ -91,20 +114,28 @@ def _carry_out(
     # The errors the evals grade "no usable answer": an answer that is no decision, or an event of a type the agent does
     # not read.
     except (UnexpectedModelBehavior, ValueError) as error:
-        return error, handler.no_answer(event) if handler else Handled("failed", "unknown type")
+        return error, handler.no_answer(event) if handler else UNKNOWN_TYPE
     assert handler is not None  # the turn refuses a type with no handler
     return decision, handler.handle(event, decision)
 
 
-def _settle(settle: Callable[[Delivery], None], delivery: Delivery, backoff: Backoff, stop: threading.Event) -> None:
+def _settle(
+    settle: Callable[[Delivery], None],
+    delivery: Delivery,
+    backoff: Backoff,
+    stop: threading.Event,
+    numbers: AssistantNumbers,
+) -> None:
     """Remove the event or give it back, trying until the queue answers. The queue takes a late answer while nobody else
     has the event. When it refuses, as when the lease was lost, someone else has the event or its lease will end, so
     there is nothing more to do: an event handled again is a replay, never a second line."""
     while True:
+        numbers.progressed()
         try:
             return settle(delivery)
         except Unavailable as error:
             log.settle_failed(delivery.event, error)
+            numbers.progressed()
             if stop.wait(backoff.next()):
                 return
         except Exception as error:
@@ -118,27 +149,38 @@ def run(
     order_book: OrderBook,
     handlers: Mapping[str, DecisionHandler],
     stop: threading.Event,
+    numbers: AssistantNumbers = NO_NUMBERS,
 ) -> None:
     """Handle each event as it comes and log its line; when none is waiting, log `no_event` and wait. The turn
     reads the order book; the handlers write to it. An event is removed only once it is handled. One that could not be
     handled goes back before the wait, so that a spoken command that came meanwhile is taken first. Once `stop` is set,
-    the run ends after the event in hand, or at once while it waits."""
+    the run ends after the event in hand, or at once while it waits.
+
+    Each step and each wait says that the loop goes on, also while something is down: a wait is shorter than the time
+    after which monitoring calls the Assistant stopped (monitoring 1.3)."""
+    for handler in handlers.values():
+        numbers.start_at_zero(handler.channel, handler.outcomes)
+    numbers.start_at_zero(UNKNOWN_CHANNEL, [UNKNOWN_TYPE.outcome])
     backoff = Backoff()
     while not stop.is_set():
+        numbers.progressed()
         try:
             delivery = queue.consume(INBOXES)
         except Exception as error:
             log.take_failed(error)
+            numbers.progressed()
             stop.wait(backoff.next())
             continue
+        numbers.progressed()
         if delivery is None:
             backoff.reset()
             log.no_event()
             stop.wait(IDLE_SECONDS)
-        elif _handle(delivery.event, model, order_book, handlers):
-            _settle(queue.ack, delivery, backoff, stop)
+        elif _handle(delivery.event, model, order_book, handlers, numbers):
+            _settle(queue.ack, delivery, backoff, stop, numbers)
             backoff.reset()
         else:
             # TODO: count the tries and give up at a limit, into a dead-letter queue (order-assistant task 8.2, 8.3).
-            _settle(queue.release, delivery, backoff, stop)
+            _settle(queue.release, delivery, backoff, stop, numbers)
+            numbers.progressed()
             stop.wait(backoff.next())

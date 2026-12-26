@@ -4,20 +4,33 @@ then answers the chef at the event's `replyto`
 
 import time
 from collections.abc import Callable
+from typing import get_args
 
 from assistant.decision import Decision
 from assistant.event import CloudEvent
 from assistant.event_queue import EventQueue
-from assistant.handled import Handled, Status
+from assistant.handled import Handled, Outcome, Status
 from assistant.order_book import OrderBook
 from assistant.voice.command import Command, read_command
 from assistant.voice.lines import order_line
-from assistant.voice.outcome import Done, Failed, Outcome, outcome_event
+from assistant.voice.outcome import Done, Error, Failed, outcome_event
+from assistant.voice.outcome import Outcome as Answer
+
+
+def _status(error: Error) -> Status:
+    return "not_applied" if error == "no_open_order" else "failed"
 
 
 class VoiceHandler:
     intent = "voice"
     version = 1  # raise it when the guard, the prompt, the answers or the lines of a spoken command change
+
+    channel = "voice"
+    outcomes = (
+        Outcome("done", None, "order"),
+        Outcome("done", None, "replay"),
+        *(Outcome(_status(error), error, "none") for error in get_args(Error)),
+    )
 
     def __init__(self, order_book: OrderBook, queue: EventQueue, clock: Callable[[], float] = time.time) -> None:
         self._order_book = order_book
@@ -52,7 +65,7 @@ class VoiceHandler:
             return self._answer(event, Failed("assistant_error", "invalid event"))
         return self._answer(event, Failed("not_understood", "invalid output"))
 
-    def _carry_out(self, command: Command, decision: Decision) -> Outcome:
+    def _carry_out(self, command: Command, decision: Decision) -> Answer:
         line = order_line(command, decision)
         if isinstance(line, Failed):
             return line
@@ -69,7 +82,7 @@ class VoiceHandler:
             case "conflict":
                 return Failed("order_api_error", "conflict")
 
-    def _answer(self, event: CloudEvent, outcome: Outcome) -> Handled:
+    def _answer(self, event: CloudEvent, outcome: Answer) -> Handled:
         """Publish the outcome to the queue that wants it. What is returned leaves out the outcome's detail and
         candidates, which can be names."""
         answered = event.replyto is not None
@@ -77,5 +90,4 @@ class VoiceHandler:
             self._queue.publish(event.replyto, outcome_event(event, outcome))
         if isinstance(outcome, Done):
             return Handled("done", applied=outcome.applied, answered=answered)
-        status: Status = "not_applied" if outcome.error == "no_open_order" else "failed"
-        return Handled(status, outcome.error, answered=answered)
+        return Handled(_status(outcome.error), outcome.error, answered=answered)

@@ -6,17 +6,22 @@ from collections.abc import Sequence
 from typing import Self
 
 import httpx2
+from opentelemetry.metrics import Meter
 
-from assistant.adapters.http import TIMEOUT_SECONDS, UNAVAILABLE, no_answer_is_unavailable
+from assistant.adapters.http import NO_METER, TIMEOUT_SECONDS, UNAVAILABLE, TimedHttp, no_answer_is_unavailable
 from assistant.event import CloudEvent
 from assistant.event_queue import Delivery
 from assistant.failures import Failure, Unavailable
 
+PATH = "/functions/v1/event-queue"
+
 
 class EventQueueClient:
-    def __init__(self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None) -> None:
-        self._http = http or httpx2.Client(timeout=TIMEOUT_SECONDS)
-        self._url = f"{supabase_url.rstrip('/')}/functions/v1/event-queue"
+    def __init__(
+        self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None, meter: Meter = NO_METER
+    ) -> None:
+        self._http = TimedHttp(http or httpx2.Client(timeout=TIMEOUT_SECONDS), meter)
+        self._supabase_url = supabase_url.rstrip("/")
         self._headers = {"x-api-key": api_key}
 
     def consume(self, queues: Sequence[str]) -> Delivery | None:
@@ -36,16 +41,19 @@ class EventQueueClient:
         envelope = event.model_dump(mode="json", exclude_none=True)
         self._post("publish", {"queue": queue, "event": envelope}, expected=(201,))
 
-    def _post(self, path: str, body: dict[str, object], *, expected: tuple[int, ...]) -> httpx2.Response:
-        with no_answer_is_unavailable(f"event queue {path}"):
-            r = self._http.post(f"{self._url}/{path}", json=body, headers=self._headers)
+    def _post(self, call: str, body: dict[str, object], *, expected: tuple[int, ...]) -> httpx2.Response:
+        path = f"{PATH}/{call}"
+        with no_answer_is_unavailable(f"event queue {call}", "event_queue"):
+            r = self._http.request(
+                "POST", f"{self._supabase_url}{path}", template=path, json=body, headers=self._headers
+            )
         if r.status_code not in expected:
             # Only the status: the Problem Details body may quote the event, and the event may hold a customer's words.
-            reason = f"event queue {path}: HTTP {r.status_code}"
+            reason, error_type = f"event queue {call}: HTTP {r.status_code}", f"event_queue.http_{r.status_code}"
             # The queue never reads an event's data, so its own fault (500) is not the event's either.
             if r.status_code in UNAVAILABLE or r.status_code == 500:
-                raise Unavailable(reason)
-            raise QueueError(reason)
+                raise Unavailable(reason, error_type)
+            raise QueueError(reason, error_type)
         return r
 
     def close(self) -> None:

@@ -1,7 +1,10 @@
 // Run: npx deno test supabase/functions
 import { assertEquals } from 'jsr:@std/assert@1'
 import { handle, type QueueStore } from './handler.ts'
+import { METRIC_QUEUES } from './metrics.ts'
+import { respond } from './respond.ts'
 import { queueStore } from './store.ts'
+import { problem } from '../_shared/problem.ts'
 
 const LEASE = '11111111-2222-3333-4444-555555555555'
 const BASE = 'http://x/event-queue'
@@ -14,6 +17,7 @@ const store = (over: Partial<QueueStore> = {}): QueueStore => ({
   nack: () => Promise.resolve(true),
   reject: () => Promise.resolve(true),
   depth: () => Promise.resolve(0),
+  metrics: (queues) => Promise.resolve(queues.map((queue) => ({ queue, messages: 0, oldestTime: null }))),
   ...over,
 })
 const post = (path: string, body: unknown) =>
@@ -60,8 +64,33 @@ Deno.test('Given events in a queue, When depth is asked, Then 200 with the count
   const r = await handle(new Request(`${BASE}/depth?queue=a`), store({ depth: () => Promise.resolve(4) }))
   assertEquals([r.status, await r.json()], [200, { depth: 4 }])
 })
+Deno.test('Given waiting events, When Prometheus reads the metrics, Then its text format has each queue\'s count and oldest time', async () => {
+  const numbers: Record<string, [number, number]> = { 'inbox.zalo': [3, 1798185799.25], 'dead.inbox.voice': [1, 1798000000] }
+  const metrics = (queues: string[]) => Promise.resolve(queues.map((queue) =>
+    ({ queue, messages: numbers[queue]?.[0] ?? 0, oldestTime: numbers[queue]?.[1] ?? null })))
+  const r = await handle(new Request(`${BASE}/metrics`), store({ metrics }))
+  assertEquals([r.status, r.headers.get('content-type')], [200, 'text/plain; version=0.0.4; charset=utf-8'])
+  assertEquals(await r.text(), `# HELP bep_queue_messages Events in the queue, ready or leased.
+# TYPE bep_queue_messages gauge
+bep_queue_messages{queue="inbox.zalo"} 3
+bep_queue_messages{queue="inbox.voice"} 0
+bep_queue_messages{queue="dead.inbox.zalo"} 0
+bep_queue_messages{queue="dead.inbox.voice"} 1
+# HELP bep_queue_oldest_message_time_seconds When the oldest event of the queue was stored, in Unix time. Left out for an empty queue.
+# TYPE bep_queue_oldest_message_time_seconds gauge
+bep_queue_oldest_message_time_seconds{queue="inbox.zalo"} 1798185799.25
+bep_queue_oldest_message_time_seconds{queue="dead.inbox.voice"} 1798000000
+`)
+})
 
 // Edge cases
+Deno.test('Given only empty queues, When the metrics are read, Then all four say zero and none has an oldest time', async () => {
+  const text = await (await handle(new Request(`${BASE}/metrics`), store())).text()
+  assertEquals(text.split('\n').filter((l) => l && !l.startsWith('#')), [
+    'bep_queue_messages{queue="inbox.zalo"} 0', 'bep_queue_messages{queue="inbox.voice"} 0',
+    'bep_queue_messages{queue="dead.inbox.zalo"} 0', 'bep_queue_messages{queue="dead.inbox.voice"} 0',
+  ])
+})
 Deno.test('Given a lease that is not held, When acked, nacked or rejected, Then 409 and the event is left alone', async () => {
   const no = () => Promise.resolve(false)
   for (const path of ['ack', 'nack', 'reject']) {
@@ -97,6 +126,23 @@ Deno.test('Given an unknown path or the wrong method, Then 404 or 405', async ()
   assertEquals((await handle(post('purge', {}), store())).status, 404)
   assertEquals((await handle(new Request(`${BASE}/consume`), store())).status, 405)
   assertEquals((await handle(post('depth', {}), store())).status, 405)
+  const r = await handle(post('metrics', {}), store())
+  assertEquals([r.status, r.headers.get('allow'), r.headers.get('content-type')], [405, 'GET', 'application/problem+json'])
+})
+
+// Errors: Prometheus must see a failed read, never numbers that look like an empty queue
+const metricsRequest = () => new Request(`${BASE}/metrics`)
+Deno.test('Given a refused key, When the metrics are read, Then 401 Problem Details and the store is not asked', async () => {
+  let asked = false
+  const { res } = await respond(metricsRequest(), () => Promise.resolve(problem(401, 'Unauthorized')),
+    () => (asked = true, Promise.resolve([])))
+  assertEquals([res.status, res.headers.get('content-type'), asked], [401, 'application/problem+json', false])
+})
+Deno.test('Given a store that fails, When the metrics are read, Then 500 Problem Details without the cause, which goes to the log', async () => {
+  const { res, error } = await respond(metricsRequest(), () => Promise.resolve({ keyId: 'k', restaurantId: 'R1' }),
+    () => Promise.reject(new Error('queue_metrics 57014')))
+  assertEquals([res.status, res.headers.get('content-type'), error], [500, 'application/problem+json', 'queue_metrics 57014'])
+  assertEquals(await res.json(), { type: 'about:blank', title: 'Internal Server Error', status: 500 })
 })
 
 // Isolation: the restaurant is the key's, and no request can name another
@@ -110,4 +156,15 @@ Deno.test('Given a key, Then every call carries that key\'s restaurant, whatever
   await handle(post('nack', { seq: 1, lease: LEASE, p_restaurant_id: 'R2' }), s)
   await handle(post('reject', { seq: 1, lease: LEASE, reason: 'x', p_restaurant_id: 'R2' }), s)
   assertEquals(calls.map(c => c.p_restaurant_id), Array(5).fill('R1'))
+})
+Deno.test('Given a key, When the metrics are read, Then they are of that key\'s restaurant and the four queues, whatever the address says', async () => {
+  const calls: unknown[] = []
+  const rpc = (fn: string, args: Record<string, unknown>) => {
+    calls.push([fn, args])
+    return Promise.resolve([{ queue: 'inbox.zalo', messages: 2, oldest_time: 1798185799 }])
+  }
+  const { res } = await respond(new Request(`${BASE}/metrics?p_restaurant_id=R2&queue=replies.voice.x`),
+    () => Promise.resolve({ keyId: 'k', restaurantId: 'R1' }), rpc)
+  assertEquals(calls, [['queue_metrics', { p_restaurant_id: 'R1', p_queues: METRIC_QUEUES }]])
+  assertEquals((await res.text()).includes('bep_queue_oldest_message_time_seconds{queue="inbox.zalo"} 1798185799\n'), true)
 })

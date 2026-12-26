@@ -1,7 +1,7 @@
-// Event Queue API for the Assistant and the Zalo reader (docs/specs/order-assistant/2.design-supabase-queue.md,
-// contract: openapi.yaml). Routing, validation and HTTP mapping only: the store is injected, and it acts for the API
+// Event Queue API for the Assistant, the Zalo reader and Prometheus (docs/specs/order-intake/2.design.md, contract: openapi.yaml). Routing, validation and HTTP mapping only: the store is injected, and it acts for the API
 // key's restaurant. The queue never reads an event's `data`.
 import { json, problem } from '../_shared/problem.ts'
+import { METRIC_QUEUES, METRICS_TYPE, metricsText, type QueueNumbers } from './metrics.ts'
 
 export interface QueueStore {
   /** Store the event, ready. Throws `{code: '22023' | '23502'}` for an event the queue refuses. */
@@ -15,6 +15,8 @@ export interface QueueStore {
   /** Move the event to its dead-letter queue. False when the caller does not hold the lease. */
   reject(seq: number, lease: string, reason: string): Promise<boolean>
   depth(queue: string): Promise<number>
+  /** One entry for each queue asked for, in that order, also for an empty one. */
+  metrics(queues: string[]): Promise<QueueNumbers[]>
 }
 
 const MAX_BODY = 100_000
@@ -49,6 +51,10 @@ export async function handle(req: Request, store: QueueStore): Promise<Response>
     const queue = url.searchParams.get('queue')
     if (!isName(queue)) return validation({ queue: 'required, 1 to 100 characters' })
     return json(200, { depth: await store.depth(queue) })
+  }
+  if (target === 'metrics') {
+    if (req.method !== 'GET') return problem(405, 'Method Not Allowed', {}, { allow: 'GET' })
+    return new Response(metricsText(await store.metrics(METRIC_QUEUES)), { headers: { 'content-type': METRICS_TYPE } })
   }
   if (!['publish', 'consume', 'ack', 'nack', 'reject'].includes(target)) return problem(404, 'Not Found')
   if (req.method !== 'POST') return problem(405, 'Method Not Allowed', {}, { allow: 'POST' })

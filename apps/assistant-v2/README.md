@@ -247,6 +247,7 @@ The owner's dashboard and alerts need these. The [monitoring design](../../docs/
 | `bep.input.outcomes` | What became of each handled event, by `channel`, `status`, `reason` and `line` |
 | `bep.input.duration` | The time from when the event was written to its outcome |
 | `messaging.process.duration` | Each try to handle an event. A try that failed has an `error.type`. It follows the OpenTelemetry messaging conventions v1.46.0 |
+| `bep.dependency.available` | 1 when the order book or the model answers its check, 0 when not, by `dependency`. They are the checks of [`/readyz`](#is-it-alive-is-it-ready), asked once for each export. While one hangs, the export is up to 10 seconds late |
 | `http.client.request.duration` | Each call to the order book and the event queue, by its fixed path in `url.template`. It follows the HTTP conventions v1.46.0 |
 
 The `error.type` of a failed try names the part and the failure:

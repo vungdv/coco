@@ -1,6 +1,7 @@
 """The Assistant's numbers for monitoring: when it last made progress, what became of each input, how long that
-took, and each try. Names, units and labels are a contract: docs/specs/monitoring/2.design.md, "Contracts: the
-numbers". The calls to Supabase are timed where they are made (assistant.adapters.http).
+took, each try, and whether the order book and the model answer. Names, units and labels are a contract:
+docs/specs/monitoring/2.design.md, "Contracts: the numbers". The calls to Supabase are timed where they are made
+(assistant.adapters.http).
 
 The Assistant only says what happened. Whether that is good or bad is decided in the monitoring rules, not here. A
 label's value always comes from a fixed list in the code, never from an event or an error's text (monitoring 5.1).
@@ -10,14 +11,18 @@ label's value always comes from a fixed list in the code, never from an event or
 import time
 from collections.abc import Callable, Iterable
 
-from opentelemetry.metrics import Meter, NoOpMeter
+from opentelemetry.metrics import CallbackOptions, Meter, NoOpMeter, Observation
 
+from assistant.dependencies import Results
 from assistant.event import CloudEvent
 from assistant.failures import Failure
 from assistant.handled import Handled, Outcome
 
 UNKNOWN_CHANNEL = "unknown"  # of an event of a type the Assistant does not read
 UNKNOWN_TYPE = Handled("failed", "unknown type")  # what becomes of such an event
+
+# The systems whose checks are sent, by their name in `Dependencies`. Not the event queue: Prometheus asks it itself.
+_DEPENDENCIES = ("order_book", "model")
 
 # One boundary is the time target of the intake objective, 600 s: the share handled in time is read from it. The first
 # ones show a normal input, which takes seconds; the last ones a message that waited while the Assistant was stopped.
@@ -28,7 +33,7 @@ _TRY_BOUNDARIES = (0.005, 0.01, 0.025, 0.05, 0.075, 0.1, 0.25, 0.5, 0.75, 1, 2.5
 
 class AssistantNumbers:
     def __init__(self, meter: Meter, *, clock: Callable[[], float] = time.time) -> None:
-        self._clock = clock
+        self._clock, self._meter = clock, meter
         self._last_progress = meter.create_gauge(
             "bep.assistant.last_progress.time", unit="s", description="When the Assistant's loop last took a step"
         )
@@ -46,6 +51,23 @@ class AssistantNumbers:
             unit="s",
             description="Tries to handle an input; one with no error.type handled it",
             explicit_bucket_boundaries_advisory=_TRY_BOUNDARIES,
+        )
+
+    def watch_dependencies(self, results: Callable[[], Results]) -> None:
+        """Send whether each system answers, read from `results` at each export. That runs on the export's own thread,
+        so a system that hangs holds up one export for as long as `results` takes, and never the loop. A system with no
+        result is left out: it is not known. An error in `results` leaves all of them out, and the SDK logs it."""
+
+        def available(_: CallbackOptions) -> list[Observation]:
+            found = results()
+            return [
+                Observation(int(found[name] is None), {"dependency": name}) for name in _DEPENDENCIES if name in found
+            ]
+
+        self._meter.create_observable_gauge(
+            "bep.dependency.available",
+            [available],
+            description="1 for a system the Assistant depends on that answers, 0 for one that does not",
         )
 
     def start_at_zero(self, channel: str, outcomes: Iterable[Outcome]) -> None:

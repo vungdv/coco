@@ -1,5 +1,5 @@
-"""Everything outside the Assistant's process, on one real port: the Event Queue API, the Order API and Ollama, for a
-test of the whole process."""
+"""Everything outside the Assistant's process, on one real port: the Event Queue API, the Order API, Ollama and the
+OpenTelemetry Collector, for a test of the whole process."""
 
 import threading
 from collections.abc import Iterator
@@ -15,6 +15,7 @@ class Outside:
     def __init__(self) -> None:
         self.queue = FakeEventQueueApi()
         self.statuses: dict[str, int] = {}  # what a path answers instead of 200
+        self.numbers = b""  # what was sent to it as the OpenTelemetry Collector's metrics
         self.url = ""
 
     def answer(self, request: httpx2.Request) -> httpx2.Response:
@@ -24,6 +25,9 @@ class Outside:
         if path.startswith("/functions/v1/event-queue/"):
             with self.queue.client() as client:
                 return client.send(request)
+        if path == "/v1/metrics":
+            self.numbers += request.content
+            return httpx2.Response(200)
         if path == "/functions/v1/orders":
             return httpx2.Response(200, json={"orders": []})
         return httpx2.Response(200, json={})  # Ollama's /api/show

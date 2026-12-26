@@ -477,7 +477,7 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "Not known",
-          "unit": "short",
+          "unit": "none",
           "decimals": 0,
           "color": {
             "mode": "thresholds"
@@ -568,7 +568,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "none",
           "decimals": 0,
           "min": 0,
           "color": {
@@ -632,7 +632,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "none",
           "decimals": 0,
           "min": 0,
           "color": {
@@ -773,7 +773,7 @@
       "fieldConfig": {
         "defaults": {
           "noValue": "Not known",
-          "unit": "short",
+          "unit": "none",
           "decimals": 0,
           "min": 0,
           "color": {
@@ -841,7 +841,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "none",
           "decimals": 0,
           "min": 0,
           "color": {
@@ -913,7 +913,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "none",
           "decimals": 0,
           "min": 0,
           "color": {

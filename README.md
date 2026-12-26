@@ -14,7 +14,7 @@ This page is for whoever develops the product or sets it up.
 |---|---|---|
 | [`apps/web`](apps/web) | Staff web app: Vue 3, Vite, TypeScript | GitHub Pages |
 | [`apps/zalo-reader`](apps/zalo-reader) | The Zalo reader: reads the Zalo group in Zalo Web and puts each message in the queue. Python 3.12, uv, playwright-cli. [Operator manual](apps/zalo-reader/README.md). | The shop's computer |
-| [`apps/chaos-zalo-reader`](apps/chaos-zalo-reader) | Puts hostile messages in the local event queue, to find what breaks the pipeline. Python 3.12, uv. [How to use it](apps/chaos-zalo-reader/README.md). | A developer's computer, with a local Supabase |
+| [`apps/chaos-zalo-reader`](apps/chaos-zalo-reader) | Puts hostile messages in the event queue, none of them an order, to find what breaks the pipeline. Python 3.12, uv. [How to use it](apps/chaos-zalo-reader/README.md). | A developer's computer |
 | [`apps/assistant-v2`](apps/assistant-v2) | The Assistant: turns the queued Zalo messages and spoken commands into order lines, and answers the chef. Python 3.12, uv, Pydantic AI, local Ollama model. [Manual](apps/assistant-v2/README.md). | The shop's computer |
 | [`apps/assistant`](apps/assistant) | The first assistant, retired ([ADR-0040](docs/architecture/decisions/0040-the-shop-runs-assistant-v2-before-its-resilience-step.md)). Its code stays until a later change deletes it | Nowhere |
 | [`supabase`](supabase) | Database migrations, seed, pgTAP tests; Edge Functions `orders` ([Order API](supabase/functions/orders/openapi.yaml)), `event-queue` ([Event Queue API](supabase/functions/event-queue/openapi.yaml)) and `zalo-login` ([Zalo Login API](supabase/functions/zalo-login/openapi.yaml)) | Hosted Supabase |

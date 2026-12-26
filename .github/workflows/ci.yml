@@ -138,4 +138,4 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run mypy
-      - run: uv run pytest # its own logic only; the chaos itself needs a local Supabase and an Assistant
+      - run: uv run pytest # its own logic only: it sends nothing

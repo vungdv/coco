@@ -99,6 +99,24 @@ A system that does not answer is an `ERROR` line. The Assistant starts all the s
 | `model: ConnectError` | Start Ollama |
 | `no result within 10 s` | That system hangs. Check the internet connection for Supabase, and restart Ollama for `model` |
 
+### When orders stop
+
+While something is down, the log says it once for each kind of input, as an error with what to do, and once more when it is over:
+
+```bash
+# {"time": "...", "level": "ERROR", "event": "pipeline_state", "intent": "zalo", "state": "MODEL_UNAVAILABLE", "before": "OK",
+#  "reason": "model: no connection", "fix": "the model cannot be asked: start Ollama, and pull the model when it is not found", ...}
+# {"time": "...", "level": "INFO", "event": "pipeline_state", "intent": "zalo", "state": "OK", "before": "MODEL_UNAVAILABLE", ...}
+```
+
+| `state` | Do this |
+|---|---|
+| `API_KEY_REFUSED` | Supabase refuses the key. Correct `SUPABASE_API_KEY`, and restart |
+| `ORDER_SERVICE_UNAVAILABLE` | Check the internet connection and the Supabase status page. The Assistant goes on by itself |
+| `MODEL_UNAVAILABLE` | Start Ollama, or `ollama pull` the model when the reason is `model: not found`. The Assistant goes on by itself |
+
+No order is lost meanwhile. An event that fails for a reason of its own changes no state: look for `event_not_handled` with the same `key` again and again.
+
 ### Find what was not saved
 
 The log is one JSON object per line on stdout. It holds keys, labels and numbers, never a customer's words or name, so it can be kept in a file. A `no_event` line comes every second while the queue is empty, so an idle day adds about 8 MB. To list the events that made no line in the order book, and why, with [jq](https://jqlang.org):
@@ -123,7 +141,7 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 | Gap | What the shop sees | Until then | Task |
 |---|---|---|---|
 | It never gives up on an event | An event that fails each time, such as one the order book refuses, is tried about once a minute, and those behind it wait | Look for `event_not_handled` in the log now and then | 8 |
-| No state log, no health check | After the start, only `event_not_handled` in the log shows that nothing works | Look for it in the log now and then | 9 |
+| No health check | A program cannot ask whether the Assistant runs or hangs | Look at the time of the last line in the log | 9 |
 | It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
 | Only the local model | Needs Ollama and the model on the shop's computer | | 11 |
 

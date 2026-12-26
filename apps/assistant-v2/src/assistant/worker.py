@@ -23,6 +23,7 @@ from assistant.event_queue import Delivery, EventQueue
 from assistant.failures import Unavailable
 from assistant.handled import Handled, Outcome
 from assistant.order_book import OrderBook
+from assistant.pipeline import Pipeline
 from assistant.telemetry import log
 from assistant.telemetry.numbers import NO_NUMBERS, UNKNOWN_CHANNEL, UNKNOWN_TYPE, AssistantNumbers
 from assistant.telemetry.propagation import in_trace_of
@@ -79,6 +80,7 @@ def _handle(
     order_book: OrderBook,
     handlers: Mapping[str, DecisionHandler],
     numbers: AssistantNumbers,
+    pipeline: Pipeline,
 ) -> bool:
     """Handle one event, and log and count what became of it. False when it could not be handled, such as a model that
     cannot be asked or an order book that refuses the line; that is logged too, so the event can be found by its key.
@@ -95,10 +97,14 @@ def _handle(
         except Exception as error:  # any error: a new component must not need a change here (ADR-0041)
             log.event_not_handled(event, intent, error)
             numbers.tried(channel, time.perf_counter() - started, error)
+            if handler:
+                pipeline.failed(handler.intent, error)
             return False
         log.event_handled(event, intent, decision, handled)
         numbers.tried(channel, time.perf_counter() - started)
         numbers.handled(channel, event, handled)
+        if handler and decision is not None:  # an event that came too late was not tried, so it shows nothing
+            pipeline.handled(handler.intent)
         return True
 
 
@@ -162,21 +168,24 @@ def run(
         numbers.start_at_zero(handler.channel, handler.outcomes)
     numbers.start_at_zero(UNKNOWN_CHANNEL, [UNKNOWN_TYPE.outcome])
     backoff = Backoff()
+    pipeline = Pipeline(handler.intent for handler in handlers.values())
     while not stop.is_set():
         numbers.progressed()
         try:
             delivery = queue.consume(INBOXES)
         except Exception as error:
             log.take_failed(error)
+            pipeline.queue_failed(error)
             numbers.progressed()
             stop.wait(backoff.next())
             continue
         numbers.progressed()
+        pipeline.queue_answered()
         if delivery is None:
             backoff.reset()
             log.no_event()
             stop.wait(IDLE_SECONDS)
-        elif _handle(delivery.event, model, order_book, handlers, numbers):
+        elif _handle(delivery.event, model, order_book, handlers, numbers, pipeline):
             _settle(queue.ack, delivery, backoff, stop, numbers)
             backoff.reset()
         else:

@@ -1,11 +1,13 @@
-"""The log lines about the Assistant itself, not about an event: what the start wired and what answers. They go where
-the others go (assistant.telemetry.log), and never hold a key, or an address with what it may carry (Q-SEC-4)."""
+"""The log lines about the Assistant itself, not about an event: what the start wired, what answers, and the state of
+each kind of input. They go where the others go (assistant.telemetry.log), and never hold a key, or an address with what
+it may carry (Q-SEC-4)."""
 
 import logging
 from typing import Any
 from urllib.parse import urlsplit
 
 from assistant.dependencies import Results
+from assistant.failures import label
 
 _logger = logging.getLogger("assistant")
 
@@ -29,6 +31,22 @@ def dependencies_checked(results: Results) -> None:
         else:
             fields = {"dependency": name, "available": False, "reason": problem}
             _logger.error("dependency_checked", extra={"assistant": fields})
+
+
+_FIX = {
+    "API_KEY_REFUSED": "Supabase refuses the API key: correct SUPABASE_API_KEY and restart",
+    "ORDER_SERVICE_UNAVAILABLE": "Supabase does not answer: check the internet connection and the Supabase status page",
+    "MODEL_UNAVAILABLE": "the model cannot be asked: start Ollama, and pull the model when it is not found",
+}
+
+
+def pipeline_state(intent: str, state: str, before: str, error: Exception | None) -> None:
+    """The state of one kind of input changed. One that is not OK is an error, with how to fix it (preorder 8.4)."""
+    if error is None:
+        _info("pipeline_state", intent=intent, state=state, before=before)
+    else:
+        fields = {"intent": intent, "state": state, "before": before, "reason": label(error), "fix": _FIX[state]}
+        _logger.error("pipeline_state", extra={"assistant": fields})
 
 
 def _info(event: str, **fields: Any) -> None:

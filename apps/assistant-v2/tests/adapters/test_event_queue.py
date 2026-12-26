@@ -182,8 +182,10 @@ def test_the_check_passes_and_takes_no_event() -> None:
 def test_the_check_of_a_queue_that_refuses_the_key_says_so() -> None:
     """Given a revoked key, when the queue is checked, then the reason names the status: protects the owner from
     looking for an outage when the key is wrong."""
-    with pytest.raises(Unavailable, match="^event queue depth: HTTP 401$"):
+    with pytest.raises(Unavailable, match="^event queue depth: HTTP 401$") as raised:
         queue_of(FakeEventQueueApi(), key="revoked").check()
+
+    assert raised.value.error_type == "event_queue.http_401"
 
 
 @pytest.mark.parametrize("body", [b"<html>Wi-Fi login</html>", b"{}", b"[]"])

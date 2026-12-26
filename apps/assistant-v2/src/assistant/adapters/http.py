@@ -15,6 +15,9 @@ from assistant.failures import Unavailable
 # an Edge Function that starts cold.
 TIMEOUT_SECONDS = 10.0
 
+# The same for a check of a service (assistant.dependencies): shorter, as a person or a monitor waits for the result.
+CHECK_TIMEOUT_SECONDS = 5.0
+
 UNAVAILABLE = frozenset({401, 403, 429, 502, 503, 504})
 
 NO_METER: Meter = NoOpMeter("assistant")

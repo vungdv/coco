@@ -175,10 +175,11 @@ def run(
 
 
 def logged(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
-    """The log lines written since the last call. The command's words and name are in none of them (Q-SEC-4)."""
+    """The log lines written since the last call, without those of tests/test_pipeline.py. The command's words and name
+    are in none of them (Q-SEC-4)."""
     out = capsys.readouterr().out
     assert "Mai" not in out and SPOKEN.data["transcript"] not in out
-    return [json.loads(line) for line in out.splitlines()]
+    return [line for line in map(json.loads, out.splitlines()) if line["event"] != "pipeline_state"]
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------

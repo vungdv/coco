@@ -1,0 +1,91 @@
+# Tests of failed-inputs.yaml. How to run them: README.md, "Change the rules and alerts". CI runs them too.
+# The Assistant's numbers reach Prometheus once a minute, and Prometheus reads them every 10 seconds: hence `0x5 1x60`.
+rule_files: [failed-inputs.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "2.7 Given an Assistant that handled nothing, then zero inputs failed, which is not the same as not known"
+    interval: 10s
+    input_series:
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="failed", reason="no usable answer", line="none"}', values: "0x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="result_unknown", line="none"}', values: "0x60" }
+    promql_expr_test:
+      - expr: bep:inputs_failed
+        eval_time: 5m
+        exp_samples:
+          - { labels: 'bep:inputs_failed{source="outcomes", channel="zalo"}', value: 0 }
+          - { labels: 'bep:inputs_failed{source="outcomes", channel="voice"}', value: 0 }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 5m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 0 }] }
+
+  - name: "2.6 Given spoken commands that failed, then result_unknown and the two errors count, and those the chef was asked to say again do not"
+    interval: 10s
+    input_series:
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="result_unknown", line="none"}', values: "0x5 1x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="assistant_error", line="none"}', values: "0x5 1x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="order_api_error", line="none"}', values: "0x5 1x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="not_found", line="none"}', values: "0x5 5x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="not_understood", line="none"}', values: "0x5 5x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="failed", reason="ambiguous", line="none"}', values: "0x5 5x60" }
+      - { series: 'bep_input_outcomes_total{channel="voice", status="not_applied", reason="no_open_order", line="none"}', values: "0x5 5x60" }
+    promql_expr_test:
+      - expr: bep:inputs_failed
+        eval_time: 2m
+        exp_samples: [{ labels: 'bep:inputs_failed{source="outcomes", channel="voice"}', value: 3 }]
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 2m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 3 }] }
+
+  - name: "2.6 Given Zalo messages and an event of an unknown type, then each with the status failed counts, whatever its reason, and no other status does"
+    interval: 10s
+    input_series:
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="failed", reason="no usable answer", line="none"}', values: "0x5 1x60" }
+      - { series: 'bep_input_outcomes_total{channel="unknown", status="failed", reason="unknown type", line="none"}', values: "0x5 1x60" }
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="done", line="order"}', values: "0x5 5x60" }
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="skipped", reason="other chat", line="none"}', values: "0x5 5x60" }
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="not_applied", reason="conflict", line="none"}', values: "0x5 5x60" }
+    promql_expr_test:
+      - expr: bep:inputs_failed
+        eval_time: 2m
+        exp_samples:
+          - { labels: 'bep:inputs_failed{source="outcomes", channel="zalo"}', value: 1 }
+          - { labels: 'bep:inputs_failed{source="outcomes", channel="unknown"}', value: 1 }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 2m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 2 }] }
+
+  - name: "4.3 Given one failure at minute 1 and another at minute 7, then each is seen once, and nothing in between"
+    interval: 10s
+    input_series:
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="failed", reason="no usable answer", line="none"}', values: "0x5 1x35 2x60" }
+    promql_expr_test:
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 2m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 1 }] }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 5m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 0 }] }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 8m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 1 }] }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 11m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 0 }] }
+
+  - name: "4.3 Given a counter that starts again from zero after the Collector restarted, then the old failures raise no new alert"
+    interval: 10s
+    input_series:
+      - { series: 'bep_input_outcomes_total{channel="zalo", status="failed", reason="no usable answer", line="none"}', values: "7x30 stale _x5 0x60" }
+    promql_expr_test:
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 7m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 0 }] }
+
+  - name: "2.6, 4.3 Given an input is given up at minute 10, then it counts as failed, and an old dead letter that is erased does not"
+    interval: 1m
+    input_series:
+      - { series: 'bep_queue_messages{queue="dead.inbox.zalo"}', values: "4x9 5x10 4x20" } # one more, later one fewer
+      - { series: 'bep_queue_messages{queue="dead.inbox.voice"}', values: "0x40" }
+      - { series: 'bep_queue_messages{queue="inbox.zalo"}', values: "9x40" } # these only wait
+    promql_expr_test:
+      - expr: bep:inputs_failed
+        eval_time: 15m
+        exp_samples:
+          - { labels: 'bep:inputs_failed{source="dead_letters", channel="zalo"}', value: 5 }
+          - { labels: 'bep:inputs_failed{source="dead_letters", channel="voice"}', value: 0 }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 9m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 0 }] }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 11m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 1 }] }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 22m, exp_samples: [{ labels: "bep:inputs_failed:increase2m", value: 0 }] }
+
+  - name: "1.4 Given an Assistant and a queue that never reported, then the number of failed inputs is not known"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="otel-collector"}', values: "1x60" }
+    promql_expr_test:
+      - { expr: "bep:inputs_failed", eval_time: 20m, exp_samples: [] }
+      - { expr: "bep:inputs_failed:increase2m", eval_time: 20m, exp_samples: [] }

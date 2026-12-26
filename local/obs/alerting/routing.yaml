@@ -10,6 +10,15 @@ contactPoints:
         type: slack
         settings:
           url: $SLACK_WEBHOOK_URL
+  # For what happens once and has no end, such as a failed input: the same channel, but no "it is over" (monitoring 4.3).
+  - orgId: 1
+    name: owner-events
+    receivers:
+      - uid: owner-events-slack
+        type: slack
+        disableResolveMessage: true
+        settings:
+          url: $SLACK_WEBHOOK_URL
 
 policies:
   - orgId: 1
@@ -18,3 +27,9 @@ policies:
     group_wait: 30s
     group_interval: 5m
     repeat_interval: 4h # the reminder time (monitoring 4.7)
+    routes:
+      - receiver: owner-events
+        object_matchers: [[kind, "=", event]]
+        group_wait: 30s
+        group_interval: 1m # soon forgets a failure that is over, so that the next one is sent as a new alert
+        repeat_interval: 5m # the reminder time of "Input failed" (monitoring 4.3)

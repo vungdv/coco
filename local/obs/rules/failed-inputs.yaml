@@ -1,0 +1,37 @@
+# How many inputs failed: those whose order is missing, or may be. A spoken command that the chef was asked to say again
+# is not one. The one place that says what counts: docs/specs/monitoring/2.design.md, "Shared rules".
+groups:
+  - name: failed-inputs
+    interval: 30s
+    rules:
+      # Two sources, told apart by the label `source`:
+      # - outcomes: a counter of the Assistant. Read it with increase().
+      # - dead_letters: how many given-up inputs the queue keeps now. It falls when one is erased after 14 days, so read
+      #   it with delta(), and never with increase(), which would take the fall for a restart.
+      - record: bep:inputs_failed
+        labels: { source: outcomes }
+        expr: |
+          sum by (channel) (
+            bep_input_outcomes_total{status="failed", channel!="voice"}
+            or
+            bep_input_outcomes_total{status="failed", channel="voice", reason!~"not_understood|not_found|ambiguous"}
+          )
+      - record: bep:inputs_failed
+        labels: { source: dead_letters }
+        expr: |
+          max by (channel) (label_replace(
+            bep_queue_messages{queue=~"dead[.]inbox[.].*"}, "channel", "$1", "queue", "dead[.]inbox[.](.*)"
+          ))
+
+      # How many failed in the last 2 minutes, for the alert. It reads the Assistant's counter itself, not the rule above:
+      # Prometheus knows that a new counter began at zero, and a rule does not. Otherwise a failure in the first minute
+      # after the stack starts would raise no alert. Both must say the same about what counts.
+      - record: bep:inputs_failed:increase2m
+        expr: |
+          round(sum(
+            increase(bep_input_outcomes_total{status="failed", channel!="voice"}[2m])
+            or
+            increase(bep_input_outcomes_total{status="failed", channel="voice", reason!~"not_understood|not_found|ambiguous"}[2m])
+            or
+            clamp_min(bep:inputs_failed{source="dead_letters"} - bep:inputs_failed{source="dead_letters"} offset 2m, 0)
+          ))

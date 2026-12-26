@@ -78,7 +78,7 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 5,
         "x": 0,
         "y": 1
       },
@@ -155,27 +155,112 @@
       "type": "stat",
       "id": 3,
       "title": "Assistant",
-      "description": "Working: it wrote a log line in the last 3 minutes, as it does whenever it asks for an input or handles one. Not working: it wrote one in the last 7 days, but not since. Not known: none in 7 days.",
+      "description": "Working: it asked for an input or was handling one in the last 3 minutes. Not working: it did so in the last 7 days, but not since. Not known: no report in 7 days.",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 5,
+        "x": 5,
         "y": 1
       },
       "targets": [
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "(sum(count_over_time({service_name=\"assistant-v2\"} | scope_name=\"assistant\" [3m])) > bool 0) or sum(count_over_time({service_name=\"assistant-v2\"} | scope_name=\"assistant\" [7d])) * 0",
+          "expr": "bep:assistant_working",
           "legendFormat": "__auto",
-          "queryType": "instant"
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6e7681",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "Not working",
+                  "index": 0
+                },
+                "1": {
+                  "text": "Working",
+                  "index": 1
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "background_solid",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "id": 15,
+      "title": "Event queue",
+      "description": "Working: Prometheus could read the queue the last time it tried, which it does every minute. Not working: it could not, so check the internet and Supabase. Not known: it has not tried, for example because the address of the queue is not set.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 10,
+        "y": 1
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "bep:queue_working",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -245,8 +330,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
+        "w": 5,
+        "x": 15,
         "y": 1
       },
       "links": [
@@ -336,8 +421,8 @@
       },
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 4,
+        "x": 20,
         "y": 1
       },
       "targets": [
@@ -453,11 +538,11 @@
       "title": "Failed inputs",
       "description": "Inputs in the chosen period whose order is missing, or may be. A spoken command that the chef was asked to say again is not counted. The table at the bottom lists each one.",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "gridPos": {
-        "h": 8,
+        "h": 4,
         "w": 4,
         "x": 0,
         "y": 6
@@ -465,13 +550,14 @@
       "targets": [
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(count_over_time({service_name=\"assistant-v2\"} |= \"event_handled\" | assistant_intent=~\"$channel\" | assistant_status=\"failed\" | assistant_reason!~\"not_understood|not_found|ambiguous\" [$__range])) or vector(0)",
+          "expr": "round(sum(increase(bep:inputs_failed{source=\"outcomes\", channel=~\"$channel\"}[$__range]) or clamp_min(delta(bep:inputs_failed{source=\"dead_letters\", channel=~\"$channel\"}[$__range]), 0)))",
           "legendFormat": "__auto",
-          "queryType": "instant"
+          "instant": true,
+          "range": false
         }
       ],
       "fieldConfig": {
@@ -518,52 +604,291 @@
       }
     },
     {
-      "type": "timeseries",
-      "id": 7,
-      "title": "In and out",
-      "description": "Zalo messages the Message channel passed on, against those the Assistant handled. The two lines should follow each other. Spoken commands have no \"passed on\" line, as the board puts them straight in the queue. Always shows both channels.",
+      "type": "stat",
+      "id": 16,
+      "title": "Orders",
+      "description": "New orders and changes to orders that the Assistant saved in the chosen period. A message that is handled again counts once.",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "gridPos": {
-        "h": 8,
-        "w": 8,
+        "h": 4,
+        "w": 5,
         "x": 4,
         "y": 6
       },
-      "interval": "1m",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "round(sum(increase(bep_input_outcomes_total{line=\"order\", channel=~\"$channel\"}[$__range])))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "id": 17,
+      "title": "Notes",
+      "description": "Messages in the chosen period that the Assistant saved as a note for staff to read, not as an order.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 9,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "round(sum(increase(bep_input_outcomes_total{line=\"note\", channel=~\"$channel\"}[$__range])) or 0 * sum(increase(bep_input_outcomes_total{channel=~\"$channel\"}[$__range])))",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "id": 18,
+      "title": "Waiting now",
+      "description": "Inputs in the queue now, with the one that is being handled. Not known: the queue cannot be read.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 14,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(bep_queue_messages{queue=~\"inbox[.]$channel\"})",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "unit": "none",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "id": 19,
+      "title": "Oldest waiting",
+      "description": "How long the oldest input in the queue has waited. Red above 10 minutes, when an alert is sent too. Not known: the queue cannot be read.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 5,
+        "x": 19,
+        "y": 6
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "max(bep:oldest_waiting_seconds{queue=~\"inbox[.]$channel\"})",
+          "legendFormat": "__auto",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "unit": "dtdhms",
+          "decimals": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "#6e7681",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0
+              },
+              {
+                "color": "red",
+                "value": 601
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "center",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 7,
+      "title": "In and out",
+      "description": "Zalo messages the Message channel passed on, against those the Assistant handled. The two lines should follow each other. A message read again after a restart counts again in both. Spoken commands have no \"passed on\" line, as the board puts them straight in the queue. Always shows both channels.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 10,
+        "x": 0,
+        "y": 10
+      },
+      "interval": "5m",
       "maxDataPoints": 48,
       "targets": [
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum(count_over_time({service_name=\"zalo-reader\"} |= \"event_put\" [$__auto])) or vector(0)",
+          "expr": "round(sum(increase(messaging_client_sent_messages_total{messaging_destination_name=\"inbox.zalo\", error_type=\"\"}[$__interval])))",
           "legendFormat": "Zalo messages passed on",
-          "queryType": "range"
+          "instant": false,
+          "range": true
         },
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "B",
-          "expr": "sum(count_over_time({service_name=\"assistant-v2\"} |= \"event_handled\" | assistant_intent=\"zalo\" [$__auto])) or vector(0)",
+          "expr": "round(sum(increase(bep_input_outcomes_total{channel=\"zalo\"}[$__interval])))",
           "legendFormat": "Zalo messages handled",
-          "queryType": "range"
+          "instant": false,
+          "range": true
         },
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "C",
-          "expr": "sum(count_over_time({service_name=\"assistant-v2\"} |= \"event_handled\" | assistant_intent=\"voice\" [$__auto])) or vector(0)",
+          "expr": "round(sum(increase(bep_input_outcomes_total{channel=\"voice\"}[$__interval])))",
           "legendFormat": "Spoken commands handled",
-          "queryType": "range"
+          "instant": false,
+          "range": true
         }
       ],
       "fieldConfig": {
@@ -585,7 +910,8 @@
               "group": "A"
             },
             "axisSoftMin": 0
-          }
+          },
+          "noValue": "Not known"
         },
         "overrides": []
       },
@@ -607,27 +933,28 @@
       "title": "Handled by outcome",
       "description": "Handled inputs by what became of them. done: saved as an order or a note. not_an_order: nothing to save. not_applied: a change with no open order, or a message already saved with other content. skipped: not from a chat that takes orders, or with no sender. failed: no order was made, or the chef was asked to say it again.",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 12,
-        "y": 6
+        "w": 10,
+        "x": 10,
+        "y": 10
       },
-      "interval": "1m",
+      "interval": "5m",
       "maxDataPoints": 48,
       "targets": [
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (assistant_status) (count_over_time({service_name=\"assistant-v2\"} |= \"event_handled\" | assistant_intent=~\"$channel\" [$__auto]))",
-          "legendFormat": "{{assistant_status}}",
-          "queryType": "range"
+          "expr": "round(sum by (status) (increase(bep_input_outcomes_total{channel=~\"$channel\"}[$__interval])))",
+          "legendFormat": "{{status}}",
+          "instant": false,
+          "range": true
         }
       ],
       "fieldConfig": {
@@ -650,7 +977,7 @@
             },
             "axisSoftMin": 0
           },
-          "noValue": "None found in this period"
+          "noValue": "Not known"
         },
         "overrides": [
           {
@@ -755,7 +1082,7 @@
         "h": 8,
         "w": 4,
         "x": 20,
-        "y": 6
+        "y": 10
       },
       "targets": [
         {
@@ -806,37 +1133,307 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 14
+        "y": 18
       },
       "panels": []
+    },
+    {
+      "type": "stat",
+      "id": 20,
+      "title": "Intake target",
+      "description": "The share of Zalo messages handled within 10 minutes of being written, over the last 30 days whatever period is chosen, against the target. A failure that is told in time meets it. It also counts messages written while the Assistant was stopped. Messages handled a second time are left out.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 6,
+        "x": 0,
+        "y": 19
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "sum(increase(bep_input_duration_seconds_bucket{channel=\"zalo\", status=~\"done|failed\", line!=\"replay\", le=\"600.0\"}[$__range])) / sum(increase(bep_input_duration_seconds_count{channel=\"zalo\", status=~\"done|failed\", line!=\"replay\"}[$__range]))",
+          "legendFormat": "In time",
+          "instant": true,
+          "range": false
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "vector(0.99)",
+          "legendFormat": "Target",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "Not known",
+          "unit": "percentunit",
+          "decimals": 1,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.99
+              }
+            ]
+          },
+          "mappings": [
+            {
+              "type": "special",
+              "options": {
+                "match": "nan",
+                "result": {
+                  "text": "No messages",
+                  "color": "#6e7681",
+                  "index": 0
+                }
+              }
+            }
+          ]
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Target"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "text"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value_and_name",
+        "justifyMode": "center",
+        "orientation": "horizontal"
+      },
+      "timeFrom": "30d"
+    },
+    {
+      "type": "timeseries",
+      "id": 21,
+      "title": "Time from written to handled",
+      "description": "From when an input was written to its outcome: the middle one, and the one that 95 of 100 are faster than. Messages handled a second time are left out. It also grows when the Assistant was stopped. A value is worked out from ranges, so it is close, not exact.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 9,
+        "x": 6,
+        "y": 19
+      },
+      "interval": "5m",
+      "maxDataPoints": 48,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (channel, le) (increase(bep_input_duration_seconds_bucket{line!=\"replay\", channel=~\"$channel\"}[$__interval])))",
+          "legendFormat": "{{channel}}, median",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (channel, le) (increase(bep_input_duration_seconds_bucket{line!=\"replay\", channel=~\"$channel\"}[$__interval])))",
+          "legendFormat": "{{channel}}, 95th percentile",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "pointSize": 6
+          },
+          "noValue": "None in this period"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 22,
+      "title": "Time per step",
+      "description": "How long the calls behind an input take, for both channels: 95 of 100 are faster. Model: each call to the language model. Order book: each call to it, but never shown above 10 seconds. The link shows the single model calls.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 9,
+        "x": 15,
+        "y": 19
+      },
+      "interval": "5m",
+      "maxDataPoints": 48,
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le) (increase(gen_ai_client_operation_duration_seconds_bucket{job=\"assistant-v2\", gen_ai_operation_name=\"chat\"}[$__interval])))",
+          "legendFormat": "Language model",
+          "instant": false,
+          "range": true
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (increase(http_client_request_duration_seconds_bucket{job=\"assistant-v2\", url_template=\"/functions/v1/orders\"}[$__interval])))",
+          "legendFormat": "Order book",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "showPoints": "always",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0,
+            "pointSize": 6
+          },
+          "noValue": "None in this period"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "links": [
+        {
+          "title": "Model calls, errors and tokens",
+          "url": "/d/ai-observability",
+          "targetBlank": false
+        }
+      ]
     },
     {
       "type": "timeseries",
       "id": 10,
       "title": "Failed tries by cause",
-      "description": "Attempts that did not work. The input is tried again, so these are not failed inputs. The link shows the model's own calls and errors.",
+      "description": "Attempts that did not work, by the part and what went wrong. The input is tried again, so these are not failed inputs. The first failure of a new kind can be missing here: look in the log. The link shows the model's own calls and errors.",
       "datasource": {
-        "type": "loki",
-        "uid": "loki"
+        "type": "prometheus",
+        "uid": "prometheus"
       },
       "gridPos": {
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 15
+        "y": 27
       },
-      "interval": "1m",
+      "interval": "5m",
       "maxDataPoints": 48,
       "targets": [
         {
           "datasource": {
-            "type": "loki",
-            "uid": "loki"
+            "type": "prometheus",
+            "uid": "prometheus"
           },
           "refId": "A",
-          "expr": "sum by (assistant_error, assistant_reason) (count_over_time({service_name=\"assistant-v2\"} |= \"event_not_handled\" | assistant_intent=~\"$channel\" [$__auto]))",
-          "legendFormat": "{{assistant_error}} {{assistant_reason}}",
-          "queryType": "range"
+          "expr": "round(sum by (error_type) (increase(messaging_process_duration_seconds_count{error_type!=\"\", messaging_destination_name=~\"(inbox[.])?$channel\"}[$__interval])))",
+          "legendFormat": "{{error_type}}",
+          "instant": false,
+          "range": true
         }
       ],
       "fieldConfig": {
@@ -895,7 +1492,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 15
+        "y": 27
       },
       "interval": "1m",
       "maxDataPoints": 48,
@@ -960,7 +1557,7 @@
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 23
+        "y": 35
       },
       "targets": [
         {

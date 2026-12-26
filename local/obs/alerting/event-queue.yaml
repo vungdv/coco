@@ -1,0 +1,39 @@
+# The alert about inputs that wait too long. Why each value: docs/specs/monitoring/2.design.md, "Alerts" and "Tuning
+# values". The text is fixed: it never holds a customer's words or names (monitoring 5.1).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: event-queue
+    folder: Bep
+    interval: 1m
+    rules:
+      - uid: orders-are-waiting
+        title: Orders are waiting
+        condition: too_long
+        data:
+          - refId: waiting
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model: { refId: waiting, expr: "bep:orders_waiting", instant: true, range: false }
+          - refId: too_long
+            datasourceUid: __expr__
+            model:
+              refId: too_long
+              type: threshold
+              expression: waiting
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 0s # the rule waits for the waiting limit itself
+        # The rule has no result just after a read of the queue failed: the orders still wait then.
+        noDataState: KeepLast
+        execErrState: KeepLast
+        annotations:
+          __dashboardUid__: order-pipeline # links the alert to the tile "Oldest waiting"
+          __panelId__: "19"
+          summary: Orders have waited for more than 10 minutes, or the event queue cannot be reached.
+          description: |-
+            What it means: the Assistant gets nothing done, or nothing can be put in the queue or taken from it. No order is lost yet.
+            What to do: look at the first row of the dashboard, and mend the part that is not working.
+            - Event queue not working: check the internet and Supabase.
+            - Every part working: look at "Failed tries by cause".
+          runbook_url: https://github.com/vungdv/coco/blob/main/local/obs/README.md#orders-are-waiting

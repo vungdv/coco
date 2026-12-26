@@ -120,11 +120,12 @@ jobs:
     if: needs.changes.outputs.monitoring == 'true'
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: local/obs } }
+    env: { EVENT_QUEUE_SUPABASE_URL: "", EVENT_QUEUE_API_KEY: "" } # the stack needs both set, but they may be empty
     steps:
       - uses: actions/checkout@v4
       # promtool comes with Prometheus, so the version that checks the rules is the one that runs them.
       - run: docker compose run --rm --no-deps --entrypoint promtool prometheus check config /etc/prometheus/prometheus.yaml
-      - run: docker compose run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/rules/message-channel.test.yaml
+      - run: docker compose run --rm --no-deps --entrypoint sh prometheus -c 'promtool test rules /etc/prometheus/rules/*.test.yaml'
 
   chaos-zalo-reader:
     needs: changes

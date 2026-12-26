@@ -1,0 +1,36 @@
+# The alert about a part that monitoring has no report about. It raises one alert for each part.
+# Why each value: docs/specs/monitoring/2.design.md, "Alerts" and "Tuning values". The text holds only the part's name.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: not-known
+    folder: Bep
+    interval: 1m
+    rules:
+      - uid: not-known
+        title: Not known
+        condition: missing
+        data:
+          - refId: not_known
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model: { refId: not_known, expr: "bep:part_not_known", instant: true, range: false }
+          - refId: missing
+            datasourceUid: __expr__
+            model:
+              refId: missing
+              type: threshold
+              expression: not_known
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 5m # the alert delay
+        noDataState: KeepLast
+        execErrState: KeepLast
+        annotations:
+          __dashboardUid__: order-pipeline # links the alert to the dashboard's first row
+          __panelId__: "1"
+          summary: "Monitoring knows nothing about this part: {{ $labels.part }}."
+          description: |-
+            What it means: the part may work or not. If it stops, no other alert will say so.
+            What to do: check that the part runs, and that it sends its numbers.
+          runbook_url: https://github.com/vungdv/coco/blob/main/local/obs/README.md#not-known

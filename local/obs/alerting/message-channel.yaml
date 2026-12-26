@@ -24,7 +24,7 @@ groups:
               expression: working
               conditions: [{ evaluator: { type: lt, params: [1] } }]
         for: 5m # the alert delay
-        # Not known has its own alert (task 6), and a stopped Prometheus is noticed from outside (task 8). Neither says
+        # Not known has its own alert (not-known.yaml), and a stopped Prometheus is noticed from outside (task 8). Neither says
         # that the channel stopped, or that it works again.
         noDataState: KeepLast
         execErrState: KeepLast

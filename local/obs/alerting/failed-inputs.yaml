@@ -1,0 +1,40 @@
+# The alert about failed inputs. It is an event, not a lasting problem: it clears after 2 minutes, while the order is
+# still missing. So it goes to its own contact point, which never says "it is over" (routing.yaml).
+# Why each value: docs/specs/monitoring/2.design.md, "Alerts" and "Tuning values". The text holds only a number.
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: failed-inputs
+    folder: Bep
+    interval: 1m
+    rules:
+      - uid: input-failed
+        title: Input failed
+        condition: more
+        labels: { kind: event } # routing.yaml sends it to owner-events
+        data:
+          - refId: failed
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 300, to: 0 }
+            model: { refId: failed, expr: "bep:inputs_failed:increase2m", instant: true, range: false }
+          - refId: more
+            datasourceUid: __expr__
+            model:
+              refId: more
+              type: threshold
+              expression: failed
+              conditions: [{ evaluator: { type: gt, params: [0] } }]
+        for: 0s
+        # Unlike the other alerts, it does not keep its state: it would then repeat "1 failed" for as long as Prometheus
+        # is away. Its end is never told, so ending it says nothing false.
+        noDataState: OK
+        execErrState: OK
+        annotations:
+          __dashboardUid__: order-pipeline # links the alert to the number "Failed inputs"
+          __panelId__: "6"
+          summary: "Inputs that failed in the last 2 minutes: {{ $values.failed.Value }}. An order is missing, or may be."
+          description: |-
+            What it means: a message or a spoken command was not saved as an order.
+            What to do: find each one in the table "Failed inputs" at the bottom of the dashboard. Look in the order book first, and add the order by hand only if it is not there.
+          runbook_url: https://github.com/vungdv/coco/blob/main/local/obs/README.md#input-failed

@@ -1,0 +1,16 @@
+# Which part does monitoring know nothing about? For the alert "Not known": 1 when the part's rule has no result, else 0.
+# The order book and the model are left out: they are not known whenever the Assistant is stopped, which has its own
+# alert (docs/specs/monitoring/2.design.md, "Alerts").
+groups:
+  - name: not-known
+    interval: 30s
+    rules:
+      - record: bep:part_not_known
+        labels: { part: Message channel }
+        expr: bep:channel_working * 0 or absent(bep:channel_working)
+      - record: bep:part_not_known
+        labels: { part: Assistant }
+        expr: bep:assistant_working * 0 or absent(bep:assistant_working)
+      - record: bep:part_not_known
+        labels: { part: Event queue }
+        expr: bep:queue_working * 0 or absent(bep:queue_working)

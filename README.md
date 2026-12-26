@@ -49,7 +49,7 @@ CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the checks of e
 3. Add staff to the restaurant ([restaurants](docs/specs/restaurants/2.design.md#setting-up-a-restaurant)). The running shop is the first restaurant, id `00000000-0000-0000-0000-000000000001`. A new restaurant is one row in `restaurants`; then add its people and its key as below.
    - Invite the person (Auth dashboard or admin API). They get an invitation link and choose a password.
    - Make them a member, in the SQL editor: `insert into restaurant_members (user_id, restaurant_id) values ('<their user id>', '00000000-0000-0000-0000-000000000001');`. Membership is what lets them see and change orders. Delete the row to take their access away; it ends on their next request.
-4. Create an API key for the Assistant, and a second one for the Zalo reader, named for it.
+4. Create an API key for the Assistant, and a second one for the Zalo reader, named for it. [Monitoring](local/obs/README.md#read-the-event-queue) has a third one.
    - In the SQL editor, insert `encode(sha256('<secret>'::bytea),'hex')` into `api_keys.key_hash`, and set `restaurant_id` to the restaurant the key acts for (required).
    - Check the key: `curl -X POST $URL/functions/v1/orders -H "x-api-key: <secret>" -d '{"customer_name":"A","quantity":2,"delivery_date":"2026-11-22"}'`.
    - The [Order API contract](supabase/functions/orders/openapi.yaml) lists every op and response.

@@ -1,4 +1,4 @@
-# Scrapes the Collector for the apps' metrics. Tempo pushes its own.
+# Reads the apps' metrics from the Collector, and the queue's from Supabase. Tempo pushes its own.
 scrape_configs:
   - job_name: otel-collector
     scrape_interval: 10s
@@ -6,7 +6,26 @@ scrape_configs:
     static_configs:
       - targets: ["otel-collector:8889"]
 
-rule_files: [rules/message-channel.yaml] # the shared rules, tested by rules/message-channel.test.yaml
+  # How much waits in the event queue (ADR-0042). The address and the key come from .env, through compose.yaml. With no
+  # address there is no target, so nothing is read and the queue is "Not known".
+  - job_name: event-queue
+    scrape_interval: 60s
+    metrics_path: /functions/v1/event-queue/metrics
+    http_headers:
+      x-api-key: { files: [/run/secrets/event_queue_api_key] }
+    file_sd_configs:
+      - files: [targets/event-queue.yaml]
+    relabel_configs: # the address is a URL, as in the apps' settings: split it into its scheme and its host
+      - { source_labels: [__address__], regex: "(https?)://.+", target_label: __scheme__, replacement: "$1" }
+      - { source_labels: [__address__], regex: "https?://([^/]+)/?", target_label: __address__, replacement: "$1" }
+
+# The shared rules. Each file is tested by the .test.yaml file beside it.
+rule_files:
+  - rules/message-channel.yaml
+  - rules/assistant.yaml
+  - rules/event-queue.yaml
+  - rules/failed-inputs.yaml
+  - rules/not-known.yaml
 
 storage:
   tsdb:

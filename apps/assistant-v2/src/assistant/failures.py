@@ -22,3 +22,9 @@ class Unavailable(Failure):
 
 class InvalidEvent(Failure):
     """This event can never work: it is refused in the same way each time."""
+
+
+def label(error: Exception) -> str:
+    """What to log or answer about an error: the fixed reason of a failure the Assistant made itself, else the error's
+    type. Never another error's message, which may quote a customer's words or a key."""
+    return error.reason if isinstance(error, Failure) else type(error).__name__

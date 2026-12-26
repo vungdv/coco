@@ -33,6 +33,8 @@ class FakeEventQueueApi:
         self.requests.append(request)
         if request.headers.get("x-api-key") != API_KEY:
             return httpx2.Response(401, json={"title": "Unauthorized", "status": 401})
+        if request.url.path == "/functions/v1/event-queue/depth":
+            return httpx2.Response(200, json={"depth": len(self.queues.get(request.url.params["queue"], []))})
         body = json.loads(request.content)
         match request.url.path:
             case "/functions/v1/event-queue/consume":

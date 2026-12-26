@@ -25,6 +25,13 @@ COMMAND = TextPart('{"tool": "kitchen_command", "customer": "Mai", "op": "total"
 ORDER = {"id": "o1", "customer_id": "zalo:42", "delivery_date": "2026-12-22", "quantity": 2}
 
 
+class Answers:
+    """A system that answers its check."""
+
+    def check(self) -> None:
+        pass
+
+
 # --- main scenario ----------------------------------------------------------------------------------------------------
 
 
@@ -69,6 +76,7 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     monkeypatch.delenv("PYDANTIC_AI_NO_VERSION_CHECK")
     monkeypatch.delenv("DO_NOT_TRACK", raising=False)
     assert version_check_enabled()
+    monkeypatch.setattr(cli, "model_check_from_env", lambda: Answers())
     monkeypatch.setattr(cli, "ollama_model", lambda *args: FunctionModel(answer))
     monkeypatch.setattr(cli, "queue_from_env", lambda meter: EventQueueClient(SUPABASE_URL, API_KEY, http=api.client()))
     order_book = OrderBookClient(SUPABASE_URL, API_KEY, http=httpx2.Client(transport=httpx2.MockTransport(order_api)))
@@ -82,13 +90,13 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
     assert not version_check_enabled()
     out = capfd.readouterr().out
     assert "Mai" not in out
-    voice_line, zalo_line = [json.loads(line) for line in out.splitlines()]
+    voice_line, zalo_line = [line for line in map(json.loads, out.splitlines()) if line["event"] == "event_handled"]
     assert (voice_line["key"], voice_line["intent"], voice_line["status"]) == (spoken["id"], "voice", "done")
     assert voice_line["line"] == {"result": "stored", "op": "set", "date": "2026-12-21", "total": 4}
     assert voice_line["answered"] is True
     assert (zalo_line["key"], zalo_line["intent"], zalo_line["status"]) == (message["id"], "zalo", "done")
     assert zalo_line["line"] == {"result": "stored", "op": "add", "date": "2026-12-22", "total": 2}
-    assert [r.method for r in called] == ["POST", "GET", "POST"]
+    assert [r.method for r in called] == ["GET", "POST", "GET", "POST"]  # the first is the check at the start
     assert api.queues["inbox.voice"] == api.queues["inbox.zalo"] == []
     [answer_row] = api.queues[spoken["replyto"]]
     assert answer_row["event"]["subject"] == spoken["id"]

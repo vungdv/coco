@@ -162,3 +162,35 @@ def test_a_queue_that_gives_no_answer_is_unavailable(error: type[httpx2.Transpor
 
     with pytest.raises(Unavailable, match=rf"^event queue consume: {error.__name__}$"):
         EventQueueClient(SUPABASE_URL, API_KEY, http=http).consume(["inbox.zalo"])
+
+
+# --- the check of assistant.dependencies ------------------------------------------------------------------------------
+
+
+def test_the_check_passes_and_takes_no_event() -> None:
+    """Given an event waiting, when the queue is checked, then it passes and the event is still ready: protects an
+    event from being held by a check for the length of a lease."""
+    api = FakeEventQueueApi()
+    api.publish("inbox.zalo", EVENT)
+
+    queue_of(api).check()
+
+    assert [(r.method, r.url.path) for r in api.requests] == [("GET", "/functions/v1/event-queue/depth")]
+    assert api.queues["inbox.zalo"][0]["lease"] is None
+
+
+def test_the_check_of_a_queue_that_refuses_the_key_says_so() -> None:
+    """Given a revoked key, when the queue is checked, then the reason names the status: protects the owner from
+    looking for an outage when the key is wrong."""
+    with pytest.raises(Unavailable, match="^event queue depth: HTTP 401$"):
+        queue_of(FakeEventQueueApi(), key="revoked").check()
+
+
+@pytest.mark.parametrize("body", [b"<html>Wi-Fi login</html>", b"{}", b"[]"])
+def test_the_check_does_not_take_another_servers_answer_for_the_queues(body: bytes) -> None:
+    """Given a login page of a Wi-Fi network that answers 200, when the queue is checked, then it fails: protects
+    against a start that says all is well when nothing reaches Supabase."""
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda request: httpx2.Response(200, content=body)))
+
+    with pytest.raises(QueueError, match="an answer that is not a depth"):
+        EventQueueClient(SUPABASE_URL, API_KEY, http=http).check()

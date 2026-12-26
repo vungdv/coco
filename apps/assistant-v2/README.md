@@ -25,7 +25,7 @@ uv run assistant
 # ...
 ```
 
-It takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it writes [one log line](#find-what-was-not-saved): the event's key, the decision and what became of it. Then it removes the event from the queue. When no event is waiting, it logs `no_event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
+First it logs [what it runs with and what answers](#read-the-start). It then takes the events of `inbox.voice`, then those of `inbox.zalo`, through the [Event Queue API](../../supabase/functions/event-queue/openapi.yaml). For each one it writes [one log line](#find-what-was-not-saved): the event's key, the decision and what became of it. Then it removes the event from the queue. When no event is waiting, it logs `no_event` and asks again a second later. Ctrl+C, closing the terminal or `kill` stops it after the event in hand, so that event is removed first; a second Ctrl+C stops it at once. While a spoken command waits, no Zalo message is taken.
 
 **Run one Assistant per restaurant**, and never the first assistant beside it: both take events from the same inboxes. To try a change, use a local Supabase, or a test restaurant with its own key.
 
@@ -77,6 +77,28 @@ An event of any other type gets no usable answer, and the model is not asked abo
 
 To use another address or model, set `OLLAMA_URL` or `OLLAMA_MODEL`. To hide the library's banner, set `PYDANTIC_AI_NO_BANNER=1`. The command turns off the library's check for a newer version, so the Assistant calls only the model, Supabase and the telemetry address.
 
+### Read the start
+
+The first lines say what the Assistant runs with: the Supabase project, the limits, and the model of each kind of event. Then comes one `dependency_checked` line for each system it needs:
+
+```bash
+# {"time": "...", "level": "INFO", "event": "wired", "supabase": "<project>.supabase.co", "limits": {...}}
+# {"time": "...", "level": "INFO", "event": "intent_wired", "intent": "zalo", "intent_version": 1, "provider": "ollama", "model": "qwen2.5:7b-instruct"}
+# {"time": "...", "level": "INFO", "event": "dependency_checked", "dependency": "event_queue", "available": true}
+# {"time": "...", "level": "ERROR", "event": "dependency_checked", "dependency": "model", "available": false, "reason": "model: not found"}
+```
+
+A system that does not answer is an `ERROR` line. The Assistant starts all the same, and events wait until it is mended. The checks save no order and take no event. When a system hangs, they take 10 seconds.
+
+| `reason` | Do this |
+|---|---|
+| `event queue depth: HTTP 401`, `order book: HTTP 401`, `UnicodeEncodeError` | Check `SUPABASE_API_KEY`, and restart. `UnicodeEncodeError` means that the key was pasted with a character it cannot have, such as a curly quote |
+| `event queue depth: HTTP 404`, `order book: HTTP 404` | Check `SUPABASE_URL`. If it is right, the function is not deployed |
+| `event queue depth: ...` or `order book: ...`, anything else | Check the internet connection and the Supabase status page |
+| `model: not found` | `ollama pull` the model in `OLLAMA_MODEL` |
+| `model: ConnectError` | Start Ollama |
+| `no result within 10 s` | That system hangs. Check the internet connection for Supabase, and restart Ollama for `model` |
+
 ### Find what was not saved
 
 The log is one JSON object per line on stdout. It holds keys, labels and numbers, never a customer's words or name, so it can be kept in a file. A `no_event` line comes every second while the queue is empty, so an idle day adds about 8 MB. To list the events that made no line in the order book, and why, with [jq](https://jqlang.org):
@@ -101,7 +123,7 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 | Gap | What the shop sees | Until then | Task |
 |---|---|---|---|
 | It never gives up on an event | An event that fails each time, such as one the order book refuses, is tried about once a minute, and those behind it wait | Look for `event_not_handled` in the log now and then | 8 |
-| No start check, no state log, no health check | It starts even when the key or the model is wrong, and then only its log shows that nothing works | Read the first lines it prints | 9 |
+| No state log, no health check | After the start, only `event_not_handled` in the log shows that nothing works | Look for it in the log now and then | 9 |
 | It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
 | Only the local model | Needs Ollama and the model on the shop's computer | | 11 |
 

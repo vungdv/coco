@@ -14,7 +14,14 @@ from opentelemetry.metrics import Meter
 from opentelemetry.trace import SpanKind, StatusCode
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-from assistant.adapters.http import NO_METER, TIMEOUT_SECONDS, UNAVAILABLE, TimedHttp, no_answer_is_unavailable
+from assistant.adapters.http import (
+    CHECK_TIMEOUT_SECONDS,
+    NO_METER,
+    TIMEOUT_SECONDS,
+    UNAVAILABLE,
+    TimedHttp,
+    no_answer_is_unavailable,
+)
 from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.order_book import AppliedLine, OpenOrder, OrderLine
 
@@ -27,7 +34,8 @@ class OrderBookClient:
     def __init__(
         self, supabase_url: str, api_key: str, *, http: httpx2.Client | None = None, meter: Meter = NO_METER
     ) -> None:
-        self._http = TimedHttp(http or httpx2.Client(timeout=TIMEOUT_SECONDS), meter)
+        self._untimed = http or httpx2.Client(timeout=TIMEOUT_SECONDS)
+        self._http = TimedHttp(self._untimed, meter)
         self._url = f"{supabase_url.rstrip('/')}{PATH}"
         self._api_key = api_key
 
@@ -36,6 +44,19 @@ class OrderBookClient:
 
     def open_orders(self, customer_id: str, from_day: dt.date, as_of: dt.datetime) -> list[OpenOrder]:
         return listed(self._call("GET", params=query(customer_id, from_day, as_of)))
+
+    def check(self) -> None:
+        """Read the open orders of a customer who does not exist (assistant.dependencies), which changes no order. The
+        answer also proves the API key, and that the database answers. It is no work on an event, so it has no span,
+        and is not timed with the calls that are."""
+        with no_answer_is_unavailable("order book", "order_book"):
+            r = self._untimed.get(
+                self._url,
+                params={"customer_id": "health-check", "from": "2000-01-01"},
+                headers={"x-api-key": self._api_key},
+                timeout=CHECK_TIMEOUT_SECONDS,
+            )
+        listed(r)
 
     def _call(self, method: str, **request: Any) -> httpx2.Response:
         # The names of the OpenTelemetry semantic conventions for an HTTP client span. `url.full` has no query: the

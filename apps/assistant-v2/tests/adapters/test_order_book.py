@@ -278,3 +278,29 @@ def test_a_read_answered_with_something_else_raises_an_order_book_error(body: di
         FakeOrderApi(200, body).client().open_orders(
             "zalo:42", date(2026, 12, 22), datetime.fromisoformat("2026-12-22T09:30:00+07:00")
         )
+
+
+# --- the check of assistant.dependencies ------------------------------------------------------------------------------
+
+
+def test_the_check_reads_and_never_writes() -> None:
+    """Given an order book that works, when it is checked, then one read with the key is sent, as the contract asks for
+    it: protects the board from an order that a check made."""
+    api = FakeOrderApi(200, {"orders": []})
+
+    api.client().check()
+
+    [request] = api.requests
+    assert (request.method, request.url.path) == ("GET", "/functions/v1/orders")
+    assert request.headers["x-api-key"] == API_KEY
+    assert set(request.url.params) == {"customer_id", "from"}
+
+
+@pytest.mark.parametrize("status", [401, 404, 500, 503])
+def test_the_check_of_an_order_book_that_fails_gives_the_status_only(status: int) -> None:
+    """Given an order book that refuses the key, is not deployed or is down, when it is checked, then the reason is the
+    status and quotes nothing: protects the owner from guessing, and the log from what the answer says."""
+    with pytest.raises(Failure) as raised:
+        FakeOrderApi(status, problem(status)).client().check()
+
+    assert raised.value.reason == f"order book: HTTP {status}"

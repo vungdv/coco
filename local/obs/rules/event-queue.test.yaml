@@ -1,0 +1,104 @@
+# Tests of event-queue.yaml. How to run them: README.md, "Change the rules and alerts". CI runs them too.
+# Time starts at 0 here, so an event stored at minute 10 has the time 600.
+rule_files: [event-queue.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "1.1, 2.5 Given a queue that answers and is empty, then it works, and nothing has waited"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="event-queue", instance="a"}', values: "1x60" }
+      - { series: 'bep_queue_messages{job="event-queue", queue="inbox.zalo"}', values: "0x60" }
+      - { series: 'bep_queue_messages{job="event-queue", queue="inbox.voice"}', values: "0x60" }
+    promql_expr_test:
+      - { expr: "bep:queue_working", eval_time: 30m, exp_samples: [{ labels: "bep:queue_working", value: 1 }] }
+      - expr: bep:oldest_waiting_seconds
+        eval_time: 30m
+        exp_samples:
+          - { labels: 'bep:oldest_waiting_seconds{queue="inbox.zalo"}', value: 0 }
+          - { labels: 'bep:oldest_waiting_seconds{queue="inbox.voice"}', value: 0 }
+      - { expr: "bep:orders_waiting", eval_time: 30m, exp_samples: [{ labels: "bep:orders_waiting", value: 0 }] }
+
+  - name: "2.5, 4.4 Given a Zalo message stored at minute 10 that nobody handles, then its age grows and orders wait after 10 minutes"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="event-queue"}', values: "1x60" }
+      - { series: 'bep_queue_messages{queue="inbox.zalo"}', values: "0x9 1x50" }
+      - { series: 'bep_queue_messages{queue="inbox.voice"}', values: "0x60" }
+      - { series: 'bep_queue_oldest_message_time_seconds{queue="inbox.zalo"}', values: "_x9 600x50" }
+    promql_expr_test:
+      - expr: bep:oldest_waiting_seconds
+        eval_time: 15m
+        exp_samples:
+          - { labels: 'bep:oldest_waiting_seconds{queue="inbox.zalo"}', value: 300 }
+          - { labels: 'bep:oldest_waiting_seconds{queue="inbox.voice"}', value: 0 }
+      # At the limit it is not too long yet. One evaluation later it is.
+      - { expr: "bep:orders_waiting", eval_time: 20m, exp_samples: [{ labels: "bep:orders_waiting", value: 0 }] }
+      - { expr: "bep:orders_waiting", eval_time: 20m30s, exp_samples: [{ labels: "bep:orders_waiting", value: 1 }] }
+
+  - name: "4.8 Given the message that waited is handled at minute 30, then no order waits any more"
+    interval: 1m
+    input_series:
+      - { series: 'bep_queue_messages{queue="inbox.zalo"}', values: "1x29 0x30" }
+      - { series: 'bep_queue_oldest_message_time_seconds{queue="inbox.zalo"}', values: "0x29 stale" }
+    promql_expr_test:
+      - { expr: "bep:orders_waiting", eval_time: 29m, exp_samples: [{ labels: "bep:orders_waiting", value: 1 }] }
+      - { expr: "bep:orders_waiting", eval_time: 31m, exp_samples: [{ labels: "bep:orders_waiting", value: 0 }] }
+
+  - name: "2.5 Given a dead letter 10 days old and empty inboxes, then nothing waits"
+    interval: 1h
+    input_series:
+      - { series: 'bep_queue_messages{queue="inbox.zalo"}', values: "0x250" }
+      - { series: 'bep_queue_messages{queue="dead.inbox.zalo"}', values: "1x250" }
+      - { series: 'bep_queue_oldest_message_time_seconds{queue="dead.inbox.zalo"}', values: "0x250" }
+    promql_expr_test:
+      - expr: bep:oldest_waiting_seconds
+        eval_time: 10d
+        exp_samples: [{ labels: 'bep:oldest_waiting_seconds{queue="inbox.zalo"}', value: 0 }]
+      - { expr: "bep:orders_waiting", eval_time: 10d, exp_samples: [{ labels: "bep:orders_waiting", value: 0 }] }
+
+  - name: "2.5 Given a message whose time is a little ahead of this computer's clock, then it has waited 0, never less"
+    interval: 1m
+    input_series:
+      - { series: 'bep_queue_messages{queue="inbox.zalo"}', values: "1x10" }
+      - { series: 'bep_queue_oldest_message_time_seconds{queue="inbox.zalo"}', values: "305x10" }
+    promql_expr_test:
+      - expr: bep:oldest_waiting_seconds
+        eval_time: 5m
+        exp_samples: [{ labels: 'bep:oldest_waiting_seconds{queue="inbox.zalo"}', value: 0 }]
+
+  - name: "1.1, 4.4 Given every read fails from minute 20, then the queue does not work, the age is unknown and not zero, and orders wait 10 minutes later"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="event-queue"}', values: "1x19 0x40" }
+      - { series: 'bep_queue_messages{queue="inbox.zalo"}', values: "0x19 stale" }
+    promql_expr_test:
+      - { expr: "bep:queue_working", eval_time: 21m, exp_samples: [{ labels: "bep:queue_working", value: 0 }] }
+      - { expr: "bep:oldest_waiting_seconds", eval_time: 21m, exp_samples: [] }
+      # Not 0: that would end an alert that fired before the reads failed.
+      - { expr: "bep:orders_waiting", eval_time: 29m, exp_samples: [] }
+      - { expr: "bep:orders_waiting", eval_time: 30m, exp_samples: [{ labels: "bep:orders_waiting", value: 1 }] }
+
+  - name: "4.4 Given one read in five works, then the queue is not out of reach"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="event-queue"}', values: "1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0" }
+    promql_expr_test:
+      - { expr: "bep:orders_waiting", eval_time: 29m, exp_samples: [] }
+
+  - name: "4.4 Given a stack that started with no internet, then orders wait only after 10 minutes, not at the first failed read"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="event-queue"}', values: "0x30" }
+    promql_expr_test:
+      - { expr: "bep:orders_waiting", eval_time: 5m, exp_samples: [] }
+      - { expr: "bep:orders_waiting", eval_time: 11m, exp_samples: [{ labels: "bep:orders_waiting", value: 1 }] }
+
+  - name: "1.4 Given a stack with no address for the queue, then nothing is known about it"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="otel-collector"}', values: "1x60" }
+    promql_expr_test:
+      - { expr: "bep:queue_working", eval_time: 20m, exp_samples: [] }
+      - { expr: "bep:oldest_waiting_seconds", eval_time: 20m, exp_samples: [] }
+      - { expr: "bep:orders_waiting", eval_time: 20m, exp_samples: [] }

@@ -34,11 +34,15 @@ services:
       - "--enable-feature=exemplar-storage" # links a metric to an example trace
       # Counts the first run of a new series too: Prometheus records a zero at the time the series started.
       - "--enable-feature=created-timestamp-zero-ingestion"
-      - "--storage.tsdb.retention.time=7d"
+      - "--storage.tsdb.retention.time=35d" # the intake objective covers 30 days
     volumes:
       - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
       - ./rules:/etc/prometheus/rules:ro
       - prometheus-data:/prometheus
+    configs:
+      - { source: event-queue-target, target: /etc/prometheus/targets/event-queue.yaml }
+    secrets: # only the user that Prometheus runs as, nobody, may read the key (ADR-0042)
+      - { source: event_queue_api_key, uid: "65534", gid: "65534", mode: 0400 }
 
   grafana:
     image: grafana/grafana:13.2.1
@@ -56,6 +60,14 @@ services:
     ports:
       - "127.0.0.1:3000:3000"
     depends_on: [tempo, loki, prometheus]
+
+# Where Prometheus reads the queue's numbers, and its key. Both come from .env, and both may be empty.
+configs:
+  event-queue-target:
+    content: |
+      - targets: [${EVENT_QUEUE_SUPABASE_URL?add it to local/obs/.env, as .env.example shows. It may be empty}]
+secrets:
+  event_queue_api_key: { environment: EVENT_QUEUE_API_KEY }
 
 volumes:
   tempo-data:

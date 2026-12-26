@@ -1,0 +1,61 @@
+# Tests of assistant.yaml. How to run them: README.md, "Change the rules and alerts". CI runs them too.
+# Time starts at 0 here, so `0+60x60` is a time that is always fresh: at minute N its value is N * 60 seconds.
+rule_files: [assistant.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "1.3 Given an Assistant that makes progress, then it works"
+    interval: 1m
+    input_series:
+      - { series: 'bep_assistant_last_progress_time_seconds{job="assistant-v2"}', values: "0+60x60" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 30m, exp_samples: [{ labels: "bep:assistant_working", value: 1 }] }
+
+  - name: "1.3, 1.4 Given an Assistant stopped at minute 10 and the Collector repeats its last number, then it does not work"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x10 600x50" }
+    promql_expr_test:
+      # At the limit it still works. One evaluation later it does not.
+      - { expr: "bep:assistant_working", eval_time: 13m, exp_samples: [{ labels: "bep:assistant_working", value: 1 }] }
+      - { expr: "bep:assistant_working", eval_time: 13m30s, exp_samples: [{ labels: "bep:assistant_working", value: 0 }] }
+
+  # Its longest step takes 150 s, and its numbers arrive up to 70 s apart: 220 s without news, though it works.
+  - name: "1.3, 4.2 Given an Assistant in its longest step, then it is not working for a moment only, far less than the 5 minutes its alert waits"
+    interval: 10s
+    input_series: # no news between 10m and 13m40s
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+10x60 600x20 820+10x60" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 13m, exp_samples: [{ labels: "bep:assistant_working", value: 1 }] }
+      - { expr: "bep:assistant_working", eval_time: 13m30s, exp_samples: [{ labels: "bep:assistant_working", value: 0 }] }
+      - { expr: "bep:assistant_working", eval_time: 14m, exp_samples: [{ labels: "bep:assistant_working", value: 1 }] }
+
+  - name: "1.4 Given the Collector restarted and nobody started the Assistant again, then it is not working, not unknown"
+    interval: 1m
+    input_series: # the series ends at minute 10
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x10 stale" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 40m, exp_samples: [{ labels: "bep:assistant_working", value: 0 }] }
+
+  - name: "1.3 Given an Assistant started again at minute 30, then it works again"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x10 stale _x18 1800+60x30" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 25m, exp_samples: [{ labels: "bep:assistant_working", value: 0 }] }
+      - { expr: "bep:assistant_working", eval_time: 35m, exp_samples: [{ labels: "bep:assistant_working", value: 1 }] }
+
+  - name: "1.4 Given an Assistant that never reported, then nothing is known about it"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="otel-collector"}', values: "1x60" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 20m, exp_samples: [] }
+
+  - name: "1.4 Given a last report 8 days old that the Collector still repeats, then nothing is known any more"
+    interval: 1h
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "3600x200" }
+    promql_expr_test:
+      - { expr: "bep:assistant_working", eval_time: 6d, exp_samples: [{ labels: "bep:assistant_working", value: 0 }] }
+      - { expr: "bep:assistant_working", eval_time: 8d, exp_samples: [] }

@@ -6,7 +6,12 @@ Two apps send to it: [assistant-v2](../../apps/assistant-v2/README.md#see-what-a
 
 ## Run
 
-Needs Docker, and a Slack address in `.env`: [get one first](#send-alerts-to-slack), because Grafana does not start without it. From this folder:
+Needs Docker, and a `.env` file, made from `.env.example`:
+
+- **The Slack address** is required: [get one first](#send-alerts-to-slack), because Grafana does not start without it.
+- **The event queue's address and key** may stay empty: the event queue then shows "Not known". But both lines must be there. [How to fill them in](#read-the-event-queue).
+
+From this folder:
 
 ```bash
 docker compose up -d      # start, then open http://localhost:3000
@@ -18,19 +23,58 @@ docker compose down -v    # stop and delete the data
 
 Open [Order pipeline](http://localhost:3000/d/order-pipeline) (folder **Bep** in Grafana). Read it from top to bottom, and stop when the first two rows are fine:
 
-1. **Health**: do the Message channel and the Assistant work? Grey means that nothing was reported in 7 days. **Time left** says how long the Message channel can still be stopped before messages are missed.
-2. **Outcomes**: how many inputs failed, and do messages come in and get handled?
-3. **Diagnosis**: why tries failed, what the Assistant decided, and each failed input. Click its trace to see its steps.
+1. **Health**: do the Message channel, the Assistant and the event queue work? Grey means "Not known": nothing was reported in 7 days, or the event queue has no address. **Time left** says how long the Message channel can still be stopped before messages are missed.
+2. **Outcomes**: how many inputs failed, how many became orders or notes, how many wait and for how long, and do messages come in and get handled?
+3. **Diagnosis**: are messages handled in time, how long does each step take, why tries failed, what the Assistant decided, and each failed input. Click its trace to see its steps.
 
-It needs the log of the Assistant, which is sent by default, and the numbers and log of the Zalo reader, which are sent only [when its address is set](../../apps/zalo-reader/README.md#telemetry). Without that, the Message channel shows "Not known".
+Where it gets this from:
 
-The event queue, the order book and the model come with later [tasks](../../docs/specs/monitoring/3.tasks.md#slices). To change the dashboard, edit [its JSON file](dashboards/order-pipeline.json).
+- **The Assistant** sends its numbers and its log by default.
+- **The Zalo reader** sends its numbers only [when its address is set](../../apps/zalo-reader/README.md#telemetry). Without that, the Message channel shows "Not known".
+- **The event queue** is read once a minute, when [its address and key are set](#read-the-event-queue).
+
+The counts are close, not exact. The table of failed inputs lists every one that reached this stack.
+
+The order book and the model come with a later [task](../../docs/specs/monitoring/3.tasks.md#slices). To change the dashboard, edit [its JSON file](dashboards/order-pipeline.json).
+
+### Read the event queue
+
+Prometheus reads the queue's numbers from Supabase, with an API key of its own, so that it can be taken back without stopping an app ([ADR-0042](../../docs/architecture/decisions/0042-prometheus-reads-queue-depth-from-the-event-queue-api.md)). It is a secret: whoever has it can also take events from the queue and write orders.
+
+1. Make a key: `openssl rand -hex 32`.
+2. Copy `.env.example` to `.env` if you have not. Set `EVENT_QUEUE_API_KEY` to the key, and `EVENT_QUEUE_SUPABASE_URL` to the shop's Supabase project, the same address as `SUPABASE_URL` of the apps.
+3. In Supabase's SQL editor, store the key's hash, for the shop's restaurant. Put the key in place of `<key>`:
+
+   ```sql
+   insert into api_keys (name, key_hash, restaurant_id)
+   values ('monitoring', encode(sha256('<key>'::bytea), 'hex'), '00000000-0000-0000-0000-000000000001');
+   ```
+
+4. Load it with `docker compose up -d --force-recreate prometheus`. Without `--force-recreate`, Docker does not notice a new key or address.
+5. Within 2 minutes, the tile **Event queue** says "Working". If it says "Not working", see why with:
+
+   ```bash
+   docker compose exec prometheus promtool query instant http://localhost:9090 'up{job="event-queue"}'
+   docker compose exec prometheus wget -qO- 'http://localhost:9090/api/v1/targets?scrapePool=event-queue'   # lastError
+   ```
+
+   `401` means that the key is wrong or was taken back. `404` means that the [functions of this version](../../README.md#go-live-with-supabase) are not deployed yet.
+
+To take the key back: `update api_keys set revoked_at = now() where name = 'monitoring';`.
 
 ## See the alerts
 
-Open [Alert rules](http://localhost:3000/alerting/list) (folder **Bep** in Grafana). One alert exists: **Message channel stopped**. It fires 8 to 10 minutes after the channel last read the chats. What to do is in the [runbook](#runbook).
+Open [Alert rules](http://localhost:3000/alerting/list) (folder **Bep** in Grafana). What to do about each one is in the [runbook](#runbook).
 
-Each alert is also posted to a Slack channel, with another message when the problem is over. While a problem lasts, the alert is repeated every 4 hours. Alerts are not muted outside the opening hours yet ([task 9](../../docs/specs/monitoring/3.tasks.md#slices)). The links in a message open only on the computer that runs this stack.
+| Alert | Fires |
+|---|---|
+| Message channel stopped | 8 to 10 minutes after the channel last read the chats |
+| Assistant stopped | 8 to 10 minutes after the Assistant last did anything |
+| Orders are waiting | When an input has waited for 10 minutes, or the event queue could not be read for 10 minutes |
+| Input failed | Within about 3 minutes of a failed input |
+| Not known | When nothing was known about a part for 5 minutes. One alert names every such part |
+
+Each alert is also posted to a Slack channel, with another message when the problem is over. While a problem lasts, the alert is repeated every 4 hours. **Input failed** is different: it is repeated after about 5 minutes while more inputs fail, and it never says that it is over, because the order is still missing then. Alerts are not muted outside the opening hours yet ([task 9](../../docs/specs/monitoring/3.tasks.md#slices)). The links in a message open only on the computer that runs this stack.
 
 ### Send alerts to Slack
 
@@ -38,7 +82,7 @@ Each alert is also posted to a Slack channel, with another message when the prob
 2. Under **Incoming Webhooks**, turn them on, add a webhook and choose the channel.
 3. Copy `.env.example` to `.env`, and set `SLACK_WEBHOOK_URL` to the webhook's address. It is a secret: whoever has it can post to the channel.
 4. Load it with `docker compose up -d grafana`. A `restart` does not read `.env` again.
-5. In Grafana, open **Alerting**, then **Contact points**, and test `owner`. A message appears in the channel.
+5. In Grafana, open **Alerting**, then **Contact points**, and test `owner` and `owner-events`. A message appears in the channel for each.
 6. To be told on your phone, install Slack there and turn on notifications for all messages of that channel.
 
 ## Runbook
@@ -73,15 +117,58 @@ The reader reads back only as far as its setting `BACKFILL_TIME`. Older messages
 
 If the reader has already read the chats again, look in Zalo for messages from the time of the stop, and add the missing orders by hand. The reader opens only chats with unread messages, so another start does not find them all.
 
+### Assistant stopped
+
+**What is wrong**: the Assistant has not asked for an input or handled one for some minutes. **What it means**: messages and spoken commands wait in the queue. No message is lost.
+
+1. Look at the terminal where the Assistant runs. If it has ended, [start it again](../../apps/assistant-v2/README.md#run). Run only one.
+2. If it is running, check that it can send its numbers: `OTEL_SDK_DISABLED` must not be `true`. If it still handles nothing, stop it with Ctrl+C and start it again.
+3. Wait until the **Assistant** tile is green and **Waiting now** falls to 0. The alert ends by itself.
+
+### Input failed
+
+**What is wrong**: the Assistant gave no usable result for one or more inputs. The alert says how many in the last 2 minutes. **What it means**: an order is missing, or may be. Nothing tries again.
+
+1. Open [Order pipeline](http://localhost:3000/d/order-pipeline) and find the input in the table **Failed inputs** at the bottom. Look at all of the last 10 minutes: one more that failed just after the first can have raised no alert of its own.
+2. Find the message in Zalo by its time, or ask the chef what they said. The table holds no words or names.
+3. **Look in the order book first.** With the reason `result_unknown`, the order may be there. Add the order by hand only if it is not.
+4. If the same reason comes back again and again, call the developer.
+
+If the table is empty, the input failed while this stack was down: look in [the Assistant's own output](../../apps/assistant-v2/README.md#find-what-was-not-saved).
+
+### Orders are waiting
+
+**What is wrong**: an input has waited for more than 10 minutes, or the event queue could not be read for that long. **What it means**: the Assistant gets nothing done, or nothing can be put in the queue or taken from it. No order is lost yet.
+
+1. Look at **Health**. Mend the part that is not working first: the [Message channel](#message-channel-stopped) or the [Assistant](#assistant-stopped).
+2. If the **Event queue** is not working, check the internet, then [Supabase's status](https://status.supabase.com). If both are fine, [see why the read fails](#read-the-event-queue).
+3. If every part works, look at **Failed tries by cause**. A name that starts with `model.` means the language model: check that Ollama runs. One that starts with `order_book.` means Supabase. [What each cause means](../../apps/assistant-v2/README.md#numbers-for-monitoring).
+4. If the same input fails again and again, the ones behind it wait too: call the developer.
+
+The alert ends by itself when nothing has waited for 10 minutes any more.
+
+### Not known
+
+**What is wrong**: monitoring has no report about a part. The alert names it. **What it means**: the part may work or not. If it stops, no other alert will say so.
+
+| Part | Do |
+|---|---|
+| Message channel | Start the reader, and check that [its address is set](../../apps/zalo-reader/README.md#telemetry) |
+| Assistant | [Start it](../../apps/assistant-v2/README.md#run), and check that `OTEL_SDK_DISABLED` is not `true` |
+| Event queue | [Set its address and key](#read-the-event-queue) |
+
+The alert ends by itself a few minutes after the first report.
+
 ## Change the rules and alerts
 
-- [rules/](rules/message-channel.yaml) decides whether a part works. The dashboard and the alerts both read the result. Each rule has [tests](rules/message-channel.test.yaml), which CI runs too:
+- [rules/](rules/message-channel.yaml) decides whether a part works and which inputs failed. The dashboard and the alerts both read the result. Each file has tests beside it, in a file that ends in `.test.yaml`. CI runs them all, and so does this:
 
   ```bash
-  docker compose run --rm --no-deps --entrypoint promtool prometheus test rules /etc/prometheus/rules/message-channel.test.yaml
+  docker compose run --rm --no-deps --entrypoint sh prometheus -c 'promtool test rules /etc/prometheus/rules/*.test.yaml'
   ```
 
-- [alerting/message-channel.yaml](alerting/message-channel.yaml) holds the alert and its text, and [alerting/routing.yaml](alerting/routing.yaml) says where alerts go. Grafana shows them read-only.
+  Add a new rule file to `rule_files` in [prometheus.yaml](prometheus.yaml).
+- [alerting/](alerting/message-channel.yaml) holds each alert and its text, and [alerting/routing.yaml](alerting/routing.yaml) says where alerts go. Grafana shows them read-only.
 
 After a change, load it with `docker compose restart prometheus grafana`. Grafana does not start when a file in `alerting/` is wrong: `docker compose logs grafana` says why.
 
@@ -131,6 +218,7 @@ flowchart LR
   collector --> tempo
   collector --> loki
   collector -->|metrics, read every 10 seconds| prometheus
+  queue["Event Queue API<br/><small>in Supabase</small>"] -->|the queue's numbers,<br/>read every minute| prometheus
   tempo -->|request, error and latency<br/>metrics made from spans| prometheus
   grafana -->|reads| tempo
   grafana -->|reads| loki
@@ -140,4 +228,4 @@ flowchart LR
   class collector key
 ```
 
-Logs and traces are kept for 14 days, metrics for 7.
+Logs and traces are kept for 14 days, metrics for 35.

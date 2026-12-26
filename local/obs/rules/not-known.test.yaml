@@ -1,0 +1,43 @@
+# Tests of not-known.yaml. How to run them: README.md, "Change the rules and alerts". CI runs them too.
+# They load the rules of the parts too, so that "no result" is the real one.
+rule_files: [message-channel.yaml, assistant.yaml, event-queue.yaml, not-known.yaml]
+evaluation_interval: 30s
+
+tests:
+  - name: "1.4 Given parts that report, working or not, then each is known"
+    interval: 1m
+    input_series:
+      - { series: bep_channel_last_report_time_seconds, values: "0+60x60" } # it reports, but never read: not working
+      - { series: bep_assistant_last_progress_time_seconds, values: "0+60x60" }
+      - { series: 'up{job="event-queue"}', values: "0x60" }
+    promql_expr_test:
+      - expr: bep:part_not_known
+        eval_time: 30m
+        exp_samples:
+          - { labels: 'bep:part_not_known{part="Message channel"}', value: 0 }
+          - { labels: 'bep:part_not_known{part="Assistant"}', value: 0 }
+          - { labels: 'bep:part_not_known{part="Event queue"}', value: 0 }
+
+  - name: "1.4 Given a stack that no part reports to, then no part is known"
+    interval: 1m
+    input_series:
+      - { series: 'up{job="otel-collector"}', values: "1x60" }
+    promql_expr_test:
+      - expr: bep:part_not_known
+        eval_time: 30m
+        exp_samples:
+          - { labels: 'bep:part_not_known{part="Message channel"}', value: 1 }
+          - { labels: 'bep:part_not_known{part="Assistant"}', value: 1 }
+          - { labels: 'bep:part_not_known{part="Event queue"}', value: 1 }
+
+  - name: "1.4, 4.8 Given an Assistant that first reports at minute 20, then it is known from then on"
+    interval: 1m
+    input_series:
+      - { series: bep_assistant_last_progress_time_seconds, values: "_x19 1200+60x20" }
+    promql_expr_test:
+      - expr: bep:part_not_known{part="Assistant"}
+        eval_time: 15m
+        exp_samples: [{ labels: 'bep:part_not_known{part="Assistant"}', value: 1 }]
+      - expr: bep:part_not_known{part="Assistant"}
+        eval_time: 25m
+        exp_samples: [{ labels: 'bep:part_not_known{part="Assistant"}', value: 0 }]

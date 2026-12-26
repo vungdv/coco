@@ -1,0 +1,14 @@
+# Does the Assistant work? The dashboard and the alerts read this rule, never the raw number.
+# What it means: docs/specs/monitoring/2.design.md, "Shared rules". The limit: "Tuning values", same file.
+groups:
+  - name: assistant
+    interval: 30s
+    rules: # evaluated in this order
+      # Looked up over 7 days, for an Assistant that stopped. The Collector repeats the last number for days, so its age
+      # is checked too. After 7 days: not known.
+      - record: bep:assistant_last_progress_time_seconds:max7d
+        expr: max(max_over_time(bep_assistant_last_progress_time_seconds[7d])) > time() - 7 * 86400
+
+      # 1 working, 0 not working, no result: not known.
+      - record: bep:assistant_working
+        expr: time() - bep:assistant_last_progress_time_seconds:max7d <= bool 180

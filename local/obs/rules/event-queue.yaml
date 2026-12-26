@@ -1,0 +1,28 @@
+# Can the event queue be reached, and how long have inputs waited in it? The numbers come from the queue itself, so they
+# also hold while the Assistant is stopped (ADR-0042).
+# What each rule means: docs/specs/monitoring/2.design.md, "Shared rules". The limit: "Tuning values", same file.
+groups:
+  - name: event-queue
+    interval: 30s
+    rules: # evaluated in this order, so the last rule can use the first two
+      # 1 when the last read worked, 0 when it did not, no result when Prometheus has not tried: then not known.
+      - record: bep:queue_working
+        expr: max(up{job="event-queue"})
+
+      # The age of the oldest event of each inbox, and 0 for an empty one. After a read that failed there is no result,
+      # which is not the same as nothing waiting. A dead letter does not wait. The clock of Supabase may be ahead: never
+      # below 0.
+      - record: bep:oldest_waiting_seconds
+        expr: |
+          clamp_min(time() - max by (queue) (bep_queue_oldest_message_time_seconds{queue=~"inbox[.].*"}), 0)
+          or
+          max by (queue) (bep_queue_messages{queue=~"inbox[.].*"}) == 0
+
+      # What the alert "Orders are waiting" asks: 1 when an input has waited longer than the waiting limit, or when every
+      # read failed for that long. 0 when neither. While reads have failed for less long there is no result, so that a
+      # gap does not say "it is over". `offset` asks for a read that long ago: a stack that just started has none.
+      - record: bep:orders_waiting
+        expr: |
+          max(bep:oldest_waiting_seconds) > bool 600
+          or
+          (max_over_time(bep:queue_working[10m]) == 0 and bep:queue_working offset 10m) + 1

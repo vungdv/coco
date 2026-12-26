@@ -7,12 +7,14 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
 import httpx2
 import pytest
+from opentelemetry.proto.collector.metrics.v1.metrics_service_pb2 import ExportMetricsServiceRequest
 
 from tests.fake_event_queue import API_KEY
 from tests.outside import Outside, outside
@@ -192,3 +194,32 @@ def test_a_bad_port_stops_the_command_and_names_the_setting(world: Outside, port
 
     assert running.process.returncode == 1
     assert "HEALTH_PORT must be a port number" in err
+
+
+# --- the numbers ------------------------------------------------------------------------------------------------------
+
+
+def test_the_running_command_sends_whether_the_order_book_and_the_model_answer(world: Outside) -> None:
+    """Given an order book that is down, when the command runs and is stopped, then the collector is told so, and that
+    the model answers, with no reason, key or address of a system; and the stop does not change it (monitoring 1.1,
+    5.1): protects against a check that the command never connects to the numbers, and against a stop that looks like
+    an outage."""
+    world.statuses = {"/functions/v1/orders": 503}
+    sending = {"OTEL_SDK_DISABLED": "false", "OTEL_EXPORTER_OTLP_ENDPOINT": world.url}
+
+    with command(world, OTEL_METRIC_EXPORT_INTERVAL="100", **sending) as running:
+        running.until("no_event")
+        end = time.monotonic() + 10
+        while b"bep.dependency.available" not in world.numbers and time.monotonic() < end:
+            time.sleep(0.05)
+        running.process.send_signal(signal.SIGTERM)
+        assert running.process.wait(20) == 128 + signal.SIGTERM
+
+    request = ExportMetricsServiceRequest.FromString(world.numbers)
+    metrics = [m for r in request.resource_metrics for s in r.scope_metrics for m in s.metrics]
+    points = [p for m in metrics if m.name == "bep.dependency.available" for p in m.gauge.data_points]
+    assert {(p.attributes[0].value.string_value, p.as_int) for p in points} == {("order_book", 0), ("model", 1)}
+    assert {tuple(a.key for a in p.attributes) for p in points} == {("dependency",)}
+    for secret in (API_KEY, "HTTP 503", MODEL):
+        assert secret.encode() not in world.numbers
+    assert world.url not in str(points)

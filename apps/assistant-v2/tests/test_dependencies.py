@@ -127,3 +127,27 @@ def test_a_check_that_hangs_does_not_hold_the_results(monkeypatch: pytest.Monkey
     release.set()
     assert ended.wait(5)
     assert dict(found) == {"event_queue": "no result within 0.2 s", "model": None}
+
+
+def test_the_end_of_the_block_ends_a_round_that_hangs() -> None:
+    """Given a check that hangs and a reader waiting for it, when the `with` block ends, then the reader has its answer
+    at once, with no results, and no system is asked after that: protects the stop of the Assistant from a system that
+    hangs, and the monitoring from a system that looks down only because its client was closed."""
+    asked, release = threading.Event(), threading.Event()
+
+    def hang() -> None:
+        asked.set()
+        release.wait(20)
+
+    system = System(hang)
+    found: list[object] = []
+    with Dependencies({"model": system}) as checked:
+        reader = threading.Thread(target=lambda: found.append(checked.results()))
+        reader.start()
+        assert asked.wait(5)
+    reader.join(2)
+    release.set()
+
+    assert found == [{}]
+    assert checked.results() == {}
+    assert system.checks == 1

@@ -19,7 +19,7 @@ from assistant.adapters.http import NO_METER
 from assistant.adapters.model import ollama_model
 from assistant.adapters.model_check import OllamaCheck
 from assistant.adapters.order_book import OrderBookClient
-from assistant.dependencies import Dependencies
+from assistant.dependencies import Dependencies, Dependency
 from assistant.health import Health, HealthServer
 from assistant.progress import Progress
 from assistant.shutdown import Shutdown
@@ -111,14 +111,20 @@ def main() -> None:
             voice.COMMAND_V1: VoiceHandler(order_book, queue),
         }
         # The names are those of the start log, `/readyz` and the monitoring's `dependency` label.
-        dependencies = Dependencies(
-            {"event_queue": queue, "order_book": order_book, "model": model_check_from_env()},
-        )
+        systems: dict[str, Dependency] = {
+            "event_queue": queue,
+            "order_book": order_book,
+            "model": model_check_from_env(),
+        }
         progress = Progress()
-        with health_server_from_env(Health(progress, dependencies, longest_step=LONGEST_STEP_SECONDS)):
+        with (
+            Dependencies(systems) as dependencies,  # ends before the clients close and the last numbers are sent
+            health_server_from_env(Health(progress, dependencies, longest_step=LONGEST_STEP_SECONDS)),
+        ):
             log_start(handlers, dependencies)
+            numbers = AssistantNumbers(meter)
+            numbers.watch_dependencies(dependencies.results)
             with progress.running(shutdown.stop):
-                numbers = AssistantNumbers(meter)
                 worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop, numbers, progress)
     if shutdown.signal is not None:
         raise SystemExit(shutdown.exit_code())

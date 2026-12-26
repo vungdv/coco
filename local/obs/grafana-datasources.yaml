@@ -19,6 +19,7 @@ datasources:
     type: loki
     url: http://loki:3100
     jsonData:
+      manageAlerts: false # Loki holds no alert rules here, so Grafana must not ask it for them
       derivedFields:
         - name: trace_id
           matcherType: label

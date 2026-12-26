@@ -1,9 +1,10 @@
 openapi: 3.1.0
 info:
   title: Event Queue API
-  version: 1.1.0
+  version: 1.2.0
   description: >
     The Assistant and the Zalo reader publish and consume CloudEvents (docs/specs/order-assistant/2.design-supabase-queue.md).
+    Prometheus reads how much waits (docs/specs/monitoring/2.design.md).
     The key's restaurant is the only restaurant a call can reach. The queue never reads an event's `data`.
 servers:
   - url: /functions/v1
@@ -153,6 +154,35 @@ paths:
               schema: { type: object, required: [depth], properties: { depth: { type: integer, minimum: 0 } } }
         "401": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /event-queue/metrics:
+    get:
+      operationId: queueMetrics
+      summary: >
+        How many events wait in the inboxes and their dead-letter queues, and since when, for Prometheus. Reply queues
+        are left out. Since 1.2.0.
+      responses:
+        "200":
+          description: >
+            The Prometheus text format. `bep_queue_messages` has the events of each queue, ready or leased: always all
+            four queues, also when empty. `bep_queue_oldest_message_time_seconds` has when the oldest event of a queue
+            was stored, in Unix time, and is left out for an empty queue.
+          content:
+            text/plain; version=0.0.4; charset=utf-8:
+              schema: { type: string }
+              example: |
+                # HELP bep_queue_messages Events in the queue, ready or leased.
+                # TYPE bep_queue_messages gauge
+                bep_queue_messages{queue="inbox.zalo"} 3
+                bep_queue_messages{queue="inbox.voice"} 0
+                bep_queue_messages{queue="dead.inbox.zalo"} 0
+                bep_queue_messages{queue="dead.inbox.voice"} 0
+                # HELP bep_queue_oldest_message_time_seconds When the oldest event of the queue was stored, in Unix time. Left out for an empty queue.
+                # TYPE bep_queue_oldest_message_time_seconds gauge
+                bep_queue_oldest_message_time_seconds{queue="inbox.zalo"} 1798185799
+        "401": { $ref: "#/components/responses/Problem" }
+        "405": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
         "500": { $ref: "#/components/responses/Problem" }
 components:
   securitySchemes:

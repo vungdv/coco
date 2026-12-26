@@ -24,6 +24,7 @@ from assistant.failures import Unavailable
 from assistant.handled import Handled, Outcome
 from assistant.order_book import OrderBook
 from assistant.pipeline import Pipeline
+from assistant.progress import Progress
 from assistant.telemetry import log
 from assistant.telemetry.numbers import NO_NUMBERS, UNKNOWN_CHANNEL, UNKNOWN_TYPE, AssistantNumbers
 from assistant.telemetry.propagation import in_trace_of
@@ -130,18 +131,18 @@ def _settle(
     delivery: Delivery,
     backoff: Backoff,
     stop: threading.Event,
-    numbers: AssistantNumbers,
+    step: Callable[[], None],
 ) -> None:
     """Remove the event or give it back, trying until the queue answers. The queue takes a late answer while nobody else
     has the event. When it refuses, as when the lease was lost, someone else has the event or its lease will end, so
     there is nothing more to do: an event handled again is a replay, never a second line."""
     while True:
-        numbers.progressed()
+        step()
         try:
             return settle(delivery)
         except Unavailable as error:
             log.settle_failed(delivery.event, error)
-            numbers.progressed()
+            step()
             if stop.wait(backoff.next()):
                 return
         except Exception as error:
@@ -156,6 +157,7 @@ def run(
     handlers: Mapping[str, DecisionHandler],
     stop: threading.Event,
     numbers: AssistantNumbers = NO_NUMBERS,
+    progress: Progress | None = None,
 ) -> None:
     """Handle each event as it comes and log its line; when none is waiting, log `no_event` and wait. The turn
     reads the order book; the handlers write to it. An event is removed only once it is handled. One that could not be
@@ -163,33 +165,39 @@ def run(
     the run ends after the event in hand, or at once while it waits.
 
     Each step and each wait says that the loop goes on, also while something is down: a wait is shorter than the time
-    after which monitoring calls the Assistant stopped (monitoring 1.3)."""
+    after which monitoring calls the Assistant stopped (monitoring 1.3), or `/livez` says that it hangs (ADR-0033)."""
+
+    def step() -> None:
+        numbers.progressed()
+        if progress:
+            progress.step()
+
     for handler in handlers.values():
         numbers.start_at_zero(handler.channel, handler.outcomes)
     numbers.start_at_zero(UNKNOWN_CHANNEL, [UNKNOWN_TYPE.outcome])
     backoff = Backoff()
     pipeline = Pipeline(handler.intent for handler in handlers.values())
     while not stop.is_set():
-        numbers.progressed()
+        step()
         try:
             delivery = queue.consume(INBOXES)
         except Exception as error:
             log.take_failed(error)
             pipeline.queue_failed(error)
-            numbers.progressed()
+            step()
             stop.wait(backoff.next())
             continue
-        numbers.progressed()
+        step()
         pipeline.queue_answered()
         if delivery is None:
             backoff.reset()
             log.no_event()
             stop.wait(IDLE_SECONDS)
         elif _handle(delivery.event, model, order_book, handlers, numbers, pipeline):
-            _settle(queue.ack, delivery, backoff, stop, numbers)
+            _settle(queue.ack, delivery, backoff, stop, step)
             backoff.reset()
         else:
             # TODO: count the tries and give up at a limit, into a dead-letter queue (order-assistant task 8.2, 8.3).
-            _settle(queue.release, delivery, backoff, stop, numbers)
-            numbers.progressed()
+            _settle(queue.release, delivery, backoff, stop, step)
+            step()
             stop.wait(backoff.next())

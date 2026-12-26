@@ -49,5 +49,14 @@ def pipeline_state(intent: str, state: str, before: str, error: Exception | None
         _logger.error("pipeline_state", extra={"assistant": fields})
 
 
+def health_listening(url: str) -> None:
+    """Where `/livez` and `/readyz` are asked."""
+    _info("health_listening", url=url)
+
+
+def health_request_failed(error: Exception) -> None:
+    _logger.error("health_request_failed", extra={"assistant": {"error": type(error).__name__}})
+
+
 def _info(event: str, **fields: Any) -> None:
     _logger.info(event, extra={"assistant": fields})

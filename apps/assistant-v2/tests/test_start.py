@@ -1,5 +1,5 @@
 """The whole command as its own process, against a stand-in for Supabase and Ollama on a real port: what the start says
-(preorder 8.1, 8.7, 9.11; voice-commands 9.8)."""
+(preorder 8.1, 8.7, 9.11; voice-commands 9.8), and what it answers a monitor (8.8 to 8.10)."""
 
 import json
 import os
@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
+import httpx2
 import pytest
 
 from tests.fake_event_queue import API_KEY
@@ -48,8 +49,11 @@ def command(world: Outside, **settings: str) -> Iterator[Running]:
         "SUPABASE_API_KEY": API_KEY,
         "OLLAMA_URL": world.url,
         "OLLAMA_MODEL": MODEL,
+        "HEALTH_PORT": "0",  # any free one
     } | settings
-    process = subprocess.Popen([sys.executable, "-u", "-c", COMMAND], stdout=subprocess.PIPE, text=True, env=env)
+    process = subprocess.Popen(
+        [sys.executable, "-u", "-c", COMMAND], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
+    )
     end = threading.Timer(30, process.kill)  # a command that says nothing fails the test and does not hang it
     end.start()
     try:
@@ -83,6 +87,8 @@ def test_the_start_says_what_it_runs_with_and_what_answers(world: Outside) -> No
         running.process.send_signal(signal.SIGTERM)
         assert running.process.wait(20) == 128 + signal.SIGTERM
 
+    listening = lines.pop(0)
+    assert listening["event"] == "health_listening" and listening["url"].startswith("http://127.0.0.1:")
     model = {"intent_version": 1, "provider": "ollama", "model": MODEL}
     assert lines == [
         {
@@ -133,5 +139,56 @@ def test_an_address_with_a_password_is_logged_without_it(world: Outside) -> None
     with command(world, SUPABASE_URL=f"http://user:hidden@{host}") as running:
         lines = running.until("no_event")
 
-    assert lines[0]["supabase"] == host
+    assert next(line for line in lines if line["event"] == "wired")["supabase"] == host
     assert "hidden" not in running.text
+
+
+# --- the health check -------------------------------------------------------------------------------------------------
+
+
+def test_a_monitor_is_told_which_system_is_down_and_that_the_assistant_is_alive(world: Outside) -> None:
+    """Given an order book that is down, when a monitor asks the running command, then it is alive, and it is not ready
+    because of the order book only; no key and no address is in the answer: protects against parts that each work and
+    that the command does not connect, and against a restart that ends no outage (preorder 8.8 to 8.10)."""
+    world.statuses = {"/functions/v1/orders": 503}
+
+    with command(world) as running:
+        url = next(line["url"] for line in running.until("no_event") if line["event"] == "health_listening")
+        live, ready = httpx2.get(f"{url}/livez"), httpx2.get(f"{url}/readyz", timeout=15)
+
+    assert (live.status_code, live.json()["status"]) == (200, "pass")
+    assert ready.status_code == 503
+    assert ready.json() == {
+        "status": "fail",
+        "checks": {
+            "loop": [{"status": "pass"}],
+            "event_queue": [{"status": "pass"}],
+            "order_book": [{"status": "fail", "output": "order book: HTTP 503"}],
+            "model": [{"status": "pass"}],
+        },
+    }
+    assert API_KEY not in ready.text and world.url not in ready.text
+
+
+def test_a_second_assistant_on_the_same_port_does_not_start(world: Outside) -> None:
+    """Given one Assistant running, when a second one starts with the same port, then it ends before it takes an event
+    and names the setting: protects the shop from two Assistants that share the inboxes."""
+    with command(world) as first:
+        url = next(line["url"] for line in first.until("no_event") if line["event"] == "health_listening")
+        port = url.rsplit(":", 1)[1]
+        with command(world, HEALTH_PORT=port) as second:
+            _, err = second.process.communicate(timeout=20)
+
+    assert second.process.returncode == 1
+    assert f"HEALTH_PORT {port}: " in err and "another Assistant" in err
+
+
+@pytest.mark.parametrize("port", ["http", "-1", "65536"])
+def test_a_bad_port_stops_the_command_and_names_the_setting(world: Outside, port: str) -> None:
+    """Given a port that is none, when the command starts, then it ends and names the setting: protects the owner from
+    a traceback that does not say what to correct."""
+    with command(world, HEALTH_PORT=port) as running:
+        _, err = running.process.communicate(timeout=20)
+
+    assert running.process.returncode == 1
+    assert "HEALTH_PORT must be a port number" in err

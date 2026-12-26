@@ -117,6 +117,24 @@ While something is down, the log says it once for each kind of input, as an erro
 
 No order is lost meanwhile. An event that fails for a reason of its own changes no state: look for `event_not_handled` with the same `key` again and again.
 
+### Is it alive, is it ready?
+
+While the Assistant runs, you or a monitoring program can ask it, on the same computer:
+
+```bash
+curl -i http://127.0.0.1:8081/livez
+curl -i http://127.0.0.1:8081/readyz
+```
+
+| Question | `200` | `503` | No answer |
+|---|---|---|---|
+| `/livez`: is it alive? | It works, or waits for events | It hangs: it took no step for 150 seconds. Restart it | It does not run |
+| `/readyz`: is it ready? | It takes events, and Supabase and the model answer | The answer names what fails. Mend that with [the table above](#read-the-start). A restart helps only after a changed setting | It does not run |
+
+Give a monitor a timeout of 15 seconds for `/readyz`, and let only `/livez` trigger a restart. The results of `/readyz` are kept for 10 seconds.
+
+To use another port, set `HEALTH_PORT`. When the port is taken, the Assistant does not start and says `HEALTH_PORT 8081: Address already in use; is another Assistant running?`. On a Mac, the start may not notice a program that uses the port on all addresses, as many development servers do. The Assistant then answers on `127.0.0.1` in its place, so set another port here too.
+
 ### Find what was not saved
 
 The log is one JSON object per line on stdout. It holds keys, labels and numbers, never a customer's words or name, so it can be kept in a file. A `no_event` line comes every second while the queue is empty, so an idle day adds about 8 MB. To list the events that made no line in the order book, and why, with [jq](https://jqlang.org):
@@ -141,7 +159,6 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 | Gap | What the shop sees | Until then | Task |
 |---|---|---|---|
 | It never gives up on an event | An event that fails each time, such as one the order book refuses, is tried about once a minute, and those behind it wait | Look for `event_not_handled` in the log now and then | 8 |
-| No health check | A program cannot ask whether the Assistant runs or hangs | Look at the time of the last line in the log | 9 |
 | It reads the shop's own messages in the group, instead of skipping them | A message from the shop's own Zalo account can change an order or add a note, though it never opens one | Staff undo the line on the board | 10 |
 | Only the local model | Needs Ollama and the model on the shop's computer | | 11 |
 

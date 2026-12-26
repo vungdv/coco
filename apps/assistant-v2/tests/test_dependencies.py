@@ -5,10 +5,14 @@ import threading
 import time
 from collections.abc import Callable
 
+import httpx2
 import pytest
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
 from assistant import dependencies
 from assistant.adapters.event_queue import EventQueueClient
+from assistant.adapters.order_book import OrderBookClient
 from assistant.dependencies import Dependencies
 from assistant.failures import Unavailable
 
@@ -60,6 +64,22 @@ def test_results_are_kept_for_a_while_and_then_asked_again(monkeypatch: pytest.M
     checked.results()
 
     assert system.checks == 2
+
+
+def test_a_check_is_not_counted_with_the_calls_of_the_work() -> None:
+    """Given the real clients with a meter, when both are checked, then no call is counted: protects the time per step
+    and the failed calls on the dashboard from a monitor that asks every few seconds (monitoring 3.3)."""
+    reader = InMemoryMetricReader()
+    meter = MeterProvider(metric_readers=[reader]).get_meter("assistant")
+    answer = httpx2.Response(200, json={"depth": 0, "orders": []})
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda request: answer))
+    queue = EventQueueClient("http://supabase.test", "key", http=http, meter=meter)
+    book = OrderBookClient("http://supabase.test", "key", http=http, meter=meter)
+
+    found = Dependencies({"event_queue": queue, "order_book": book}).results()
+
+    assert dict(found) == {"event_queue": None, "order_book": None}
+    assert reader.get_metrics_data() is None
 
 
 # --- error conditions -------------------------------------------------------------------------------------------------

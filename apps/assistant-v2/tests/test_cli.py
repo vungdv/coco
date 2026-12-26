@@ -70,6 +70,7 @@ def test_the_command_runs_the_worker_on_the_queue_model_and_order_book_it_makes(
         return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=2, date=None) if zalo else COMMAND])
 
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
+    monkeypatch.setenv("HEALTH_PORT", "0")  # any free one
     monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
     monkeypatch.setenv("SUPABASE_API_KEY", API_KEY)
     monkeypatch.setenv("PYDANTIC_AI_NO_VERSION_CHECK", "")  # so that it is put back after the test

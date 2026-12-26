@@ -1,9 +1,9 @@
 """Command line: `uv run assistant` handles the events of the restaurant's event queue in Supabase as they come, until
 Ctrl+C, a closed terminal or `kill` stops it after the event in hand (assistant.shutdown). It only sets things up: it
-reads the settings, makes the real model and adapters, catches the signals, starts the log and telemetry, logs what it
-wired and which systems answer (ADR-0032), and runs the worker (assistant.worker). A crash in native code (SIGSEGV,
-SIGFPE, SIGABRT, SIGBUS, SIGILL) cannot be handled; faulthandler writes the Python traceback of every thread to stderr
-before the process dies."""
+reads the settings, makes the real model and adapters, catches the signals, starts the log and telemetry, answers
+`/livez` and `/readyz` (assistant.health), logs what it wired and which systems answer (ADR-0032), and runs the worker
+(assistant.worker). A crash in native code (SIGSEGV, SIGFPE, SIGABRT, SIGBUS, SIGILL) cannot be handled; faulthandler
+writes the Python traceback of every thread to stderr before the process dies."""
 
 import faulthandler
 import os
@@ -20,6 +20,8 @@ from assistant.adapters.model import ollama_model
 from assistant.adapters.model_check import OllamaCheck
 from assistant.adapters.order_book import OrderBookClient
 from assistant.dependencies import Dependencies
+from assistant.health import Health, HealthServer
+from assistant.progress import Progress
 from assistant.shutdown import Shutdown
 from assistant.telemetry import health_log, telemetry
 from assistant.telemetry.log import start_log
@@ -36,6 +38,11 @@ LIMITS = {
     "days_ahead": MAX_DAYS_AHEAD,
     "quantity": MAX_QTY,
 }
+
+# How long the loop can be busy with one step and not hang: the model, and two calls to Supabase that each take their
+# whole limit to connect, to send and to answer. The 30 s more are for a name lookup, which no limit of ours ends, and
+# for a host with several silent addresses, as the limit to connect counts for each. No wait of the loop is as long.
+LONGEST_STEP_SECONDS = model.TIMEOUT_SECONDS + 2 * 3 * http.TIMEOUT_SECONDS + 30
 
 
 def ollama_from_env() -> tuple[str, str]:
@@ -67,6 +74,17 @@ def order_book_from_env(meter: Meter = NO_METER) -> OrderBookClient:
     return OrderBookClient(*supabase_from_env(), meter=meter)
 
 
+def health_server_from_env(health: Health) -> HealthServer:
+    """The server of `/livez` and `/readyz`. A port that is taken stops the command: an Assistant may run already."""
+    port = os.environ.get("HEALTH_PORT") or "8081"
+    if not (port.isascii() and port.isdigit() and int(port) <= 65535):
+        raise SystemExit("HEALTH_PORT must be a port number, 0 to 65535")
+    try:
+        return HealthServer(health, int(port))
+    except OSError as error:
+        raise SystemExit(f"HEALTH_PORT {port}: {error.strerror}; is another Assistant running?") from None
+
+
 def log_start(handlers: Mapping[str, worker.DecisionHandler], dependencies: Dependencies) -> None:
     """What was wired, then what answers. A system that does not answer is an error in the log, and the run goes on."""
     health_log.wired(supabase_from_env()[0], LIMITS)
@@ -96,7 +114,11 @@ def main() -> None:
         dependencies = Dependencies(
             {"event_queue": queue, "order_book": order_book, "model": model_check_from_env()},
         )
-        log_start(handlers, dependencies)
-        worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop, AssistantNumbers(meter))
+        progress = Progress()
+        with health_server_from_env(Health(progress, dependencies, longest_step=LONGEST_STEP_SECONDS)):
+            log_start(handlers, dependencies)
+            with progress.running(shutdown.stop):
+                numbers = AssistantNumbers(meter)
+                worker.run(queue, model_from_env(), order_book, handlers, shutdown.stop, numbers, progress)
     if shutdown.signal is not None:
         raise SystemExit(shutdown.exit_code())

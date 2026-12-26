@@ -14,5 +14,10 @@ export function queueStore(rpc: Rpc, restaurantId: string): QueueStore {
     reject: async (p_seq, p_lease, p_reason) =>
       (await rpc('queue_reject', { p_restaurant_id, p_seq, p_lease, p_reason })) === true,
     depth: async (p_queue) => Number(await rpc('queue_depth', { p_restaurant_id, p_queue })),
+    metrics: async (p_queues) => {
+      const rows = await rpc('queue_metrics', { p_restaurant_id, p_queues }) as
+        { queue: string; messages: number; oldest_time: number | null }[]
+      return rows.map((r) => ({ queue: r.queue, messages: r.messages, oldestTime: r.oldest_time }))
+    },
   }
 }

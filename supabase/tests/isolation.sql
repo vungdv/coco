@@ -2,7 +2,7 @@
 -- non-member, a member and the service role. Required before a second restaurant is created (restaurants task 8).
 -- Covers restaurants 1.1–1.4, 2.1, 2.2, 3.2, 4.2. Run: supabase test db
 begin;
-select plan(44);
+select plan(45);
 
 -- Given two restaurants, each with a member, the same customer, an order, its lines, a spoken command and a key
 insert into public.restaurants (id, name) values ('00000000-0000-0000-0000-000000000002', 'Quán Hai');
@@ -170,6 +170,8 @@ select is((select v #>> '{event,data,transcript}' from c), 'Lan 4 suất', '3.2:
 select is((select string_agg(e ->> 'customer_name' || ':' || (e ->> 'quantity'), ',')
   from c, jsonb_array_elements(v #> '{event,data,orders}') e), 'Lan:3', '3.2: with restaurant 1''s orders only (Lan, 3 not 8)');
 select is(public.queue_depth(pg_temp.rid(1), 'inbox.voice'), 1::bigint, '3.2: and counts nothing of restaurant 2');
+select is((select array_agg(messages) from public.queue_metrics(pg_temp.rid(1), array['inbox.voice', 'inbox.zalo'])),
+  array[1, 0]::bigint[], '3.2: nor do its metrics');
 select is(public.queue_ack(pg_temp.rid(1), (pg_temp.r2cmd()).seq, gen_random_uuid()), false,
   '1.2: restaurant 1''s key cannot ack restaurant 2''s command');
 select is(pg_temp.r2(), (select r2 from before), '2.2, 3.2: restaurant 2''s data is still exactly as it was');

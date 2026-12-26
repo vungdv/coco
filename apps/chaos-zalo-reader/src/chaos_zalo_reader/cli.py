@@ -34,12 +34,15 @@ def main() -> None:
         return
     if unknown := [n for n in args.names if n not in known]:
         parser.error(f"unknown scenario: {', '.join(unknown)}. See --list")
+    _send([known[n] for n in args.names] or SCENARIOS, args)
+
+
+def _send(chosen: Sequence[Scenario], args: argparse.Namespace) -> None:
     if missing := [k for k in ("SUPABASE_URL", "SUPABASE_API_KEY") if not os.environ.get(k)]:
         raise SystemExit(f"set {' and '.join(missing)}")
 
     url = os.environ["SUPABASE_URL"]
     runner = Runner(QueueClient(url, os.environ["SUPABASE_API_KEY"]), args.wait)
-    chosen = [known[n] for n in args.names] or SCENARIOS
     try:
         if args.clean:
             print(f"Removed {runner.clean()}. The queue is empty.")

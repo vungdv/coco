@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
-from assistant.zalo import prompt
+from assistant.preorder import prompt
 from evals.accepted import Accepted, Answered, decision_code, fingerprint
 from evals.cases import About, Answer, Cases, NoUsableAnswer, SpokenCommand, ZaloMessage, load
 from evals.compare import compare, render
@@ -125,6 +125,6 @@ def test_the_code_that_carries_out_a_decision_is_not_in_the_fingerprint() -> Non
     again, and still asks again when the code that decides changes."""
     hashed = {f"{path.parent.name}/{path.name}" for path in decision_code()}
 
-    assert hashed.isdisjoint({"zalo/handler.py", "zalo/lines.py"})
+    assert hashed.isdisjoint({"preorder/handler.py", "preorder/lines.py"})
     assert hashed.isdisjoint({f"voice/{name}.py" for name in ("command", "handler", "lines", "names", "outcome")})
-    assert {"zalo/guard.py", "zalo/prompt.py", "voice/guard.py", "vietnamese/words.py"} <= hashed
+    assert {"preorder/guard.py", "preorder/prompt.py", "voice/guard.py", "vietnamese/words.py"} <= hashed

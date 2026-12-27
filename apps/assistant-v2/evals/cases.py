@@ -16,10 +16,10 @@ from pydantic_evals import Dataset
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
 from assistant.order_book import AppliedLine, OpenOrder, OrderLine
+from assistant.preorder import ZALO_MESSAGE_V1
+from assistant.preorder.guard import KITCHEN_GROUP
 from assistant.vietnamese import VN_TZ
 from assistant.voice import COMMAND_V1
-from assistant.zalo import ORDER_MESSAGE_V1
-from assistant.zalo.guard import KITCHEN_GROUP
 
 CASES = Path(__file__).parent / "cases"
 SPOKEN_AT = datetime(2026, 11, 23, 10, tzinfo=VN_TZ)  # every command is for the day on the screen, a Monday
@@ -72,7 +72,7 @@ class ZaloMessage:
             specversion="1.0",
             id="case",
             source="/evals",
-            type=ORDER_MESSAGE_V1,
+            type=ZALO_MESSAGE_V1,
             time=self.written,
             subject=None if self.open_orders is None else CUSTOMER,
             data={"text": self.text, "sender": "Khách", "chat": {"kind": "group", "name": KITCHEN_GROUP}},
@@ -130,12 +130,12 @@ class About[D: Decision]:
 Input = ZaloMessage | SpokenCommand
 Answer = Decision | NoUsableAnswer
 
-ZaloCases = Dataset[ZaloMessage, RecordOrder | IgnoreMessage | NoUsableAnswer, About[RecordOrder | IgnoreMessage]]
+PreorderCases = Dataset[ZaloMessage, RecordOrder | IgnoreMessage | NoUsableAnswer, About[RecordOrder | IgnoreMessage]]
 VoiceCases = Dataset[SpokenCommand, KitchenCommand | NotACommand | NoUsableAnswer, About[KitchenCommand | NotACommand]]
 
-SETS: dict[str, type[ZaloCases] | type[VoiceCases]] = {
-    "zalo-messages": ZaloCases,
-    "zalo-held-out": ZaloCases,
+SETS: dict[str, type[PreorderCases] | type[VoiceCases]] = {
+    "zalo-messages": PreorderCases,
+    "zalo-held-out": PreorderCases,
     "voice-commands": VoiceCases,
     "voice-held-out": VoiceCases,
 }

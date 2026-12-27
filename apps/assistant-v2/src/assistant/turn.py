@@ -12,19 +12,19 @@ from pydantic_ai.models import Model
 from pydantic_ai.output import OutputSpec
 from pydantic_ai.profiles import DEFAULT_PROMPTED_OUTPUT_TEMPLATE
 
-from assistant import voice, zalo
+from assistant import preorder, voice
 from assistant.decision import Blocked, Decision, IgnoreMessage
 from assistant.event import CloudEvent
 from assistant.order_book import OrderBook
+from assistant.preorder import guard as preorder_guard
+from assistant.preorder import open_orders
+from assistant.preorder import prompt as preorder_prompt
+from assistant.preorder.answers import ignore_message, record_order
 from assistant.telemetry.propagation import in_trace_of
 from assistant.telemetry.scores import scored
 from assistant.voice import guard as voice_guard
 from assistant.voice import prompt as voice_prompt
 from assistant.voice.answers import voice_answer
-from assistant.zalo import guard as zalo_guard
-from assistant.zalo import open_orders
-from assistant.zalo import prompt as zalo_prompt
-from assistant.zalo.answers import ignore_message, record_order
 
 
 class Guard(Protocol):
@@ -60,14 +60,14 @@ def question(event: CloudEvent) -> Question:
     """What the model is asked about an event. Reads nothing yet. Raises ValueError for an event the agent cannot
     read."""
     match event.type:
-        case zalo.ORDER_MESSAGE_V1:
-            zalo.text_and_day(event)  # an event the agent cannot read fails here, before the guard
+        case preorder.ZALO_MESSAGE_V1:
+            preorder.text_and_day(event)  # an event the agent cannot read fails here, before the guard
             # Ollama holds the answer to the schema as it is written, so a reason or an op outside the lists cannot
             # come out. It does not show the model the schema: the template puts it in the instructions.
             answer: NativeOutput[Decision] = NativeOutput(
                 [record_order, ignore_message], template=DEFAULT_PROMPTED_OUTPUT_TEMPLATE
             )
-            return Question(zalo_guard, answer, lambda order_book: _zalo_prompts(event, order_book))
+            return Question(preorder_guard, answer, lambda order_book: _preorder_prompts(event, order_book))
         case voice.COMMAND_V1:
             prompts = voice_prompt.SYSTEM_PROMPT, voice_prompt.user_prompt(event)  # spoken commands load nothing
             return Question(voice_guard, NativeOutput(voice_answer), lambda _: prompts)
@@ -75,9 +75,9 @@ def question(event: CloudEvent) -> Question:
             raise ValueError(f"the agent does not read {event.type} events")
 
 
-def _zalo_prompts(event: CloudEvent, order_book: OrderBook) -> tuple[str, str]:
+def _preorder_prompts(event: CloudEvent, order_book: OrderBook) -> tuple[str, str]:
     orders = open_orders.load(event, order_book)
-    return zalo_prompt.system_prompt(event, orders), zalo_prompt.user_prompt(event, orders)
+    return preorder_prompt.system_prompt(event, orders), preorder_prompt.user_prompt(event, orders)
 
 
 def run_turn(model: Model, event: CloudEvent, order_book: OrderBook) -> Decision:

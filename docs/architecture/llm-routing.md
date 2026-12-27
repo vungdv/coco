@@ -8,7 +8,7 @@ Two uses call the model, one for each kind of event. Each has its own prompt, it
 
 | Use | Capability | Prompt and answer | Model setting | Timeout |
 |---|---|---|---|---|
-| A Zalo message: is it a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#reading-a-message) | `zalo/prompt.py`; `record_order` or `ignore_message` in `zalo/answers.py` | `OLLAMA_MODEL` | 60 s |
+| A Zalo message: is it a pre-order, with which op, quantity and day | [preorder](../specs/preorder/2.design.md#reading-a-message) | `preorder/prompt.py`; `record_order` or `ignore_message` in `preorder/answers.py` | `OLLAMA_MODEL` | 60 s |
 | A spoken command: which customer, which op, which quantity | [voice-commands](../specs/voice-commands/2.design.md#model-answer) | `voice/prompt.py`; `voice_answer` in `voice/answers.py` | `OLLAMA_MODEL` | 60 s; not yet cut off at the time left ([task 8](../specs/order-assistant/3.tasks.md#slices-of-task-8)) |
 
 Paths are under `apps/assistant-v2/src/assistant/`.
@@ -16,7 +16,7 @@ Paths are under `apps/assistant-v2/src/assistant/`.
 ```mermaid
 flowchart LR
   subgraph uses ["Assistant v2: one turn per event"]
-    zalo["Zalo messages<br/><small>zalo/</small>"]
+    zalo["Zalo messages<br/><small>preorder/</small>"]
     voice["Spoken commands<br/><small>voice/</small>"]
   end
   agent["One Pydantic AI Agent per turn<br/><small>turn.py</small>"]:::key

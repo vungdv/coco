@@ -1,6 +1,6 @@
-"""The forms the model can answer a Zalo message in. Each function turns the model's answer into a decision. The model
-is sent the names, parameters and docstrings of `record_order` and `ignore_message`, so changing them changes what it
-is asked."""
+"""The forms the model can answer a customer's message in. Each function turns the model's answer into a decision. The
+model is sent the names, parameters and docstrings of `record_order` and `ignore_message`, so changing them changes what
+it is asked."""
 
 import datetime as dt
 

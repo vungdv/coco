@@ -1,6 +1,6 @@
 {
   "model": "qwen2.5:7b-instruct",
-  "asked": "a89af7ea279b4ac7f7ffb4f2c39b095c645460c48c8ee746ce3408bddcbe06da",
+  "asked": "e0cd28049336ff83afd5df049554b9d0cadf21c1436e674aef68623166cc4a50",
   "answers": {
     "held-out-01": {"inputs": {"text": "bếp ơi trưa mai nhà mình lấy 3 suất nha", "written": "2026-12-16T10:20:00+07:00", "open_orders": null}, "answer": {"record_order": {"op": "add", "qty": 3, "date": "2026-12-17"}}},
     "held-out-02": {"inputs": {"text": "cho cô đặt 2 hộp chiều nay", "written": "2026-12-16T10:20:00+07:00", "open_orders": null}, "answer": {"record_order": {"op": "add", "qty": 2, "date": "2026-12-16"}}},

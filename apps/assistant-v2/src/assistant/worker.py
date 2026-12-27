@@ -5,8 +5,8 @@ handled goes back to the queue, and the loop waits a little longer after each fa
 (docs/specs/order-assistant/2.design-worker-failures.md, 4).
 
 Handling one event: the agent gives a decision, then the handler of the event's kind carries it out. Each kind has its
-own handler, in its own package (zalo/handler.py, voice/handler.py): a Zalo decision is saved as an order line, and a
-spoken command changes an order and answers the chef. The command line gives each kind its handler."""
+own handler, in its own package (preorder/handler.py, voice/handler.py): a customer's message is saved as an order line,
+and a spoken command changes an order and answers the chef. The command line gives each kind its handler."""
 
 import threading
 import time

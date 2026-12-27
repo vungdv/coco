@@ -16,7 +16,7 @@ from pydantic import TypeAdapter
 from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from assistant import vietnamese, voice, zalo
+from assistant import preorder, vietnamese, voice
 from assistant.decision import Blocked, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.turn import run_turn
 from evals.cases import Answer, Cases, Input, NoUsableAnswer, SpokenCommand, ZaloMessage
@@ -90,7 +90,7 @@ def fingerprint(cases: Cases) -> str:
 def decision_code() -> list[Path]:
     """The files whose code can change an answer: every module of each kind and of the Vietnamese words, but those that
     carry out a decision. A new module counts until it is named in `CARRY_OUT`, so the check can only ask too often."""
-    packages = (zalo, voice, vietnamese)
+    packages = (preorder, voice, vietnamese)
     return sorted(p for pkg in packages for p in Path(pkg.__path__[0]).glob("*.py") if p.name not in CARRY_OUT)
 
 

@@ -1,11 +1,11 @@
-"""What the model is told: how to read one Zalo message, with the customer's open orders when the message names its
+"""What the model is told: how to read one customer's message, with their open orders when the message names its
 customer, and which answer to give for it."""
 
 from datetime import date, timedelta
 
 from assistant.event import CloudEvent
-from assistant.zalo import text_and_day
-from assistant.zalo.open_orders import CustomerOrders
+from assistant.preorder import text_and_day
+from assistant.preorder.open_orders import CustomerOrders
 
 WEEKDAYS = ["thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật"]  # date.weekday() order
 WEEKDAYS_SHORT = ["t2", "t3", "t4", "t5", "t6", "t7", "cn"]

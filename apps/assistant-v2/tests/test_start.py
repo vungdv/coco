@@ -105,7 +105,7 @@ def test_the_start_says_what_it_runs_with_and_what_answers(world: Outside) -> No
                 "quantity": 99,
             },
         },
-        {"level": "INFO", "event": "intent_wired", "intent": "zalo", **model},
+        {"level": "INFO", "event": "intent_wired", "intent": "preorder", **model},
         {"level": "INFO", "event": "intent_wired", "intent": "voice", **model},
         {"level": "INFO", "event": "dependency_checked", "dependency": "event_queue", "available": True},
         {"level": "INFO", "event": "dependency_checked", "dependency": "order_book", "available": True},

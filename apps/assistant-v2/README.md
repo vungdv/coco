@@ -20,7 +20,7 @@ export SUPABASE_URL=...       # the Supabase project
 export SUPABASE_API_KEY=...   # a restaurant's API key; never commit or share it
 uv run assistant
 # {"time": "...", "level": "INFO", "event": "event_handled", "key": "g8209/1797820200001_1", "type": "intake.zalo.message.v1",
-#  "intent": "zalo", "intent_version": 1, "status": "done", "decision": {"kind": "record_order", "op": "add", "qty": 2,
+#  "intent": "preorder", "intent_version": 1, "status": "done", "decision": {"kind": "record_order", "op": "add", "qty": 2,
 #  "date": "2026-12-22"}, "line": {"result": "stored", "op": "add", "date": "2026-12-22", "total": 2}, "trace_id": "...", "span_id": "..."}
 # ...
 ```
@@ -64,7 +64,7 @@ The event's `type` decides what the model is asked:
 
 | `type` | Who makes the event | Prompt | The model answers with |
 |---|---|---|---|
-| `intake.zalo.message.v1` | The Zalo reader ([schema](../zalo-reader/contracts/intake.zalo.message.v1.schema.json)) | [zalo/prompt.py](src/assistant/zalo/prompt.py) | A JSON object: `record_order` or `ignore_message` |
+| `intake.zalo.message.v1` | The Zalo reader ([schema](../zalo-reader/contracts/intake.zalo.message.v1.schema.json)) | [preorder/prompt.py](src/assistant/preorder/prompt.py) | A JSON object: `record_order` or `ignore_message` |
 | `intake.voice.command.v1` | The database, when the chef speaks ([`send_voice_command`](../../supabase/migrations/20261218010000_voice_command_queue.sql)) | [voice/prompt.py](src/assistant/voice/prompt.py) | A JSON object: `kitchen_command` or `not_a_command` |
 
 Ollama holds each answer to the JSON schema of its form, so the model cannot write a value outside the lists, such as a reason the code does not know. For a Zalo message the schema is also in the instructions, because Ollama does not show it to the model.
@@ -83,7 +83,7 @@ The first lines say what the Assistant runs with: the Supabase project, the limi
 
 ```bash
 # {"time": "...", "level": "INFO", "event": "wired", "supabase": "<project>.supabase.co", "limits": {...}}
-# {"time": "...", "level": "INFO", "event": "intent_wired", "intent": "zalo", "intent_version": 1, "provider": "ollama", "model": "qwen2.5:7b-instruct"}
+# {"time": "...", "level": "INFO", "event": "intent_wired", "intent": "preorder", "intent_version": 1, "provider": "ollama", "model": "qwen2.5:7b-instruct"}
 # {"time": "...", "level": "INFO", "event": "dependency_checked", "dependency": "event_queue", "available": true}
 # {"time": "...", "level": "ERROR", "event": "dependency_checked", "dependency": "model", "available": false, "reason": "model: not found"}
 ```
@@ -104,9 +104,9 @@ A system that does not answer is an `ERROR` line. The Assistant starts all the s
 While something is down, the log says it once for each kind of input, as an error with what to do, and once more when it is over:
 
 ```bash
-# {"time": "...", "level": "ERROR", "event": "pipeline_state", "intent": "zalo", "state": "MODEL_UNAVAILABLE", "before": "OK",
+# {"time": "...", "level": "ERROR", "event": "pipeline_state", "intent": "preorder", "state": "MODEL_UNAVAILABLE", "before": "OK",
 #  "reason": "model: no connection", "fix": "the model cannot be asked: start Ollama, and pull the model when it is not found", ...}
-# {"time": "...", "level": "INFO", "event": "pipeline_state", "intent": "zalo", "state": "OK", "before": "MODEL_UNAVAILABLE", ...}
+# {"time": "...", "level": "INFO", "event": "pipeline_state", "intent": "preorder", "state": "OK", "before": "MODEL_UNAVAILABLE", ...}
 ```
 
 | `state` | Do this |
@@ -164,7 +164,7 @@ The shop runs this Assistant before these are built. Each one is a [task](../../
 
 ## What a Zalo message saves
 
-Each Zalo decision becomes one line in the order book, through the [Order API](../../supabase/functions/orders/openapi.yaml), as the first assistant's resolver wrote it. [zalo/lines.py](src/assistant/zalo/lines.py) makes the line; the full table, with the [preorder](../../docs/specs/preorder/1.requirements.md) criterion of each row, is in [the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#32-a-zalo-decision-as-an-order-line).
+Each Zalo decision becomes one line in the order book, through the [Order API](../../supabase/functions/orders/openapi.yaml), as the first assistant's resolver wrote it. [preorder/lines.py](src/assistant/preorder/lines.py) makes the line; the full table, with the [preorder](../../docs/specs/preorder/1.requirements.md) criterion of each row, is in [the design](../../docs/specs/order-assistant/2.design-assistant-v2-order-book.md#32-a-zalo-decision-as-an-order-line).
 
 | Decision | Line |
 |---|---|
@@ -202,7 +202,7 @@ A late command changes nothing, because the chef may have fixed the order by han
 
 ## The guard
 
-Plain code that decides whether an action is allowed, in the `guard.py` of each kind: [zalo/guard.py](src/assistant/zalo/guard.py) and [voice/guard.py](src/assistant/voice/guard.py), with the Vietnamese words they match in [vietnamese](src/assistant/vietnamese). It runs before the model is asked and again on its answer.
+Plain code that decides whether an action is allowed, in the `guard.py` of each kind: [preorder/guard.py](src/assistant/preorder/guard.py) and [voice/guard.py](src/assistant/voice/guard.py), with the Vietnamese words they match in [vietnamese](src/assistant/vietnamese). It runs before the model is asked and again on its answer.
 
 First, a Zalo message must come from a private chat or from the kitchen's group, `Cơm Phương Bắc 😍0962832752` (`KITCHEN_GROUP`). The group name must match exactly. Any other message is ignored without asking the model, and no note for staff is made. That covers a message from another group, one from a group with no name shown, and one that does not say which chat it is from:
 

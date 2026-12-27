@@ -28,7 +28,7 @@ EVENT = CloudEvent.model_validate(
         "data": {"text": WORDS, "sender": WORDS},
     }
 )
-INTENT = {"intent": "zalo", "intent_version": 1}
+INTENT = {"intent": "preorder", "intent_version": 1}
 DAY = date(2026, 12, 22)
 
 
@@ -58,7 +58,7 @@ def test_a_handled_event_is_one_json_line_with_its_key_outcome_and_trace(capsys:
         "event": "event_handled",
         "key": "g8209/1765593000000_42",
         "type": "intake.zalo.message.v1",
-        "intent": "zalo",
+        "intent": "preorder",
         "intent_version": 1,
         "status": "done",
         "decision": {"kind": "record_order", "op": "add", "qty": 2, "date": "2026-12-22"},

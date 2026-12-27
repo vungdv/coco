@@ -14,7 +14,7 @@ from assistant.order_book import OpenOrder
 from assistant.telemetry import telemetry
 from assistant.turn import run_turn
 from tests.fake_order_book import FakeOrderBook
-from tests.zalo_answer import zalo_answer
+from tests.preorder_answer import preorder_answer
 
 TEXT = "nhớ để ít cơm nhé"
 TRACE_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -60,7 +60,7 @@ def scores(received: dict[str, bytes]) -> dict[str, tuple[str, bytes, bytes]]:
 
 def run(args: dict[str, object]) -> None:
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        return ModelResponse(parts=[zalo_answer("record_order", **args)])
+        return ModelResponse(parts=[preorder_answer("record_order", **args)])
 
     with telemetry():
         run_turn(FunctionModel(answer), EVENT, FakeOrderBook())
@@ -165,7 +165,9 @@ def test_the_turn_counts_the_open_orders_it_read_and_showed_and_nothing_more(col
 
     with telemetry():
         run_turn(
-            FunctionModel(lambda m, i: ModelResponse(parts=[zalo_answer("ignore_message", reason="chat")])), event, book
+            FunctionModel(lambda m, i: ModelResponse(parts=[preorder_answer("ignore_message", reason="chat")])),
+            event,
+            book,
         )
 
     turn = spans(collector)["turn"]

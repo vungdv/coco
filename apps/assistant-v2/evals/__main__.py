@@ -65,9 +65,11 @@ def main() -> None:
     # Pydantic Evals reads the tokens from the agent's spans. They stay in this process: nothing exports them.
     trace.set_tracer_provider(TracerProvider())
     Agent.instrument_all(InstrumentationSettings(include_content=False))
-    model = model_from_env()
     failed = []
     for name in names:
+        # A model for each set: each set runs in an event loop of its own, and a model's open connection works only in
+        # the loop that made it.
+        model = model_from_env()
         report = evaluate(name, model)
         print(render(report, model.model_name), flush=True)
         if not release(name, report, model.model_name, args.accept):

@@ -12,6 +12,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from assistant.event import CloudEvent
 from assistant.order_book import OpenOrder
 from assistant.telemetry import telemetry
+from assistant.telemetry.propagation import in_trace_of
 from assistant.turn import run_turn
 from tests.fake_order_book import FakeOrderBook
 from tests.preorder_answer import preorder_answer
@@ -62,7 +63,7 @@ def run(args: dict[str, object]) -> None:
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         return ModelResponse(parts=[preorder_answer("record_order", **args)])
 
-    with telemetry():
+    with telemetry(), in_trace_of(EVENT.traceparent):  # as the worker does
         run_turn(FunctionModel(answer), EVENT, FakeOrderBook())
 
 

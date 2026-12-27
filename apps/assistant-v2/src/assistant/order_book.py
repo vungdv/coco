@@ -41,13 +41,24 @@ class AppliedLine:
 
 
 @dataclass(frozen=True)
+class EarlierMessage:
+    """A message that is already in an order, and what it did to it. `text` is the customer's words: it goes to the
+    model only, never to a log or a trace (Q-SEC-4)."""
+
+    placed_at: dt.datetime
+    text: str
+    op: LineOp
+    change: int  # what it added to the total, or took off it
+
+
+@dataclass(frozen=True)
 class OpenOrder:
-    """One of the customer's open orders, as it stood at a time (order-ledger 11). It holds the day and numbers only,
-    never a line, a message or a name (Q-SEC-4)."""
+    """One of the customer's open orders, as it stood at a time (order-ledger 11). It never holds a name."""
 
     delivery_date: dt.date
     total: int
     portion_lines: int  # the lines that add, reduce, set or cancel; 0 means the order holds only notes
+    messages: tuple[EarlierMessage, ...] = ()  # earliest first; empty while the Order API does not answer them
 
 
 class OrderBook(Protocol):

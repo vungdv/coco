@@ -1,4 +1,4 @@
-"""A Zalo decision as the order line the current assistant's resolver would write for it
+"""A decision about a customer's message as the order line the current assistant's resolver would write for it
 (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.2). Pure: it never calls the order book.
 
 Every customer message makes a line, so the kitchen sees it: what is not an order is a note (preorder 2.4, 2.6). Only a
@@ -13,14 +13,14 @@ from typing import get_args
 from assistant.decision import Blocked, Decision, GuardIgnoreReason, IgnoreMessage, RecordOrder
 from assistant.event import CloudEvent
 from assistant.order_book import LineOp, OrderLine
-from assistant.zalo import text_and_day
+from assistant.preorder import text_and_day
 
 SOURCE = "zalo"
 MESSAGE_MAX_UNITS = 2000  # the Order API's limit (preorder 2.3), in UTF-16 code units, as JavaScript counts a length
 
 
 def order_line(event: CloudEvent, decision: Decision) -> OrderLine | None:
-    """The line for a Zalo message and the decision about it, or None when it makes no line."""
+    """The line for a customer's message and the decision about it, or None when it makes no line."""
     if isinstance(decision, IgnoreMessage) and decision.reason in get_args(GuardIgnoreReason):
         return None
     text, written = text_and_day(event)
@@ -44,7 +44,7 @@ def order_line(event: CloudEvent, decision: Decision) -> OrderLine | None:
         return _as_note(note, decision.date or written)
     if isinstance(decision, IgnoreMessage):  # 2.4, 2.6
         return _as_note(note, written)
-    raise ValueError(f"a Zalo message cannot be decided as {type(decision).__name__}")
+    raise ValueError(f"a customer's message cannot be decided as {type(decision).__name__}")
 
 
 def _record(note: OrderLine, decision: RecordOrder, *, own: bool, sender_known: bool) -> OrderLine | None:

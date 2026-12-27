@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from opentelemetry.metrics import Meter
 from pydantic_ai.models import Model
 
-from assistant import backoff, voice, worker, zalo
+from assistant import backoff, preorder, voice, worker
 from assistant.adapters import http, model
 from assistant.adapters.event_queue import EventQueueClient
 from assistant.adapters.http import NO_METER
@@ -21,14 +21,14 @@ from assistant.adapters.model_check import OllamaCheck
 from assistant.adapters.order_book import OrderBookClient
 from assistant.dependencies import Dependencies, Dependency
 from assistant.health import Health, HealthServer
+from assistant.preorder.guard import MAX_DAYS_AHEAD, MAX_QTY
+from assistant.preorder.handler import PreorderHandler
 from assistant.progress import Progress
 from assistant.shutdown import Shutdown
 from assistant.telemetry import health_log, telemetry
 from assistant.telemetry.log import start_log
 from assistant.telemetry.numbers import AssistantNumbers
 from assistant.voice.handler import VoiceHandler
-from assistant.zalo.guard import MAX_DAYS_AHEAD, MAX_QTY
-from assistant.zalo.handler import ZaloHandler
 
 # What the Assistant works within, for the start log.
 LIMITS = {
@@ -107,7 +107,7 @@ def main() -> None:
         order_book_from_env(meter) as order_book,
     ):
         handlers: dict[str, worker.DecisionHandler] = {
-            zalo.ORDER_MESSAGE_V1: ZaloHandler(order_book),
+            preorder.ZALO_MESSAGE_V1: PreorderHandler(order_book),
             voice.COMMAND_V1: VoiceHandler(order_book, queue),
         }
         # The names are those of the start log, `/readyz` and the monitoring's `dependency` label.

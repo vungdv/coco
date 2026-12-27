@@ -7,8 +7,8 @@ from assistant.decision import Blocked, Decision, IgnoreMessage, RecordOrder
 from assistant.event import CloudEvent
 from assistant.handled import Handled
 from assistant.order_book import AppliedLine, OrderLine
-from assistant.zalo import ORDER_MESSAGE_V1
-from assistant.zalo.handler import ZaloHandler
+from assistant.preorder import ZALO_MESSAGE_V1
+from assistant.preorder.handler import PreorderHandler
 from tests.fake_order_book import FakeOrderBook
 
 KITCHEN = {"kind": "group", "name": "Cơm Phương Bắc 😍0962832752"}
@@ -16,7 +16,7 @@ EVENT = CloudEvent(
     specversion="1.0",
     id="g1/m1",
     source="/channels/zalo/g1",
-    type=ORDER_MESSAGE_V1,
+    type=ZALO_MESSAGE_V1,
     time=datetime.fromisoformat("2026-12-21T09:30:00+07:00"),
     subject="zalo:42",
     data={"text": "mai cho chị 2 phần", "sender": "Mai", "is_self": False, "chat": KITCHEN},
@@ -32,7 +32,7 @@ def test_an_order_is_saved_and_what_the_order_book_did_is_said() -> None:
     what the order book did is returned: protects against a decision that is logged but never saved."""
     book = FakeOrderBook()
 
-    done = ZaloHandler(book).handle(EVENT, ADD_2)
+    done = PreorderHandler(book).handle(EVENT, ADD_2)
 
     assert [(line.external_id, line.op, line.quantity) for line in book.lines] == [("g1/m1", "add", 2)]
     assert (done.status, done.reason) == ("done", None)
@@ -46,7 +46,7 @@ def test_a_message_the_guard_ignored_is_skipped(reason: Literal["other chat", "n
     price list, and the owner from an order that is lost without a trace."""
     book = FakeOrderBook()
 
-    assert ZaloHandler(book).handle(EVENT, IgnoreMessage(reason)) == Handled("skipped", reason)
+    assert PreorderHandler(book).handle(EVENT, IgnoreMessage(reason)) == Handled("skipped", reason)
     assert book.lines == []
 
 
@@ -63,7 +63,7 @@ def test_a_message_the_guard_ignored_is_skipped(reason: Literal["other chat", "n
 def test_a_message_saved_as_a_note_says_why(decision: Decision, reason: str | None) -> None:
     """Given a decision that makes a note, when it is handled, then the reason is a fixed label, and a wish about the
     meal has none (preorder 2.6): protects the owner from a note nobody can explain."""
-    done = ZaloHandler(FakeOrderBook()).handle(EVENT, decision)
+    done = PreorderHandler(FakeOrderBook()).handle(EVENT, decision)
 
     assert done.applied and done.applied.op == "note"
     assert (done.status, done.reason) == ("done", reason)
@@ -76,7 +76,7 @@ def test_a_message_handled_again_is_a_replay() -> None:
     """Given a Zalo message whose line is already stored, when it is handled again, then the order book has one line
     and says it is a replay (preorder 6.1): protects against a message read again after a restart counting twice."""
     book = FakeOrderBook()
-    handler = ZaloHandler(book)
+    handler = PreorderHandler(book)
     handler.handle(EVENT, ADD_2)
 
     again = handler.handle(EVENT, ADD_2)
@@ -91,7 +91,7 @@ def test_a_message_with_no_words_is_not_an_order() -> None:
     book = FakeOrderBook()
     blank = EVENT.model_copy(update={"data": EVENT.data | {"text": "  "}})
 
-    assert ZaloHandler(book).handle(blank, IgnoreMessage("chat")) == Handled("not_an_order", "no words")
+    assert PreorderHandler(book).handle(blank, IgnoreMessage("chat")) == Handled("not_an_order", "no words")
     assert book.lines == []
 
 
@@ -101,7 +101,7 @@ def test_a_change_of_the_shops_own_with_no_sender_id_is_a_note_that_says_so() ->
     book = FakeOrderBook(totals={("mai", date(2026, 12, 21)): 3})
     own = EVENT.model_copy(update={"subject": None, "data": EVENT.data | {"is_self": True}})
 
-    done = ZaloHandler(book).handle(own, RecordOrder("cancel"))
+    done = PreorderHandler(book).handle(own, RecordOrder("cancel"))
 
     assert (done.status, done.reason) == ("done", "no sender id")
 
@@ -109,7 +109,7 @@ def test_a_change_of_the_shops_own_with_no_sender_id_is_a_note_that_says_so() ->
 def test_a_message_with_no_usable_answer_is_failed() -> None:
     """Given a model answer that is no decision, when the handler is told, then the message is said to have failed
     (order-intake 2.2): protects the owner from an order that no line and no log shows."""
-    assert ZaloHandler(FakeOrderBook()).no_answer(EVENT) == Handled("failed", "no usable answer")
+    assert PreorderHandler(FakeOrderBook()).no_answer(EVENT) == Handled("failed", "no usable answer")
 
 
 @pytest.mark.parametrize(("result", "reason"), [("not applied", "no open order"), ("conflict", "conflict")])
@@ -124,7 +124,7 @@ def test_a_line_the_order_book_did_not_store_is_said_so(
         def add_line(self, line: OrderLine) -> AppliedLine:
             return AppliedLine(result)
 
-    done = ZaloHandler(NotStoring()).handle(EVENT, ADD_2)
+    done = PreorderHandler(NotStoring()).handle(EVENT, ADD_2)
 
     assert (done.status, done.reason) == ("not_applied", reason)
 
@@ -141,4 +141,4 @@ def test_an_order_book_that_refuses_the_line_raises() -> None:
             raise RuntimeError("order book: HTTP 500")
 
     with pytest.raises(RuntimeError, match="HTTP 500"):
-        ZaloHandler(Down()).handle(EVENT, ADD_2)
+        PreorderHandler(Down()).handle(EVENT, ADD_2)

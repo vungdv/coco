@@ -1,4 +1,4 @@
-"""The customer's open orders that a Zalo message is read with, as they stood when it was written
+"""The customer's open orders that their message is read with, as they stood when it was written
 (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 4.2; preorder 4.12, 4.13)."""
 
 from dataclasses import dataclass
@@ -8,7 +8,7 @@ from opentelemetry import trace
 
 from assistant.event import CloudEvent
 from assistant.order_book import OpenOrder, OrderBook
-from assistant.zalo import text_and_day
+from assistant.preorder import text_and_day
 
 
 @dataclass(frozen=True)

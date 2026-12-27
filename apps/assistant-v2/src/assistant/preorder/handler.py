@@ -1,5 +1,5 @@
-"""What the Assistant does with a decision about a Zalo message: it saves the message's order line in the order book
-(docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.2 and 3.4)."""
+"""What the Assistant does with a decision about a customer's message: it saves the message's order line in the order
+book (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.2 and 3.4)."""
 
 from typing import get_args
 
@@ -15,7 +15,7 @@ from assistant.decision import (
 from assistant.event import CloudEvent
 from assistant.handled import Handled, Outcome
 from assistant.order_book import AppliedLine, OrderBook, OrderLine
-from assistant.zalo.lines import order_line
+from assistant.preorder.lines import order_line
 
 # Every reason `_why_a_note` gives; None is a wish about the meal.
 _NOTE_REASONS = (
@@ -28,9 +28,9 @@ _NOTE_REASONS = (
 )
 
 
-class ZaloHandler:
-    intent = "zalo"
-    version = 1  # raise it when the guard, the prompt, the answers or the lines of a Zalo message change
+class PreorderHandler:
+    intent = "preorder"
+    version = 1  # raise it when the guard, the prompt, the answers or the lines of a message change
 
     channel = "zalo"
     outcomes = (
@@ -48,7 +48,7 @@ class ZaloHandler:
         self._order_book = order_book
 
     def too_late(self, event: CloudEvent) -> Handled | None:
-        """A Zalo message has no deadline: it is saved whenever the Assistant can."""
+        """A customer's message has no deadline: it is saved whenever the Assistant can."""
         return None
 
     def handle(self, event: CloudEvent, decision: Decision) -> Handled:

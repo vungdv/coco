@@ -26,20 +26,20 @@ from assistant.event_queue import Delivery, EventQueue
 from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.handled import Handled, Outcome
 from assistant.order_book import OpenOrder
+from assistant.preorder import ZALO_MESSAGE_V1
 from assistant.telemetry.log import start_log
 from assistant.voice import COMMAND_V1
-from assistant.zalo import ORDER_MESSAGE_V1
 from tests.fake_event_queue import sample_events
 from tests.fake_order_book import FakeOrderBook
-from tests.zalo_answer import zalo_answer
+from tests.preorder_answer import preorder_answer
 
 EVENTS = [CloudEvent.model_validate(e) for e in sample_events()]
 SPOKEN = next(e for e in EVENTS if e.type == COMMAND_V1)
-ZALO = next(e for e in EVENTS if e.type == ORDER_MESSAGE_V1)
+ZALO = next(e for e in EVENTS if e.type == ZALO_MESSAGE_V1)
 UNKNOWN = SPOKEN.model_copy(update={"id": "unknown", "type": "intake.fax.page.v1"})
 
 COMMAND = TextPart('{"tool": "kitchen_command", "customer": "Mai", "op": "total", "qty": 4}')
-ORDER = zalo_answer("record_order", op="add", qty=2, date=None)
+ORDER = preorder_answer("record_order", op="add", qty=2, date=None)
 DONE = Handled("done")
 
 
@@ -165,12 +165,12 @@ def run(
     model: FunctionModel | None = None,
     order_book: FakeOrderBook | None = None,
     voice: FakeHandler | None = None,
-    zalo: FakeHandler | None = None,
+    preorder: FakeHandler | None = None,
     stop: threading.Event | None = None,
 ) -> None:
     """Run the worker on this queue. Everything not given works, and the run ends once the queue is empty."""
     start_log()  # to the stdout of this test
-    handlers = {COMMAND_V1: voice or FakeHandler(), ORDER_MESSAGE_V1: zalo or FakeHandler()}
+    handlers = {COMMAND_V1: voice or FakeHandler(), ZALO_MESSAGE_V1: preorder or FakeHandler()}
     worker.run(queue, model or model_says(COMMAND), order_book or FakeOrderBook(), handlers, stop or StopWhenIdle())
 
 
@@ -216,13 +216,13 @@ def test_an_empty_queue_makes_the_worker_wait(capsys: pytest.CaptureFixture[str]
 
 
 def test_each_kind_of_event_goes_to_its_own_handler() -> None:
-    """Given a Zalo message, when it is handled, then only the Zalo handler gets its decision: protects against a
+    """Given a Zalo message, when it is handled, then only the pre-order handler gets its decision: protects against a
     decision carried out by the wrong kind's rules."""
-    zalo, voice = FakeHandler(), FakeHandler()
+    preorder, voice = FakeHandler(), FakeHandler()
 
-    run(FakeQueue(ZALO), model=model_says(ORDER), zalo=zalo, voice=voice)
+    run(FakeQueue(ZALO), model=model_says(ORDER), preorder=preorder, voice=voice)
 
-    assert (zalo.handled, voice.handled) == ([ZALO.id], [])
+    assert (preorder.handled, voice.handled) == ([ZALO.id], [])
 
 
 def test_the_handler_runs_in_the_events_trace() -> None:
@@ -400,11 +400,11 @@ def test_a_handled_event_makes_the_next_failure_a_first_one() -> None:
 def test_an_order_book_that_cannot_be_read_does_not_lose_the_message() -> None:
     """Given an order book that is down when the turn reads the open orders, when the worker runs on a Zalo message,
     then the message is tried again and handled: protects an order from being removed as "no usable answer"."""
-    queue, zalo = FakeQueue(ZALO), FakeHandler()
+    queue, preorder = FakeQueue(ZALO), FakeHandler()
 
-    run(queue, model=model_says(ORDER), order_book=OrderBookDownOnce(), zalo=zalo)
+    run(queue, model=model_says(ORDER), order_book=OrderBookDownOnce(), preorder=preorder)
 
-    assert (zalo.handled, zalo.unanswered, queue.left) == ([ZALO.id], [], [])
+    assert (preorder.handled, preorder.unanswered, queue.left) == ([ZALO.id], [], [])
 
 
 def test_an_event_that_is_too_late_is_settled_without_the_model(capsys: pytest.CaptureFixture[str]) -> None:

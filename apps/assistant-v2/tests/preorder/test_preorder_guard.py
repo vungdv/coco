@@ -5,7 +5,7 @@ import pytest
 
 from assistant.decision import Blocked, BlockReason, IgnoreMessage, Op, RecordOrder
 from assistant.event import CloudEvent
-from assistant.zalo import ORDER_MESSAGE_V1, guard
+from assistant.preorder import ZALO_MESSAGE_V1, guard
 
 MONDAY = datetime.fromisoformat("2026-11-23T09:15:00+07:00")
 TUESDAY = date(2026, 11, 24)
@@ -17,7 +17,7 @@ def message(text: str, chat: object = KITCHEN, sender: dict[str, object] | None 
     """A message from Mai in the kitchen's group, unless another chat is given; `None` leaves the chat out. `sender`
     replaces her name: `{}` leaves it out."""
     data = {"text": text} | ({"sender": "Mai"} if sender is None else sender) | ({} if chat is None else {"chat": chat})
-    return CloudEvent(specversion="1.0", id="m", source="/test", type=ORDER_MESSAGE_V1, time=MONDAY, data=data)
+    return CloudEvent(specversion="1.0", id="m", source="/test", type=ZALO_MESSAGE_V1, time=MONDAY, data=data)
 
 
 @pytest.mark.parametrize(

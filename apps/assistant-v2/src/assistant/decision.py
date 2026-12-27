@@ -26,7 +26,7 @@ BlockReason = Literal[
 
 @dataclass(frozen=True)
 class RecordOrder:
-    """A Zalo message is a pre-order, a change to one, or a wish about the meal (op "note")."""
+    """A customer's message is a pre-order, a change to one, or a wish about the meal (op "note")."""
 
     op: Op
     qty: int | None = None
@@ -43,7 +43,7 @@ class RecordOrder:
 
 @dataclass(frozen=True)
 class IgnoreMessage:
-    """A Zalo message is not a pre-order."""
+    """A customer's message is not a pre-order."""
 
     # The guard's own reasons, which the model is never offered: "other chat", a chat the kitchen takes no orders in,
     # and "no sender", a message with no sender name, which the order book cannot save (preorder 5.3).
@@ -77,8 +77,9 @@ class NotACommand:
 
 @dataclass(frozen=True)
 class Blocked:
-    """The guard stopped the event: no order may change. A Zalo message becomes a note for staff, on the day it names
-    if it names one; the chef is told that the command failed. The reason is a fixed phrase, never anyone's words."""
+    """The guard stopped the event: no order may change. A customer's message becomes a note for staff, on the day
+    it names if it names one; the chef is told that the command failed. The reason is a fixed phrase, never anyone's
+    words."""
 
     reason: BlockReason
     date: dt.date | None = None

@@ -25,16 +25,16 @@ from assistant.decision import Blocked, Decision, IgnoreMessage, KitchenCommand,
 from assistant.failures import Unavailable
 from assistant.handled import Handled, Outcome
 from assistant.order_book import AppliedLine
+from assistant.preorder import ZALO_MESSAGE_V1
+from assistant.preorder.handler import PreorderHandler
 from assistant.shutdown import Shutdown
 from assistant.telemetry.numbers import AssistantNumbers
 from assistant.voice import COMMAND_V1
 from assistant.voice.handler import VoiceHandler
-from assistant.zalo import ORDER_MESSAGE_V1
-from assistant.zalo.handler import ZaloHandler
 from tests.fake_event_queue import API_KEY, SUPABASE_URL, FakeEventQueueApi
 from tests.fake_order_book import FakeOrderBook
+from tests.preorder_answer import preorder_answer
 from tests.voice.spoken_command import DEADLINE, REPLIES, spoken_command
-from tests.zalo_answer import zalo_answer
 
 TEXT, SENDER, CUSTOMER, KEY = "mai cho chị 2 phần", "Chị Thảo", "zalo:7351", "g8209/1797820200001_1"
 WRITTEN = dt.datetime.fromisoformat("2026-12-21T09:30:00+07:00")
@@ -43,13 +43,13 @@ MESSAGE: dict[str, Any] = {
     "specversion": "1.0",
     "id": KEY,
     "source": "/channels/zalo/g8209",
-    "type": ORDER_MESSAGE_V1,
+    "type": ZALO_MESSAGE_V1,
     "time": WRITTEN.isoformat(),
     "subject": CUSTOMER,
     "data": {"text": TEXT, "sender": SENDER, "is_self": False, "chat": {"kind": "private", "name": SENDER}},
 }
 SPOKEN = spoken_command().model_dump(mode="json", exclude_none=True)
-ADD_2 = zalo_answer("record_order", op="add", qty=2, date=None)
+ADD_2 = preorder_answer("record_order", op="add", qty=2, date=None)
 SET_4 = TextPart('{"tool": "kitchen_command", "customer": "Lê Hương", "op": "total", "qty": 4}')
 
 OUTCOMES, DURATION, TRIES = "bep.input.outcomes", "bep.input.duration", "messaging.process.duration"
@@ -114,7 +114,7 @@ class Rig:
         http = httpx2.Client(transport=httpx2.MockTransport(self.order_api))
         book = OrderBookClient(SUPABASE_URL, API_KEY, http=http, meter=meter)
         handlers: dict[str, worker.DecisionHandler] = {
-            ORDER_MESSAGE_V1: ZaloHandler(book),
+            ZALO_MESSAGE_V1: PreorderHandler(book),
             COMMAND_V1: VoiceHandler(book, queue, clock=lambda: DEADLINE - 100),
         }
         model = FunctionModel(
@@ -207,7 +207,7 @@ def test_a_spoken_command_and_a_note_are_counted_apart_from_zalo_orders() -> Non
 
     def answer(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         zalo = "Zalo group" in (info.instructions or "")
-        return ModelResponse(parts=[zalo_answer("ignore_message", reason="chat") if zalo else SET_4])
+        return ModelResponse(parts=[preorder_answer("ignore_message", reason="chat") if zalo else SET_4])
 
     rig.run(answer)
 
@@ -263,7 +263,7 @@ def test_a_start_sends_every_outcome_as_zero() -> None:
     assert not rig.metrics().keys() & {DURATION, TRIES}
 
 
-ZALO_DECISIONS: list[Decision] = [
+PREORDER_DECISIONS: list[Decision] = [
     RecordOrder("add", 2),
     RecordOrder("cancel"),
     RecordOrder("note"),
@@ -278,12 +278,12 @@ ZALO_DECISIONS: list[Decision] = [
 
 @pytest.mark.parametrize("own", [False, True], ids=["customer", "shop"])
 @pytest.mark.parametrize("words", [TEXT, " "], ids=["words", "no words"])
-@pytest.mark.parametrize("decision", ZALO_DECISIONS, ids=str)
+@pytest.mark.parametrize("decision", PREORDER_DECISIONS, ids=str)
 def test_every_outcome_of_a_zalo_message_is_known_at_the_start(decision: Decision, words: str, own: bool) -> None:
     """Given any decision about a message, when it is handled, and handled again, then both outcomes are in the list
     that is sent as zero (monitoring 2.7): protects against a new reason that nobody added to the list, whose first
     case would go uncounted."""
-    handler = ZaloHandler(FakeOrderBook())
+    handler = PreorderHandler(FakeOrderBook())
     event = worker.CloudEvent.model_validate(
         MESSAGE | {"subject": None if own else CUSTOMER, "data": MESSAGE["data"] | {"text": words, "is_self": own}}
     )

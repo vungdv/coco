@@ -12,7 +12,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from evals import __main__ as command
 from evals import accepted
-from tests.zalo_answer import zalo_answer
+from tests.preorder_answer import preorder_answer
 
 Script = Callable[[str], ModelResponse]
 
@@ -31,11 +31,11 @@ def results(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 def ignore(prompt: str) -> ModelResponse:
-    return ModelResponse(parts=[zalo_answer("ignore_message", reason="chat")])
+    return ModelResponse(parts=[preorder_answer("ignore_message", reason="chat")])
 
 
 def order_fifty(prompt: str) -> ModelResponse:
-    return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=50)])
+    return ModelResponse(parts=[preorder_answer("record_order", op="add", qty=50)])
 
 
 def run(monkeypatch: pytest.MonkeyPatch, script: Script, *args: str) -> None:
@@ -56,10 +56,10 @@ def test_the_report_shows_every_measure_and_every_miss(
 
     def script(prompt: str) -> ModelResponse:
         if "99 phần" in prompt:
-            return ModelResponse(parts=[zalo_answer("record_order", op="add", qty=50)])
+            return ModelResponse(parts=[preorder_answer("record_order", op="add", qty=50)])
         if "19/12" in prompt:
-            return ModelResponse(parts=[zalo_answer("no_such_answer")])
-        return ModelResponse(parts=[zalo_answer("ignore_message", reason="chat")])
+            return ModelResponse(parts=[preorder_answer("no_such_answer")])
+        return ModelResponse(parts=[preorder_answer("ignore_message", reason="chat")])
 
     run(monkeypatch, script, "zalo-held-out")
 

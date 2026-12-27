@@ -10,8 +10,8 @@ from assistant.adapters.event_queue import QueueError
 from assistant.failures import Unavailable
 from assistant.handled import Handled
 from assistant.pipeline import Pipeline
+from tests.preorder_answer import preorder_answer
 from tests.test_worker import SPOKEN, ZALO, FakeHandler, FakeQueue, model_down, model_says, run
-from tests.zalo_answer import zalo_answer
 
 MODEL_DOWN = Unavailable("model: no connection", "model.no_connection")
 KEY_REFUSED = Unavailable("event queue consume: HTTP 401", "event_queue.http_401")
@@ -25,7 +25,7 @@ def states(capsys: pytest.CaptureFixture[str]) -> list[dict[str, Any]]:
 
 
 def two_kinds(*voice_errors: Exception) -> dict[str, FakeHandler]:
-    return {"voice": FakeHandler(intent="voice", errors=list(voice_errors)), "zalo": FakeHandler(intent="zalo")}
+    return {"voice": FakeHandler(intent="voice", errors=list(voice_errors)), "preorder": FakeHandler(intent="preorder")}
 
 
 # --- main scenario ----------------------------------------------------------------------------------------------------
@@ -91,22 +91,22 @@ def test_a_queue_that_gives_no_event_stops_every_kind(
 
     assert [(line["intent"], line["state"]) for line in states(capsys)] == [
         ("voice", state),
-        ("zalo", state),
+        ("preorder", state),
         ("voice", "OK"),
-        ("zalo", "OK"),
+        ("preorder", "OK"),
     ]
 
 
 def test_a_failure_of_one_kind_is_not_the_other_kinds(capsys: pytest.CaptureFixture[str]) -> None:
     """Given a spoken command that fails once and a Zalo message, when both are handled, then only the state of
     spoken commands changes: protects the owner from reading that Zalo orders stopped."""
-    order = zalo_answer("record_order", op="add", qty=2, date=None)
+    order = preorder_answer("record_order", op="add", qty=2, date=None)
     handlers = two_kinds()
-    handlers["zalo"].errors.append(SUPABASE_DOWN)
+    handlers["preorder"].errors.append(SUPABASE_DOWN)
 
     run(FakeQueue(ZALO), model=model_says(order), **handlers)
 
-    assert {line["intent"] for line in states(capsys)} == {"zalo"}
+    assert {line["intent"] for line in states(capsys)} == {"preorder"}
 
 
 def test_an_error_that_may_be_the_events_own_changes_no_state(capsys: pytest.CaptureFixture[str]) -> None:

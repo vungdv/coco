@@ -1,4 +1,4 @@
-"""Each row of the design's table of Zalo decisions and their lines
+"""Each row of the design's table of pre-order decisions and their lines
 (docs/specs/order-assistant/2.design-assistant-v2-order-book.md, 3.2), named by the preorder criterion it meets."""
 
 from datetime import date, datetime
@@ -8,8 +8,8 @@ import pytest
 from assistant.decision import Blocked, Decision, IgnoreMessage, KitchenCommand, RecordOrder
 from assistant.event import CloudEvent
 from assistant.order_book import OrderLine
-from assistant.zalo import ORDER_MESSAGE_V1
-from assistant.zalo.lines import order_line
+from assistant.preorder import ZALO_MESSAGE_V1
+from assistant.preorder.lines import order_line
 
 MONDAY = datetime.fromisoformat("2026-11-23T09:15:00+07:00")
 WRITTEN = date(2026, 11, 23)
@@ -21,7 +21,7 @@ def message(text: str = "mai 2 phần", *, own: bool = False, subject: str | Non
     """A message in the kitchen's group, from customer Mai unless `own` says it is the shop's own account."""
     data = {"text": text, "sender": " Mai ", "is_self": own, "chat": KITCHEN}
     return CloudEvent(
-        specversion="1.0", id="g1/m1", source="/channels/zalo/g1", type=ORDER_MESSAGE_V1, time=MONDAY, subject=subject,
+        specversion="1.0", id="g1/m1", source="/channels/zalo/g1", type=ZALO_MESSAGE_V1, time=MONDAY, subject=subject,
         data=data,
     )  # fmt: skip
 
@@ -204,7 +204,7 @@ def test_the_shops_own_change_with_a_sender_id_has_no_fallback() -> None:
 
 
 def test_a_decision_about_a_spoken_command_is_refused() -> None:
-    """Given a decision only a spoken command can get, when it is made a Zalo line, then it raises: protects against a
-    line made from the wrong kind of decision."""
+    """Given a decision only a spoken command can get, when it is made a pre-order line, then it raises: protects
+    against a line made from the wrong kind of decision."""
     with pytest.raises(ValueError, match="KitchenCommand"):
         order_line(message(), KitchenCommand("Mai", "add", 1))

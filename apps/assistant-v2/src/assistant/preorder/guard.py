@@ -1,5 +1,5 @@
-"""The guard of a Zalo message: it must come from a chat the kitchen takes orders in, and its day, its operation and its
-number must be in the customer's words.
+"""The guard of a customer's message: it must come from a chat the kitchen takes orders in, and its day, its operation
+and its number must be in the customer's words.
 
 A message from any other chat is ignored, and so is one with no sender name (preorder 5.3). A blocked message is not
 lost: it becomes a note for staff, on the day it names (preorder 2.6).
@@ -11,9 +11,9 @@ from dataclasses import replace
 
 from assistant.decision import Blocked, BlockReason, Decision, IgnoreMessage, Op, RecordOrder
 from assistant.event import CloudEvent
+from assistant.preorder import text_and_day
 from assistant.vietnamese.day_words import NUMBER_WORDS, Resolution, resolve
 from assistant.vietnamese.words import REPLY_WORDS, forms, tokens
-from assistant.zalo import text_and_day
 
 MAX_DAYS_AHEAD = 31  # preorder 3.5: "28/11" written in December is a past date, not next year
 MAX_QTY = 99  # a larger number is a phone number or an address, not portions

@@ -317,6 +317,33 @@ To add a case, copy one in the YAML file and change it. Use invented words only,
 
 The wording of a note is not graded. Why we check this way is in [Evals for the order assistant](../../docs/architecture/agent-evals.md).
 
+### Review the orders staff corrected
+
+Once a week, look at the orders that staff changed after the Assistant wrote them. Use your staff account for the board:
+
+```bash
+export SUPABASE_URL=...        # the Supabase project
+export SUPABASE_ANON_KEY=...   # its public anon key, as in the web app
+uv run python -m evals.review                      # the last 7 days
+uv run python -m evals.review --since 2026-12-23   # from a day on
+```
+
+It asks for your email and password, then shows each order with the customer's message. `->` marks what staff changed:
+
+```text
+1. Mai, order for 2026-12-23
+      2026-12-22 09:00  zalo   add 5, total 5  "mai cho chị 2 phần"
+   -> 2026-12-22 10:00  staff  set 2, total 2
+```
+
+A correction is not always a mistake: the customer may have changed the order in person. When the Assistant was wrong:
+
+1. Write a message with the same difficulty in invented words. Never copy the customer's words or name: the case files are public.
+2. Add it to `zalo-messages.yaml` or `voice-commands.yaml` with the right answer.
+3. [Accept a result](#accept-a-result) for that set, in the same pull request.
+
+The list is shown in a terminal only, and nothing is saved. It holds customers' messages, so don't copy it into a chat or a ticket. A misreading that nobody corrected is not on it.
+
 ### Accept a result
 
 The last accepted answers are in [evals/accepted](evals/accepted), one file for each set. A change to the prompt, a tool, the guard, a case's input, the model or the version of Pydantic AI needs a new accepted result in the same pull request:

@@ -201,6 +201,11 @@ A model judge should run at quiet hours, so it doesn’t slow down customers’ 
 
 Staff corrections are the best accuracy signal we can get for free. When the kitchen changes an order that the assistant wrote, that order goes on a review list. Customers also change orders in person, so a person decides whether the assistant was wrong. Each confirmed mistake becomes a new development case.
 
+The review list is built: one command shows the customer's message, what the assistant wrote and what staff changed. How to run it is in the [assistant v2 README](../../apps/assistant-v2/README.md#review-the-orders-staff-corrected). The owner runs it each week, signed in as staff ([ADR-0043](decisions/0043-the-correction-review-reads-orders-as-staff.md)).
+
+- **What counts as a correction:** a change on the board, or by the chef's voice, that comes after a line the assistant wrote. A note does not count, nor does a change that leaves the total as it was.
+- **What it can't show:** a misreading that nobody corrected. For that, the weekly sample is still to be built.
+
 ### What to watch
 
 | Signal | What a rise suggests |
@@ -219,7 +224,7 @@ Run the new version in shadow first: it reads the messages saved with recent ord
 
 ## Rollout
 
-Build each step when the agent needs it, not before. Steps 1 to 5 are done.
+Build each step when the agent needs it, not before. Steps 1 to 5 are done, and step 6 has begun.
 
 | Step | What is built | Start when | Done when |
 | --- | --- | --- | --- |
@@ -228,7 +233,7 @@ Build each step when the agent needs it, not before. Steps 1 to 5 are done.
 | 3. Release check | Accepted results, the comparison and a CI job for v2 | Done | A new wrong action fails the check |
 | 4. Guard | Layer 1 for orders and voice commands, starting with the day and prompt injection | Done | The 50-portion injection and the 15 wrong dates are fixed or blocked |
 | 5. Live scores | Layer 2 code checks, with the results on a dashboard | Done | Each message has a score on its trace, and no chat text |
-| 6. Learning loop | Layer 3: corrected orders, a weekly review, new cases | Two weeks after going live: v2 runs at the shop since 2026-12-23 | Confirmed mistakes appear in the test set |
+| 6. Learning loop | Layer 3: corrected orders (built), a weekly review, a weekly sample, new cases | Begun. The first review is from 2027-01-06, two weeks after v2 went live | Confirmed mistakes appear in the test set |
 | 7. Tool evals | Final order state, tool path, limits on steps | With the first lookup tool | Each case starts from its own test orders |
 | 8. Reply evals | Fact checks, and a judge compared with a person’s labels | Once replies are approved as a feature | The judge agrees with the person often enough to be trusted |
 | 9. Conversation evals | A simulated customer, several runs per case | With conversations of several turns | Cases count only when every run succeeds |
@@ -238,7 +243,7 @@ Build each step when the agent needs it, not before. Steps 1 to 5 are done.
 | Decision | Recommended | Needed before |
 | --- | --- | --- |
 | Where live scores and alerts are stored. Today’s Grafana set-up is for developers only and keeps 14 days | Decide with v2’s hosting; until then, the scores go to the local stack’s logs | v2’s first live messages |
-| Who reviews corrected orders each week, and may that person read the customers’ messages? | One named person at the shop | Step 6 |
+| Who reviews corrected orders each week, and may that person read the customers’ messages? | Decided 2026-12-27: the owner, with a command on their own computer ([ADR-0043](decisions/0043-the-correction-review-reads-orders-as-staff.md)) | Step 6 |
 | Does the agent send replies itself? The product spec now rules out replying in Zalo | Draft replies that staff approve; change the spec first | Step 8 |
 | May a hosted model judge real chat? | No: use a local model, or invented messages only | Step 8 |
 

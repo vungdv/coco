@@ -20,7 +20,6 @@ from assistant.preorder import guard as preorder_guard
 from assistant.preorder import open_orders
 from assistant.preorder import prompt as preorder_prompt
 from assistant.preorder.answers import ignore_message, record_order
-from assistant.telemetry.propagation import in_trace_of
 from assistant.telemetry.scores import scored
 from assistant.voice import guard as voice_guard
 from assistant.voice import prompt as voice_prompt
@@ -82,10 +81,9 @@ def _preorder_prompts(event: CloudEvent, order_book: OrderBook) -> tuple[str, st
 
 def run_turn(model: Model, event: CloudEvent, order_book: OrderBook) -> Decision:
     """Ask the model about one event, with the guard before and after it. Raises when the event cannot be read, the
-    order book cannot answer, or the model's answer cannot be used."""
-    # The turn joins the event's trace, which started where the event was made, so its score is there too.
-    with in_trace_of(event.traceparent):
-        decided = _decide(model, event, order_book)
+    order book cannot answer, or the model's answer cannot be used. The turn's span and its score join the trace that is
+    current: the worker makes that the event's."""
+    decided = _decide(model, event, order_book)
     if isinstance(decided, Exception):
         raise decided
     return decided

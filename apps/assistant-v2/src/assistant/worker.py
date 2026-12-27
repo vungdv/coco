@@ -25,9 +25,8 @@ from assistant.handled import Handled, Outcome
 from assistant.order_book import OrderBook
 from assistant.pipeline import Pipeline
 from assistant.progress import Progress
-from assistant.telemetry import log
+from assistant.telemetry import event_span, log
 from assistant.telemetry.numbers import NO_NUMBERS, UNKNOWN_CHANNEL, UNKNOWN_TYPE, AssistantNumbers
-from assistant.telemetry.propagation import in_trace_of
 from assistant.turn import run_turn
 
 # In priority order, as the current assistant asks: while a spoken command waits, no Zalo message is taken.
@@ -92,16 +91,19 @@ def _handle(
     intent = {"intent": handler.intent, "intent_version": handler.version} if handler else {}
     channel = handler.channel if handler else UNKNOWN_CHANNEL
     started = time.perf_counter()
-    with in_trace_of(event.traceparent):  # what is done, and its log line, are in the event's trace, with its turn
+    # What is done, and its log line, are in the event's trace, under one span with the turn.
+    with event_span.event_span(event, f"inbox.{channel}" if handler else None) as span:
         try:
             decision, handled = _carry_out(event, model, order_book, handler)
         except Exception as error:  # any error: a new component must not need a change here (ADR-0041)
             log.event_not_handled(event, intent, error)
+            event_span.failed(span, error)
             numbers.tried(channel, time.perf_counter() - started, error)
             if handler:
                 pipeline.failed(handler.intent, error)
             return False
         log.event_handled(event, intent, decision, handled)
+        event_span.handled(span, handled)
         numbers.tried(channel, time.perf_counter() - started)
         numbers.handled(channel, event, handled)
         if handler and decision is not None:  # an event that came too late was not tried, so it shows nothing

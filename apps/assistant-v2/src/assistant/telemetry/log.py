@@ -78,7 +78,7 @@ def event_handled(
         line=line,
         answered=handled.answered,
     )
-    level = logging.INFO if handled.status in ("done", "skipped", "not_an_order") else logging.WARNING
+    level = logging.INFO if handled.succeeded else logging.WARNING
     _logger.log(level, "event_handled", extra={"assistant": fields})
 
 

@@ -30,6 +30,11 @@ class Handled:
     answered: bool | None = None  # whether the chef was sent an answer; None for a kind that wants none
 
     @property
+    def succeeded(self) -> bool:
+        """The event was handled as it should be, also when it rightly made no order, such as small talk."""
+        return self.status in ("done", "skipped", "not_an_order")
+
+    @property
     def outcome(self) -> Outcome:
         return Outcome(self.status, self.reason, self._line())
 

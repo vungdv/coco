@@ -46,3 +46,4 @@ arc42 §9, for whoever needs to know why the system is built as it is. One archi
 | [0040](0040-the-shop-runs-assistant-v2-before-its-resilience-step.md) | The shop runs assistant v2 before its resilience step, and the first assistant is retired | Accepted |
 | [0041](0041-the-worker-settles-each-event-with-an-amqp-outcome.md) | The worker settles each event with an AMQP outcome, and the queue counts failed deliveries | Accepted; amends 0023 |
 | [0042](0042-prometheus-reads-queue-depth-from-the-event-queue-api.md) | Prometheus reads the queue's depth from the Event Queue API | Accepted |
+| [0043](0043-the-correction-review-reads-orders-as-staff.md) | The review of corrected orders reads them as a signed-in member of staff | Accepted |

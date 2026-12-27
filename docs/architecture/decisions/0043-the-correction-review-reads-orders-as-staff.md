@@ -1,6 +1,6 @@
 # ADR-0043: The review of corrected orders reads them as a signed-in member of staff
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-27
 
 ## Context and problem statement

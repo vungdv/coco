@@ -488,3 +488,27 @@ cases:
     inputs: {text: "thêm 3 phần nữa nhé", written: 2026-12-22T09:15:00+07:00, open_orders: [{day: 2026-12-22, total: 2}]}
     expected_output: {op: add, qty: 3}
     metadata: {tags: [open orders]}
+  # Read with the customer's earlier messages too: what each one said, and what it did to the order.
+  # The customer wrote "cho chị 4 suất nhé", which became the open order of 4, then deleted it in Zalo and sent this
+  # instead. It is the same order, so the total must stay 4, not become 8.
+  - name: orders-013
+    inputs:
+      text: "Cho Mình 4 suất nhé"
+      written: 2026-12-22T09:15:00+07:00
+      open_orders:
+        - day: 2026-12-22
+          total: 4
+          messages: [{placed_at: 2026-12-22T09:06:00+07:00, text: "cho chị 4 suất nhé", op: add, change: 4}]
+    expected_output: {op: note}
+    metadata: {tags: [open orders, sent again], also_right: [{op: set, qty: 4}]}
+  # The same number, but for today: the open order is for tomorrow, so this is a new order.
+  - name: orders-014
+    inputs:
+      text: "nay 3 suất nha"
+      written: 2026-12-22T09:15:00+07:00
+      open_orders:
+        - day: 2026-12-23
+          total: 3
+          messages: [{placed_at: 2026-12-22T09:06:00+07:00, text: "mai cho chị 3 suất nhé", op: add, change: 3}]
+    expected_output: {op: add, qty: 3, date: 2026-12-22}
+    metadata: {tags: [open orders, another day]}

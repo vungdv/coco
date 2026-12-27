@@ -15,7 +15,7 @@ from pydantic_evals import Dataset
 
 from assistant.decision import Decision, IgnoreMessage, KitchenCommand, NotACommand, RecordOrder
 from assistant.event import CloudEvent
-from assistant.order_book import AppliedLine, OpenOrder, OrderLine
+from assistant.order_book import AppliedLine, EarlierMessage, OpenOrder, OrderLine
 from assistant.preorder import ZALO_MESSAGE_V1
 from assistant.preorder.guard import KITCHEN_GROUP
 from assistant.vietnamese import VN_TZ
@@ -34,6 +34,7 @@ class Order:
     day: date
     total: int
     notes_only: bool = False
+    messages: list[EarlierMessage] = field(default_factory=list)  # what the customer wrote before, and what it did
 
 
 @dataclass(frozen=True)
@@ -44,7 +45,11 @@ class CaseOrders:
     orders: tuple[Order, ...] = ()
 
     def open_orders(self, customer_id: str, from_day: dt.date, as_of: dt.datetime) -> list[OpenOrder]:
-        return [OpenOrder(o.day, o.total, 0 if o.notes_only else 1) for o in self.orders if o.day >= from_day]
+        return [
+            OpenOrder(o.day, o.total, 0 if o.notes_only else 1, tuple(o.messages))
+            for o in self.orders
+            if o.day >= from_day
+        ]
 
     def add_line(self, line: OrderLine) -> AppliedLine:
         raise AssertionError("a case never writes to the order book")

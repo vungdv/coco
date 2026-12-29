@@ -4,9 +4,10 @@ asked to stop: when no event is waiting, it logs `no_event` and asks again a sec
 handled goes back to the queue, and the loop waits a little longer after each failure in a row
 (docs/specs/order-assistant/2.design-worker-failures.md, 4).
 
-Handling one event: the agent gives a decision, then the handler of the event's kind carries it out. Each kind has its
-own handler, in its own package (preorder/handler.py, voice/handler.py): a customer's message is saved as an order line,
-and a spoken command changes an order and answers the chef. The command line gives each kind its handler."""
+Handling one event: the handler of the event's kind says what the agent is asked, the agent gives a decision, then the
+handler carries it out. Each kind has its own handler, in its own package (preorder/handler.py, voice/handler.py): a
+customer's message is saved as an order line, and a spoken command changes an order and answers the chef. The command
+line gives each kind its handler."""
 
 import threading
 import time
@@ -25,19 +26,17 @@ from assistant.handled import Handled, Outcome
 from assistant.order_book import OrderBook
 from assistant.pipeline import Pipeline
 from assistant.progress import Progress
+from assistant.question import Question
 from assistant.telemetry import event_span, log
 from assistant.telemetry.numbers import NO_NUMBERS, UNKNOWN_CHANNEL, UNKNOWN_TYPE, AssistantNumbers
 from assistant.turn import run_turn
-
-# In priority order, as the current assistant asks: while a spoken command waits, no Zalo message is taken.
-INBOXES = ("inbox.voice", "inbox.zalo")
 
 # How long the loop waits before it asks again, when no event is waiting.
 IDLE_SECONDS = 1.0
 
 
 class DecisionHandler(Protocol):
-    """Carries out the decisions about one kind of event."""
+    """All the worker knows of one kind of event: what the agent is asked, and how its decision is carried out."""
 
     @property
     def intent(self) -> str:
@@ -57,6 +56,10 @@ class DecisionHandler(Protocol):
     @property
     def outcomes(self) -> Iterable[Outcome]:
         """Every outcome the kind's events can have, for the numbers."""
+        ...
+
+    def question(self, event: CloudEvent) -> Question:
+        """What the agent is asked about the event. Raises ValueError for an event it cannot read."""
         ...
 
     def too_late(self, event: CloudEvent) -> Handled | None:
@@ -115,16 +118,16 @@ def _carry_out(
     event: CloudEvent, model: Model, order_book: OrderBook, handler: DecisionHandler | None
 ) -> tuple[Decision | Exception | None, Handled]:
     """What was decided about the event, and what became of it. The decision is the error when the agent gave no usable
-    answer, and None when it was not asked."""
-    if handler and (late := handler.too_late(event)):
+    answer or does not read this type of event, and None when it was not asked."""
+    if handler is None:
+        return ValueError(f"the agent does not read {event.type} events"), UNKNOWN_TYPE
+    if late := handler.too_late(event):
         return None, late
     try:
-        decision = run_turn(model, event, order_book)
-    # The errors the evals grade "no usable answer": an answer that is no decision, or an event of a type the agent does
-    # not read.
+        decision = run_turn(model, handler.question, event, order_book)
+    # The errors the evals grade "no usable answer": an answer that is no decision, or an event the agent cannot read.
     except (UnexpectedModelBehavior, ValueError) as error:
-        return error, handler.no_answer(event) if handler else UNKNOWN_TYPE
-    assert handler is not None  # the turn refuses a type with no handler
+        return error, handler.no_answer(event)
     return decision, handler.handle(event, decision)
 
 
@@ -166,6 +169,9 @@ def run(
     handled goes back before the wait, so that a spoken command that came meanwhile is taken first. Once `stop` is set,
     the run ends after the event in hand, or at once while it waits.
 
+    The order of `handlers` is the priority: while an event of the first one's inbox waits, none of a later inbox is
+    taken.
+
     Each step and each wait says that the loop goes on, also while something is down: a wait is shorter than the time
     after which monitoring calls the Assistant stopped (monitoring 1.3), or `/livez` says that it hangs (ADR-0033)."""
 
@@ -177,12 +183,13 @@ def run(
     for handler in handlers.values():
         numbers.start_at_zero(handler.channel, handler.outcomes)
     numbers.start_at_zero(UNKNOWN_CHANNEL, [UNKNOWN_TYPE.outcome])
+    inboxes = tuple(dict.fromkeys(f"inbox.{handler.channel}" for handler in handlers.values()))
     backoff = Backoff()
     pipeline = Pipeline(handler.intent for handler in handlers.values())
     while not stop.is_set():
         step()
         try:
-            delivery = queue.consume(INBOXES)
+            delivery = queue.consume(inboxes)
         except Exception as error:
             log.take_failed(error)
             pipeline.queue_failed(error)

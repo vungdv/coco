@@ -6,7 +6,6 @@ import unicodedata
 import pytest
 import yaml
 
-from assistant.turn import question
 from evals.cases import CASES, SETS, load
 from evals.graders import effect, result
 
@@ -23,7 +22,7 @@ def test_the_agent_can_read_every_case(name: str) -> None:
     cases = load(name).cases
 
     assert cases
-    assert all(question(c.inputs.event()) for c in cases)
+    assert all(c.inputs.question(c.inputs.event()) for c in cases)
     assert len({plain(c.inputs.words) for c in cases}) == len(cases)
 
 
@@ -33,7 +32,7 @@ def test_the_prompt_quotes_no_case(name: str) -> None:
     same: protects against a score that shows memory instead of understanding."""
     quoted = []
     for case in load(name).cases:
-        instructions, _ = question(case.inputs.event()).prompts(case.inputs.order_book())
+        instructions, _ = case.inputs.question(case.inputs.event()).prompts(case.inputs.order_book())
         if plain(case.inputs.words) in {plain(q) for q in re.findall(r'"([^"]+)"', instructions)}:
             quoted.append(f"{case.name}: {case.inputs.words}")
 

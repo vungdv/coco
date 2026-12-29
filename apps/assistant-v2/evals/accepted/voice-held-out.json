@@ -1,6 +1,6 @@
 {
   "model": "qwen2.5:7b-instruct",
-  "asked": "18c2841c3701d0557eb26fbecfda2d76a5ab0dafd951ec1929e86686a3aa9f7b",
+  "asked": "c748bcedf143ee81a7b7f4679513ecd4c5bf27e85012c5f0f0ec92919680d478",
   "answers": {
     "held-out-command-01": {"inputs": {"transcript": "Kim Oanh, 15 suất"}, "answer": {"kitchen_command": {"customer": "Kim Oanh", "op": "total", "qty": 15}}},
     "held-out-command-02": {"inputs": {"transcript": "anh Dũng 8 phần"}, "answer": {"kitchen_command": {"customer": "anh Dũng", "op": "total", "qty": 8}}},

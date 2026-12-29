@@ -11,10 +11,12 @@ from assistant.event import CloudEvent
 from assistant.event_queue import EventQueue
 from assistant.handled import Handled, Outcome, Status
 from assistant.order_book import OrderBook
+from assistant.question import Question
 from assistant.voice.command import Command, read_command
 from assistant.voice.lines import order_line
 from assistant.voice.outcome import Done, Error, Failed, outcome_event
 from assistant.voice.outcome import Outcome as Answer
+from assistant.voice.question import question
 
 
 def _status(error: Error) -> Status:
@@ -36,6 +38,9 @@ class VoiceHandler:
         self._order_book = order_book
         self._queue = queue
         self._clock = clock  # the Unix time now
+
+    def question(self, event: CloudEvent) -> Question:
+        return question(event)
 
     def too_late(self, event: CloudEvent) -> Handled | None:
         """Answer a command that is past its deadline, before the model is asked: while the model is down, the command

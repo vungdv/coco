@@ -16,6 +16,8 @@ from assistant.event import CloudEvent
 from assistant.handled import Handled, Outcome
 from assistant.order_book import AppliedLine, OrderBook, OrderLine
 from assistant.preorder.lines import order_line
+from assistant.preorder.question import question
+from assistant.question import Question
 
 # Every reason `_why_a_note` gives; None is a wish about the meal.
 _NOTE_REASONS = (
@@ -46,6 +48,9 @@ class PreorderHandler:
 
     def __init__(self, order_book: OrderBook) -> None:
         self._order_book = order_book
+
+    def question(self, event: CloudEvent) -> Question:
+        return question(event)
 
     def too_late(self, event: CloudEvent) -> Handled | None:
         """A customer's message has no deadline: it is saved whenever the Assistant can."""

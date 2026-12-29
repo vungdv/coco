@@ -267,7 +267,7 @@ The words of a message or command are never sent, and neither is the model's ans
 
 ### Scores
 
-Every event gets a score for what its decision would do, from [telemetry/scores.py](src/assistant/telemetry/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row shows the share of events with each `outcome`, and counts the blocked events by `block_reason`. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
+Every event the agent reads gets a score for what its decision would do, from [telemetry/scores.py](src/assistant/telemetry/scores.py). The score is sent as a log event, `gen_ai.evaluation.result`, on the `turn` span, so the trace shows it and Loki keeps it. The dashboard's **Live scores** row shows the share of events with each `outcome`, and counts the blocked events by `block_reason`. An event the guard blocks gets a second score, `block_reason`, with one of [the guard's reasons](#the-guard).
 
 | `outcome` | What the decision would do |
 |---|---|
@@ -278,7 +278,7 @@ Every event gets a score for what its decision would do, from [telemetry/scores.
 | `command` | Change one customer's order on the chef's word |
 | `not a command` | Nothing: the chef is told |
 | `blocked` | No order changes: the guard stopped it. A Zalo message is saved as a note for staff |
-| `no usable answer` | Nothing: the turn raised an error |
+| `no usable answer` | Nothing: the turn raised an error. An event of a type the agent does not read has no turn, so no score |
 
 A score is a fixed label. It needs no right answer, so it can score live messages, unlike [the evals](#check-how-well-the-model-answers). The scores are made just after each turn, in the background, and the command waits for them before it ends.
 

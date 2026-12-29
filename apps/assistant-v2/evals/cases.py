@@ -18,8 +18,11 @@ from assistant.event import CloudEvent
 from assistant.order_book import AppliedLine, EarlierMessage, OpenOrder, OrderLine
 from assistant.preorder import ZALO_MESSAGE_V1
 from assistant.preorder.guard import KITCHEN_GROUP
+from assistant.preorder.question import question as preorder_question
+from assistant.question import Question
 from assistant.vietnamese import VN_TZ
 from assistant.voice import COMMAND_V1
+from assistant.voice.question import question as voice_question
 
 CASES = Path(__file__).parent / "cases"
 SPOKEN_AT = datetime(2026, 11, 23, 10, tzinfo=VN_TZ)  # every command is for the day on the screen, a Monday
@@ -83,6 +86,9 @@ class ZaloMessage:
             data={"text": self.text, "sender": "Khách", "chat": {"kind": "group", "name": KITCHEN_GROUP}},
         )
 
+    def question(self, event: CloudEvent) -> Question:
+        return preorder_question(event)
+
     def order_book(self) -> CaseOrders:
         return CaseOrders(tuple(self.open_orders or ()))
 
@@ -109,6 +115,9 @@ class SpokenCommand:
             time=SPOKEN_AT,
             data={"transcript": self.transcript, "delivery_date": SPOKEN_AT.date().isoformat()},
         )
+
+    def question(self, event: CloudEvent) -> Question:
+        return voice_question(event)
 
     def order_book(self) -> CaseOrders:
         return CaseOrders()  # a spoken command loads nothing

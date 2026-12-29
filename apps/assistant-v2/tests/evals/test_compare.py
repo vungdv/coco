@@ -127,4 +127,11 @@ def test_the_code_that_carries_out_a_decision_is_not_in_the_fingerprint() -> Non
 
     assert hashed.isdisjoint({"preorder/handler.py", "preorder/lines.py"})
     assert hashed.isdisjoint({f"voice/{name}.py" for name in ("command", "handler", "lines", "names", "outcome")})
-    assert {"preorder/guard.py", "preorder/prompt.py", "voice/guard.py", "vietnamese/words.py"} <= hashed
+    assert {
+        "preorder/guard.py",
+        "preorder/prompt.py",
+        "preorder/question.py",
+        "voice/guard.py",
+        "voice/question.py",
+        "vietnamese/words.py",
+    } <= hashed

@@ -27,11 +27,14 @@ from assistant.failures import Failure, InvalidEvent, Unavailable
 from assistant.handled import Handled, Outcome
 from assistant.order_book import OpenOrder
 from assistant.preorder import ZALO_MESSAGE_V1
+from assistant.question import MakeQuestion
 from assistant.telemetry.log import start_log
 from assistant.voice import COMMAND_V1
+from assistant.voice.question import question as voice_question
 from tests.fake_event_queue import sample_events
 from tests.fake_order_book import FakeOrderBook
 from tests.preorder_answer import preorder_answer
+from tests.questions import question
 
 EVENTS = [CloudEvent.model_validate(e) for e in sample_events()]
 SPOKEN = next(e for e in EVENTS if e.type == COMMAND_V1)
@@ -87,6 +90,7 @@ class FakeHandler:
     intent: str = "fake"
     version: int = 7
     channel: str = "fake"
+    question: MakeQuestion = question  # the real one of the event's kind
     outcomes: tuple[Outcome, ...] = ()
     errors: list[Exception] = field(default_factory=list)
     during: Callable[[], None] = lambda: None  # what happens while it handles a decision
@@ -170,7 +174,10 @@ def run(
 ) -> None:
     """Run the worker on this queue. Everything not given works, and the run ends once the queue is empty."""
     start_log()  # to the stdout of this test
-    handlers = {COMMAND_V1: voice or FakeHandler(), ZALO_MESSAGE_V1: preorder or FakeHandler()}
+    handlers = {
+        COMMAND_V1: voice or FakeHandler(channel="voice"),
+        ZALO_MESSAGE_V1: preorder or FakeHandler(channel="zalo"),
+    }
     worker.run(queue, model or model_says(COMMAND), order_book or FakeOrderBook(), handlers, stop or StopWhenIdle())
 
 
@@ -189,7 +196,7 @@ def test_a_waiting_event_is_handled_logged_and_removed(capsys: pytest.CaptureFix
     """Given an event waiting and everything working, when the worker runs, then it asks for spoken commands first,
     logs the event's key, what was decided and what was done in the event's trace, and removes the event: protects
     against an event that is handed out again or cannot be found, and against a chef who waits behind messages."""
-    queue, voice = FakeQueue(SPOKEN), FakeHandler()
+    queue, voice = FakeQueue(SPOKEN), FakeHandler(channel="voice")
 
     run(queue, voice=voice)
 
@@ -202,6 +209,36 @@ def test_a_waiting_event_is_handled_logged_and_removed(capsys: pytest.CaptureFix
     assert voice.handled == [SPOKEN.id]
     assert queue.left == []
     assert queue.asked[0] == ("inbox.voice", "inbox.zalo")
+
+
+def test_the_order_of_the_handlers_is_the_priority_of_their_inboxes() -> None:
+    """Given handlers in an order, two of them for one channel, when the worker runs, then it asks for each channel's
+    inbox once, in that order (order-intake 3.3): protects against a chef who waits behind messages, and an inbox that
+    nobody reads because it was not added to a list somewhere else."""
+    queue = FakeQueue()
+    handlers = {
+        "a.v1": FakeHandler(channel="urgent"),
+        "b.v1": FakeHandler(channel="slow"),
+        "b.v2": FakeHandler(channel="slow"),
+    }
+
+    worker.run(queue, model_says(COMMAND), FakeOrderBook(), handlers, StopWhenIdle())
+
+    assert queue.asked == [("inbox.urgent", "inbox.slow")]
+
+
+def test_a_new_kind_of_event_needs_only_its_handler(capsys: pytest.CaptureFixture[str]) -> None:
+    """Given a handler for a type that no other code knows, when such an event waits, then its own question is asked and
+    its handler carries out the decision: protects against a kind that has a handler and no question, whose events
+    would be logged as unanswered and removed."""
+    start_log()
+    queue = FakeQueue(UNKNOWN)
+    fax = FakeHandler(channel="fax", question=lambda event: voice_question(SPOKEN))
+
+    worker.run(queue, model_says(COMMAND), FakeOrderBook(), {UNKNOWN.type: fax}, StopWhenIdle())
+
+    assert logged(capsys)[0]["decision"] == {"kind": "kitchen_command", "op": "total", "qty": 4}
+    assert (fax.handled, fax.unanswered, queue.left) == ([UNKNOWN.id], [], [])
 
 
 def test_an_empty_queue_makes_the_worker_wait(capsys: pytest.CaptureFixture[str]) -> None:
@@ -336,6 +373,7 @@ def test_an_event_of_an_unknown_type_is_removed(capsys: pytest.CaptureFixture[st
     line = logged(capsys)[0]
     assert (line["key"], line["type"]) == ("unknown", "intake.fax.page.v1")
     assert (line["status"], line["reason"]) == ("failed", "unknown type")
+    assert line["decision"] == {"kind": "no_usable_answer", "error": "ValueError"}
     assert queue.left == []
 
 

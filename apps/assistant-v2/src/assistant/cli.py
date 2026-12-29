@@ -106,9 +106,10 @@ def main() -> None:
         queue_from_env(meter) as queue,
         order_book_from_env(meter) as order_book,
     ):
+        # In priority order: the chef waits at the board, so no Zalo message is taken while a spoken command waits.
         handlers: dict[str, worker.DecisionHandler] = {
-            preorder.ZALO_MESSAGE_V1: PreorderHandler(order_book),
             voice.COMMAND_V1: VoiceHandler(order_book, queue),
+            preorder.ZALO_MESSAGE_V1: PreorderHandler(order_book),
         }
         # The names are those of the start log, `/readyz` and the monitoring's `dependency` label.
         systems: dict[str, Dependency] = {
